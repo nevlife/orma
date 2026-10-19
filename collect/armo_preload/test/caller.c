@@ -14,6 +14,7 @@
 #include "armo_preload/armo_shm.h"
 #include "armo_preload/armo_tracepoints.h"
 #include "armo_preload/cuda_api.h"
+#include "armo_span/cause.h"
 #include "armo_span/span.h"
 #include "tracetools/tracetools.h"
 
@@ -691,11 +692,29 @@ static void check_spans(void)
   CHECK(strcmp(span_name(last_record(s, ARMO_EV_SPAN_BEGIN)), "inner") == 0);
 }
 
+// Causes need no option either; a cause record is keyed by its output.
+static void check_causes(void)
+{
+  static const int out = 0;
+  static const int in = 0;
+  armo_cause(&out, &in);
+  armo_cause(&out, &out);
+  armo_cause_take_key(&in);
+  armo_cause_publish_key(&out);
+  const armo_thread_slot * s = slot_of((uint32_t)gettid());
+  CHECK(records(s, ARMO_EV_CAUSE, (uintptr_t)&out) == 2);
+  const armo_ev_cause * c = (const void *)(last_record(s, ARMO_EV_CAUSE) + 1);
+  CHECK(c->input == (uintptr_t)&out);
+  CHECK(records(s, ARMO_EV_CAUSE_TAKE_KEY, (uintptr_t)&in) == 1);
+  CHECK(records(s, ARMO_EV_CAUSE_PUBLISH_KEY, (uintptr_t)&out) == 1);
+}
+
 static void check_collect(const char * cuda_stub, const char * dds_stub)
 {
   // dlsym forwards RTLD_NEXT as a tail call, so it still means after this program.
   CHECK(ours(dlsym(RTLD_NEXT, "rcl_wait"), "rcl_wait"));
   check_spans();
+  check_causes();
   check_cuda(cuda_stub);
   check_dds(dds_stub);
 }

@@ -385,6 +385,21 @@ pub const CATALOG: &[EventInfo] = &[
     ev!(ARMO_EV_CUDA_CALL, "cuda_call", armo_ev_cuda_call, 0, true),
     ev!(ARMO_EV_SPAN_BEGIN, "span_begin", armo_ev_span, 1, true),
     ev!(ARMO_EV_SPAN_END, "span_end", armo_ev_span, 0, true),
+    ev!(ARMO_EV_CAUSE, "cause", armo_ev_cause, 0, true),
+    ev!(
+        ARMO_EV_CAUSE_TAKE_KEY,
+        "cause_take_key",
+        armo_ev_cause_key,
+        0,
+        true
+    ),
+    ev!(
+        ARMO_EV_CAUSE_PUBLISH_KEY,
+        "cause_publish_key",
+        armo_ev_cause_key,
+        0,
+        true
+    ),
     ev!(
         ARMO_EV_FLUX_CHANNEL_INIT,
         "flux_channel_init",

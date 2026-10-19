@@ -51,6 +51,9 @@
   X0(dds_write, armo_ev_dds_write)                                               \
   X0(cuda_call, armo_ev_cuda_call)                                               \
   X1(span_begin, armo_ev_span, name)                                             \
-  X0(span_end, armo_ev_span)
+  X0(span_end, armo_ev_span)                                                     \
+  X0(cause, armo_ev_cause)                                                       \
+  X0(cause_take_key, armo_ev_cause_key)                                          \
+  X0(cause_publish_key, armo_ev_cause_key)
 
 #endif  // ARMO_LTTNG_EVENTS_H

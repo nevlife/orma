@@ -1,4 +1,5 @@
-"""`span(name)`: a decorator that times every call of a function as one armo span (design 20.5)."""
+"""`span(name)`: a decorator that times every call of a function as one armo span (design 20.5).
+`cause(out, *inputs)`: the message `out` is made from `inputs` (design 21)."""
 
 import ctypes
 import functools
@@ -9,9 +10,12 @@ ctypes.CDLL("libarmo_span.so", mode=os.RTLD_GLOBAL)
 _scope = ctypes.CDLL(None)
 _begin = _scope.armo_span_begin
 _end = _scope.armo_span_end
+_cause = _scope.armo_cause
 for _f in (_begin, _end):
     _f.argtypes = [ctypes.c_void_p]
     _f.restype = None
+_cause.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+_cause.restype = None
 
 
 def span(name):
@@ -33,3 +37,9 @@ def span(name):
         return call
 
     return wrap
+
+
+def cause(out, *inputs):
+    # By id(), the names armo_rclpy gives; before the publish. The first input is the primary.
+    for m in inputs:
+        _cause(id(out), id(m))

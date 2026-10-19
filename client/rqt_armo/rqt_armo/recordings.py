@@ -131,7 +131,7 @@ class RecordForm(QWidget):
             self.switches[name] = QCheckBox(f"--{name}")
             form.addRow(label, self.switches[name])
         self.chains = QLineEdit()
-        self.chains.setPlaceholderText("NAME=TOPIC,TOPIC,...[:first], space-separated")
+        self.chains.setPlaceholderText("NAME=TOPIC,TOPIC,...[:first|:BASIS], space-separated")
         form.addRow("Chains (--chain)", self.chains)
         self.latest_nodes = QLineEdit()
         self.latest_nodes.setPlaceholderText("REGEX, space-separated")

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(armo_span C)
+project(armo_span C CXX)
 
 # Called inside every marked callback.
 if(NOT CMAKE_BUILD_TYPE)
@@ -30,6 +30,11 @@ if(BUILD_TESTING)
   add_executable(armo_span_distinct test/distinct.c)
   target_link_libraries(armo_span_distinct PRIVATE armo_span ${CMAKE_DL_LIBS})
   ament_add_test(span_distinct COMMAND $<TARGET_FILE:armo_span_distinct>
+    GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 30)
+  add_executable(armo_span_cause test/cause.cpp)
+  set_target_properties(armo_span_cause PROPERTIES CXX_STANDARD 17)
+  target_link_libraries(armo_span_cause PRIVATE armo_span)
+  ament_add_test(span_cause COMMAND $<TARGET_FILE:armo_span_cause>
     GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 30)
   add_library(armo_span_fake_shim SHARED test/fake_shim.c)
   ament_add_test(span_decorator

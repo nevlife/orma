@@ -343,6 +343,19 @@ pub const PROGS: &[Prog] = &[
     ),
     p("span_begin", Lib::Span, Hot, Sym::Name("armo_span_begin")),
     p("span_end", Lib::Span, Hot, Sym::Name("armo_span_end")),
+    p("cause", Lib::Span, Hot, Sym::Name("armo_cause")),
+    p(
+        "cause_take_key",
+        Lib::Span,
+        Hot,
+        Sym::Name("armo_cause_take_key"),
+    ),
+    p(
+        "cause_publish_key",
+        Lib::Span,
+        Hot,
+        Sym::Name("armo_cause_publish_key"),
+    ),
     // rclcpp C++ symbols, by rclcpp major (design 2.1.2, 4.5).
     cxx(
         "rclcpp_publisher_setup_intra",

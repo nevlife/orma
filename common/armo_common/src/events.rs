@@ -72,6 +72,12 @@ pub const ARMO_EV_CUDA_CALL: u16 = 96;
 // libarmo_span.so, the opt-in markers inside callbacks (design 20.5).
 pub const ARMO_EV_SPAN_BEGIN: u16 = 104;
 pub const ARMO_EV_SPAN_END: u16 = 105;
+/// `armo_cause(out, in)`: the message at `out` is made from the one at `in` (design 21).
+pub const ARMO_EV_CAUSE: u16 = 106;
+/// The message a Python callback was given and the one a Python publish sends, by `id()`: rclpy
+/// copies both to and from C messages whose addresses the other events carry.
+pub const ARMO_EV_CAUSE_TAKE_KEY: u16 = 107;
+pub const ARMO_EV_CAUSE_PUBLISH_KEY: u16 = 108;
 
 // flux_trace_* of flux_trace_contract_2 (design 11.2).
 pub const ARMO_EV_FLUX_CHANNEL_INIT: u16 = 128;
@@ -586,6 +592,21 @@ pub struct armo_ev_cuda_call {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct armo_ev_span {
+    pub key: u64,
+}
+
+/// `out` and `input` are message addresses, or the keys of `ARMO_EV_CAUSE_*_KEY`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct armo_ev_cause {
+    pub out: u64,
+    pub input: u64,
+}
+
+/// `ARMO_EV_CAUSE_TAKE_KEY`, `ARMO_EV_CAUSE_PUBLISH_KEY`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct armo_ev_cause_key {
     pub key: u64,
 }
 

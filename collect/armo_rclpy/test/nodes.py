@@ -74,9 +74,11 @@ def main():
     executor = SingleThreadedExecutor()
     executor.add_node(node)
     counts = collections.Counter()
+    taken_ids, published_ids = [], []
 
     def on_message(msg):
         counts["message"] += 1
+        taken_ids.append(id(msg))
 
     async def on_tick():
         counts["tick"] += 1
@@ -95,7 +97,9 @@ def main():
 
     spin_until(executor, lambda: publisher.get_subscription_count() == 2)
     for i in range(MESSAGES):
-        publisher.publish(Int32(data=i))
+        msg = Int32(data=i)
+        published_ids.append(id(msg))
+        publisher.publish(msg)
     spin_until(executor, lambda: counts["message"] == 2 * MESSAGES)
 
     client.wait_for_service(timeout_sec=20.0)
@@ -116,6 +120,8 @@ def main():
                 "service": service.handle.pointer,
                 "client": client.handle.pointer,
                 "counts": counts,
+                "taken_ids": taken_ids,
+                "published_ids": published_ids,
                 "records": recorded(),
             },
             out,

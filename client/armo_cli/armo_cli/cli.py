@@ -856,7 +856,7 @@ def add_monitor_options(p, chains=True):
         dest="chains",
         type=chain_arg,
         action="append",
-        metavar="NAME=T1,T2,...[:first]",
+        metavar="NAME=T1,T2,...[:first|:BASIS]",
         help="an end-to-end chain over these topics; replaces the chains",
     )
     p.add_argument(
@@ -1025,7 +1025,7 @@ def parser():
 
     a = sub.add_parser("analyze", help="split a recording into the 2.5 intervals")
     a.add_argument("dir")
-    a.add_argument("--chain", action="append", default=[], metavar="NAME=T1,T2,...[:first]")
+    a.add_argument("--chain", action="append", default=[], metavar="NAME=T1,T2,...[:first|:BASIS]")
     a.set_defaults(run=cmd_analyze)
 
     e = sub.add_parser("export", help="CSV of a recording")

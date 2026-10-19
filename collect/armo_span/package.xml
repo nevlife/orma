@@ -6,7 +6,9 @@
   <description>
     libarmo_span.so: armo_span_begin and armo_span_end, empty functions that mark a stretch inside
     a callback, the C++ armo::Span and the Python decorator armo_span.span around them. armo catches them by name (LD_PRELOAD and
-    LTTng) or attaches to them (uprobe); without armo a span costs its two calls.
+    LTTng) or attaches to them (uprobe); without armo a span costs its two calls. armo_cause, the
+    C++ armo::cause and the Python armo_span.cause name the taken messages a published message is
+    made from.
   </description>
   <maintainer email="nevlife000720@gmail.com">nevlife</maintainer>
   <license>MIT</license>

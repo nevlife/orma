@@ -23,6 +23,8 @@ EVENTS = [
     "callback_start",
     "callback_end",
     "rcl_wait",
+    "cause_take_key",
+    "cause_publish_key",
 ]
 MESSAGES = 20
 CALLS = 5
@@ -160,6 +162,19 @@ def test_client_has_only_rcl_events(run):
 
 def test_rcl_wait_from_rclpy_reaches_preload(run):
     assert calls(run, "rcl_wait")
+
+
+def test_cause_keys_are_the_ids_of_the_messages(run):
+    keys = [r["a"] for r in calls(run, "cause_take_key")]
+    assert keys == run["taken_ids"] and len(keys) == 2 * MESSAGES
+    # rclpy's own publishers (/rosout, /parameter_events) publish through the same method.
+    ours = set(run["published_ids"])
+    published = [r["a"] for r in calls(run, "cause_publish_key")]
+    assert [k for k in published if k in ours] == run["published_ids"]
+    handles = set(subscription_handles(run))
+    for i, r in enumerate(run["events"]):
+        if r["event"] == "callback_start" and r["a"] in handles:
+            assert run["events"][i + 1]["event"] == "cause_take_key"
 
 
 def test_runs_without_preload(tmp_path):

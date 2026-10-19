@@ -82,6 +82,9 @@ void armo_emit_dds_write(const armo_ev_dds_write * ev);
 void armo_emit_cuda_call(const armo_ev_cuda_call * ev);
 void armo_emit_span_begin(const armo_ev_span * ev, const char * name);
 void armo_emit_span_end(const armo_ev_span * ev);
+void armo_emit_cause(const armo_ev_cause * ev);
+void armo_emit_cause_take_key(const armo_ev_cause_key * ev);
+void armo_emit_cause_publish_key(const armo_ev_cause_key * ev);
 
 // The intercept point of `event` found no original function (armo_shm_header.missing).
 void armo_backend_missing(uint16_t event);

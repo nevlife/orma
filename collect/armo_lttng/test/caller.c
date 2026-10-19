@@ -11,6 +11,7 @@
 #include "armo_preload/armo_shm.h"
 #include "armo_preload/armo_tracepoints.h"
 #include "armo_preload/cuda_api.h"
+#include "armo_span/cause.h"
 #include "armo_span/span.h"
 #include "tracetools/tracetools.h"
 
@@ -78,9 +79,9 @@ typedef CUresult (*htod_fn)(CUdeviceptr, const void *, size_t);
 typedef CUresult (*sync_fn)(CUstream);
 typedef uintptr_t (*write_params_fn)(uintptr_t, uintptr_t, uintptr_t);
 
-// A span pair, a host-to-device copy and a per-thread stream sync through cuGetProcAddress as
-// cudart takes it, and a Cyclone and a Fast DDS write each round; one copy and one write before
-// the options are on, which no event follows.
+// A span pair, a cause and its keys, a host-to-device copy and a per-thread stream sync through
+// cuGetProcAddress as cudart takes it, and a Cyclone and a Fast DDS write each round; one copy
+// and one write before the options are on, which no event follows.
 static void collect(const char * cuda_stub, const char * dds_stub)
 {
   static const char outer[] = "outer";
@@ -112,6 +113,9 @@ static void collect(const char * cuda_stub, const char * dds_stub)
     dds_write(0x1234, buf);
     fastdds(0xBEEF, 0, 0);
     armo_span_end(outer);
+    armo_cause_take_key(inner);
+    armo_cause(buf, inner);
+    armo_cause_publish_key(buf);
   }
 }
 
@@ -232,6 +236,9 @@ int main(int argc, char ** argv)
     collect(argv[1], argv[2]);
     expect("armo:span_begin", 2);
     expect("armo:span_end", 2);
+    expect("armo:cause", 1);
+    expect("armo:cause_take_key", 1);
+    expect("armo:cause_publish_key", 1);
     expect("armo:cuda_call", 2);
     expect("armo:dds_write", 2);
   }

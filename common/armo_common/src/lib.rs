@@ -143,6 +143,8 @@ mod plain {
         armo_ev_dds_write,
         armo_ev_cuda_call,
         armo_ev_span,
+        armo_ev_cause,
+        armo_ev_cause_key,
         armo_ev_futex_wait,
     );
 }

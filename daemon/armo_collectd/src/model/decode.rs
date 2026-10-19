@@ -91,20 +91,24 @@ pub enum E {
     RclcppPublish,
     RclPublish {
         publisher: u64,
+        message: u64,
         stamp: u64,
     },
     IntraPublish {
         publisher: u64,
+        message: u64,
         stamp: u64,
     },
     RmwPublish {
         rmw: u64,
+        message: u64,
         timestamp: i64,
         stamp: u64,
     },
     RmwPublishRcl,
     RmwTake {
         rmw: u64,
+        message: u64,
         source_timestamp: i64,
         stamp: u64,
     },
@@ -198,6 +202,16 @@ pub enum E {
         name: String,
     },
     SpanEnd {
+        key: u64,
+    },
+    Cause {
+        out: u64,
+        input: u64,
+    },
+    CauseTakeKey {
+        key: u64,
+    },
+    CausePublishKey {
         key: u64,
     },
     FutexWait {
@@ -358,11 +372,13 @@ pub fn decode(r: &Record<'_>) -> Option<E> {
             if r.header.event == ARMO_EV_RCL_PUBLISH {
                 E::RclPublish {
                     publisher: p.publisher,
+                    message: p.message,
                     stamp: p.stamp,
                 }
             } else {
                 E::IntraPublish {
                     publisher: p.publisher,
+                    message: p.message,
                     stamp: p.stamp,
                 }
             }
@@ -371,6 +387,7 @@ pub fn decode(r: &Record<'_>) -> Option<E> {
             let p: armo_ev_rmw_publish = r.payload();
             E::RmwPublish {
                 rmw: p.rmw_publisher,
+                message: p.message,
                 timestamp: p.timestamp,
                 stamp: p.stamp,
             }
@@ -383,6 +400,7 @@ pub fn decode(r: &Record<'_>) -> Option<E> {
             }
             E::RmwTake {
                 rmw: p.rmw_subscription,
+                message: p.message,
                 source_timestamp: p.source_timestamp,
                 stamp: p.stamp,
             }
@@ -511,6 +529,19 @@ pub fn decode(r: &Record<'_>) -> Option<E> {
         },
         ARMO_EV_SPAN_END => E::SpanEnd {
             key: r.payload::<armo_ev_span>().key,
+        },
+        ARMO_EV_CAUSE => {
+            let p: armo_ev_cause = r.payload();
+            E::Cause {
+                out: p.out,
+                input: p.input,
+            }
+        }
+        ARMO_EV_CAUSE_TAKE_KEY => E::CauseTakeKey {
+            key: r.payload::<armo_ev_cause_key>().key,
+        },
+        ARMO_EV_CAUSE_PUBLISH_KEY => E::CausePublishKey {
+            key: r.payload::<armo_ev_cause_key>().key,
         },
         ARMO_EV_FUTEX_WAIT => E::FutexWait {
             duration: r.payload::<armo_ev_futex_wait>().duration_ns,

@@ -13,8 +13,8 @@ The colcon packages and crates are grouped by where they run; colcon and cargo f
 | `collect/armo_ebpf` | The eBPF programs (Rust, aya-ebpf, pinned nightly) |
 | `collect/armo_preload` | `libarmo_preload.so`, the LD_PRELOAD backend: it intercepts the ROS, rcl, rclcpp and flux functions in the process, the `armo_span` markers and, when a client asks, the CUDA driver calls and DDS writes, and writes records and aggregates to its shared memory file (C). cudart reaches libcuda through `dlsym` on its own handle and `cuGetProcAddress`, so the shim also wraps those two and hands out its CUDA functions in place of libcuda's. `include/armo_preload` holds the C headers: `armo_shm.h` and `armo_events.h`, generated from `armo_common` by cbindgen, `armo_emit.h`, the functions a backend defines, and `cuda_api.h`, the CUDA functions armo times with their prototypes, so that armo builds without the CUDA toolkit |
 | `collect/armo_lttng` | `libarmo_lttng.so`, the LTTng backend: armo_preload's interception code with LTTng-UST providers `armo`, `flux` and, on Humble, `ros2` (C) |
-| `collect/armo_span` | `libarmo_span.so` and `armo_span/span.h`: `armo_span_begin(name)`, `armo_span_end(name)` the C++ `armo::Span` and the Python decorator `armo_span.span`, empty functions that mark a stretch inside a callback; the name must be a string with static storage, since its address pairs the begin with its end |
-| `collect/armo_rclpy` | Calls the `ros_trace_*` functions rclpy does not call, loaded at Python start-up through `armo run` and `ArmoTrace` |
+| `collect/armo_span` | `libarmo_span.so` and `armo_span/span.h`: `armo_span_begin(name)`, `armo_span_end(name)` the C++ `armo::Span` and the Python decorator `armo_span.span`, empty functions that mark a stretch inside a callback; the name must be a string with static storage, since its address pairs the begin with its end. `armo_span/cause.h`: `armo_cause(out, in)`, the C++ `armo::cause(out, in...)` and the Python `armo_span.cause`, empty functions that name the taken messages a published message is made from |
+| `collect/armo_rclpy` | Calls the `ros_trace_*` functions rclpy does not call, and names the message each Python callback is given and each publish sends for `armo_span.cause`; loaded at Python start-up through `armo run` and `ArmoTrace` |
 | `daemon/armo_daemon` | `armod` (Rust stable, aya), the colcon package; `systemd/`, the service files; `test/accuracy.py` and its callers and nodes |
 | `daemon/armo_collectd` | `armo-collectd`, the per-user daemon that collects from armod, the shared memory files and LTTng, serves the clients and owns the recordings; `armo-analyze` |
 | `client/armo_cli` | The `armo` command (including `armo react`, which publishes test messages and times the first outputs), the `ArmoTrace` launch action and the Python client of armo-collectd |
@@ -55,7 +55,7 @@ To run armod as a system service, as the user `armo` with only the capabilities 
 | Set | Attaches to |
 | --- | --- |
 | `discovery` | the init, registration and fini tracepoints of `libtracetools.so`, `rcl_timer_fini` in `librcl.so`, flux's `channel_init`, `endpoint_init` and `gpu_wedged` (a flux build from before GPU wedging lacks the last, and `probes_missing` says so) |
-| `hot` | publish, take, callback and executor tracepoints, `rcl_wait` entry and return, the other `flux_trace_*` functions, `armo_span_begin` and `armo_span_end` in `libarmo_span.so` (the span name is read on the begin) |
+| `hot` | publish, take, callback and executor tracepoints, `rcl_wait` entry and return, the other `flux_trace_*` functions, `armo_span_begin`, `armo_span_end` and the `armo_cause` functions in `libarmo_span.so` (the span name is read on the begin) |
 | `rclcpp_symbols` | rclcpp's C++ functions that put callbacks in groups and groups in executors, and the intra-process wiring, found by the front of the mangled name for rclcpp 16 or 28 and later |
 | `bandwidth` | the serialized size in Fast DDS (`TypeSupport::serialize`) and Cyclone DDS (`serdata_rmw_from_sample`, only with the dbgsym package) |
 | `sched` | `sched_switch` and `sched_wakeup`: CPU wait of the selected processes' threads and off-CPU time inside a callback |
@@ -82,7 +82,7 @@ A ROS callback is named by its registered symbol or by the topic it took from, s
 
 | Provider | Events |
 | --- | --- |
-| `armo` | every armo event of a ROS function and of the rcl and rclcpp functions without one, the spans (`span_begin`, `span_end`), and the CUDA driver calls (`cuda_call`) and DDS writes (`dds_write`) while the options word of the process's `.lttng` file asks for them; the payload is the armo record's payload as 64-bit words (`p`) and its strings (`s0`, `s1`), so armo-collectd reads them back without a table per event. `armo:missing` names an intercept point whose original function was not found |
+| `armo` | every armo event of a ROS function and of the rcl and rclcpp functions without one, the spans (`span_begin`, `span_end`), the causes (`cause`, `cause_take_key`, `cause_publish_key`), and the CUDA driver calls (`cuda_call`) and DDS writes (`dds_write`) while the options word of the process's `.lttng` file asks for them; the payload is the armo record's payload as 64-bit words (`p`) and its strings (`s0`, `s1`), so armo-collectd reads them back without a table per event. `armo:missing` names an intercept point whose original function was not found |
 | `flux` | each `flux_trace_*` function of trace contract 2, its arguments as fields |
 | `ros2` | only where `libtracetools.so` has no LTTng (Humble): the ROS events in tracetools 4.1's own layout, so ros2_tracing's tools read them. Elsewhere `libtracetools.so` emits them |
 

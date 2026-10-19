@@ -1,9 +1,9 @@
-//! `armo-analyze DIR [--chain NAME=t1,t2,...[:first]]...`: the analysis behind `armo analyze`.
+//! `armo-analyze DIR [--chain NAME=t1,t2,...[:first|:BASIS]]...`: the analysis behind `armo analyze`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: armo-analyze RECORDING_DIR [--chain NAME=t1,t2,...[:first]]...";
+const USAGE: &str = "usage: armo-analyze RECORDING_DIR [--chain NAME=t1,t2,...[:first|:BASIS]]...";
 
 fn main() -> ExitCode {
     let mut dir = None;

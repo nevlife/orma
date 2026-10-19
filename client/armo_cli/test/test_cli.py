@@ -276,7 +276,7 @@ PROBE = (
     "import json, os, sys; "
     "print(json.dumps({'env': {k: os.environ.get(k) for k in ('LD_PRELOAD', 'LTTNG_HOME')}, "
     "'path0': sys.path[1], 'armo_rclpy': 'armo_rclpy' in sys.modules, "
-    "'mapped': [l.split()[-1] for l in open('/proc/self/maps') if 'libarmo_' in l][:1]}))"
+    "'mapped': sorted({l.split()[-1] for l in open('/proc/self/maps') if 'libarmo_' in l})}))"
 )
 
 
@@ -294,7 +294,8 @@ def test_run(env, prefix, method):
     assert (seen["env"]["LTTNG_HOME"] is not None) == (method == "lttng")
     assert seen["path0"].endswith("share/armo_rclpy/autoload")
     assert seen["armo_rclpy"]
-    assert seen["mapped"] == [library]
+    # armo_rclpy maps libarmo_span.so for its cause keys.
+    assert [m for m in seen["mapped"] if "libarmo_span" not in m] == [library]
 
 
 def write_script(path, text):
@@ -506,6 +507,14 @@ def test_cb_view_shows_cuda_and_futex_only_when_present():
         ("a=/x,/y", {"name": "a", "topics": ["/x", "/y"], "mode": "lineage"}),
         ("a=/x,/y,/z:first", {"name": "a", "topics": ["/x", "/y", "/z"], "mode": "first"}),
         ("a=/x,/goal_first", {"name": "a", "topics": ["/x", "/goal_first"], "mode": "lineage"}),
+        (
+            "a=/x,/y:newest",
+            {"name": "a", "topics": ["/x", "/y"], "mode": "lineage", "basis": "newest"},
+        ),
+        (
+            "a=/x,/y:primary",
+            {"name": "a", "topics": ["/x", "/y"], "mode": "lineage", "basis": "primary"},
+        ),
     ],
 )
 def test_parse_chain(text, chain):

@@ -22,6 +22,8 @@ enum event {
   CALLBACK_START,
   CALLBACK_END,
   RCL_WAIT,
+  CAUSE_TAKE_KEY,
+  CAUSE_PUBLISH_KEY,
 };
 
 struct record {
@@ -147,6 +149,18 @@ void ros_trace_callback_end(const void * callback)
 {
   log_event(CALLBACK_END, callback, NULL, 0, NULL);
   FORWARD(ros_trace_callback_end, callback);
+}
+
+void armo_cause_take_key(const void * key)
+{
+  log_event(CAUSE_TAKE_KEY, key, NULL, 0, NULL);
+  FORWARD(armo_cause_take_key, key);
+}
+
+void armo_cause_publish_key(const void * key)
+{
+  log_event(CAUSE_PUBLISH_KEY, key, NULL, 0, NULL);
+  FORWARD(armo_cause_publish_key, key);
 }
 
 // rcl_ret_t rcl_wait(rcl_wait_set_t * wait_set, int64_t timeout)

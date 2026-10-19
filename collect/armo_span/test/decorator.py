@@ -7,7 +7,7 @@ import os
 import subprocess
 import sys
 
-from armo_span import span
+from armo_span import cause, span
 
 
 @span("fit")
@@ -34,6 +34,11 @@ def child():
     assert (begins, ends) == (5, 5), (begins, ends)
     assert begin_key == end_key == ctypes.addressof(fit._armo_span_name)
     assert ctypes.string_at(begin_key) == b"fit"
+    out_msg, a, b = object(), object(), object()
+    cause(out_msg, a, b)
+    got = (ctypes.c_uint64 * 3)()
+    ctypes.CDLL(None).fake_shim_causes(got)
+    assert list(got) == [2, id(out_msg), id(b)]
 
 
 def main():
@@ -41,6 +46,7 @@ def main():
         child()
         return
     assert fit(2) == 4, "runs on libarmo_span.so alone"
+    cause(object(), object())
     env = dict(os.environ, LD_PRELOAD=sys.argv[1])
     subprocess.run([sys.executable, __file__], env=env, check=True)
     print("ok")

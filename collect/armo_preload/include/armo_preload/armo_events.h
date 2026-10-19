@@ -117,6 +117,15 @@
 
 #define ARMO_EV_SPAN_END 105
 
+// `armo_cause(out, in)`: the message at `out` is made from the one at `in` (design 21).
+#define ARMO_EV_CAUSE 106
+
+// The message a Python callback was given and the one a Python publish sends, by `id()`: rclpy
+// copies both to and from C messages whose addresses the other events carry.
+#define ARMO_EV_CAUSE_TAKE_KEY 107
+
+#define ARMO_EV_CAUSE_PUBLISH_KEY 108
+
 #define ARMO_EV_FLUX_CHANNEL_INIT 128
 
 #define ARMO_EV_FLUX_CLAIM 129
@@ -596,6 +605,17 @@ typedef struct armo_ev_cuda_call {
 typedef struct armo_ev_span {
   uint64_t key;
 } armo_ev_span;
+
+// `out` and `input` are message addresses, or the keys of `ARMO_EV_CAUSE_*_KEY`.
+typedef struct armo_ev_cause {
+  uint64_t out;
+  uint64_t input;
+} armo_ev_cause;
+
+// `ARMO_EV_CAUSE_TAKE_KEY`, `ARMO_EV_CAUSE_PUBLISH_KEY`.
+typedef struct armo_ev_cause_key {
+  uint64_t key;
+} armo_ev_cause_key;
 
 // `op` is the futex command without its flags; `ret` the system call's return value.
 typedef struct armo_ev_futex_wait {

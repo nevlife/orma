@@ -1,6 +1,8 @@
 """Calls the ros_trace_* functions rclpy does not call, with the arguments rclcpp gives them.
 
-Importing the module patches rclpy.node.Node; autoload/usercustomize.py imports it at startup.
+Importing the module patches rclpy.node.Node and rclpy.publisher.Publisher;
+autoload/usercustomize.py imports it at startup. It also names, by id(), the message each
+subscription callback is given and each publish sends, for armo_span.cause (design 21).
 """
 
 import ctypes
@@ -8,12 +10,14 @@ import functools
 import inspect
 
 from rclpy.node import Node
+from rclpy.publisher import Publisher
 
 # Look the functions up in the global scope, not through the library handle, so an LD_PRELOAD
 # definition wins. rclpy loaded both libraries RTLD_LOCAL, where an LD_PRELOAD shim's
 # dlsym(RTLD_NEXT) cannot find the functions it forwards to. PyDLL keeps the GIL across the call.
 ctypes.CDLL("libtracetools.so", mode=ctypes.RTLD_GLOBAL)
 ctypes.CDLL("librcl.so", mode=ctypes.RTLD_GLOBAL)
+ctypes.CDLL("libarmo_span.so", mode=ctypes.RTLD_GLOBAL)
 _tracetools = ctypes.PyDLL(None)
 
 
@@ -31,13 +35,18 @@ _timer_link_node = _function("rclcpp_timer_link_node")
 _callback_register = _function("rclcpp_callback_register")
 _callback_start = _function("callback_start")
 _callback_end = _function("callback_end")
+_take_key = _tracetools["armo_cause_take_key"]
+_publish_key = _tracetools["armo_cause_publish_key"]
+for _f in (_take_key, _publish_key):
+    _f.argtypes = [ctypes.c_void_p]
+    _f.restype = None
 
 _NOT_INTRA_PROCESS = ctypes.c_bool(False)
 # Zeroed so a reader looking for a std::function code address at the handle finds none.
 _HANDLE_BYTES = 48
 
 
-def _trace(entity):
+def _trace(entity, message=False):
     """Replaces entity.callback with a wrapper that brackets it; returns (handle, name)."""
     callback = entity.callback
     storage = ctypes.create_string_buffer(_HANDLE_BYTES)
@@ -48,6 +57,8 @@ def _trace(entity):
         @functools.wraps(callback)
         async def traced(*args):
             _callback_start(handle, _NOT_INTRA_PROCESS)
+            if message:
+                _take_key(id(args[0]))
             try:
                 return await callback(*args)
             finally:
@@ -57,6 +68,8 @@ def _trace(entity):
         @functools.wraps(callback)
         def traced(*args):
             _callback_start(handle, _NOT_INTRA_PROCESS)
+            if message:
+                _take_key(id(args[0]))
             try:
                 return callback(*args)
             finally:
@@ -88,7 +101,7 @@ def create_subscription(original, node, *args, **kwargs):
     subscription = original(node, *args, **kwargs)
     rclcpp_object = ctypes.c_void_p(id(subscription))
     _subscription_init(_pointer(subscription), rclcpp_object)
-    handle, name = _trace(subscription)
+    handle, name = _trace(subscription, message=True)
     _subscription_callback_added(rclcpp_object, handle)
     _callback_register(handle, name)
     return subscription
@@ -111,3 +124,15 @@ def create_timer(original, node, *args, **kwargs):
     _callback_register(handle, name)
     _timer_link_node(_pointer(timer), _pointer(node))
     return timer
+
+
+_publish = Publisher.publish
+
+
+@functools.wraps(_publish)
+def _publish_keyed(publisher, msg):
+    _publish_key(id(msg))
+    _publish(publisher, msg)
+
+
+Publisher.publish = _publish_keyed

@@ -42,7 +42,7 @@ class SelectionView(QWidget):
         self.extras = {name: QCheckBox(name) for name in EXTRAS}
         self.names = {name: QLineEdit() for name in NAMES}
         self.chains = QLineEdit()
-        self.chains.setPlaceholderText("NAME=TOPIC,TOPIC,...[:first], space-separated")
+        self.chains.setPlaceholderText("NAME=TOPIC,TOPIC,...[:first|:BASIS], space-separated")
         self.apply_button = QPushButton("Apply")
         self.revert_button = QPushButton("Revert")
         self.apply_button.clicked.connect(self.apply)

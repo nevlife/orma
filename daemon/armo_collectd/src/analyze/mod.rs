@@ -14,8 +14,8 @@ use armo_common::read;
 use armo_common::shm::ARMO_SHM_VERSION;
 use armo_proto::Ingest;
 use armo_proto::msg::{
-    ChainMode, ChainSpec, FlowKind, HostWindow, Method, RecordMeta, RecordMethod, Window,
-    WindowLine,
+    ChainBasis, ChainMode, ChainSpec, FlowKind, HostWindow, Method, RecordMeta, RecordMethod,
+    Window, WindowLine,
 };
 use armo_proto::records;
 
@@ -103,7 +103,8 @@ impl Tables {
             }
         }
         for f in &w.flows {
-            if f.kind == FlowKind::Blind {
+            // A cause without an input named messages armo did not see taken.
+            if f.kind == FlowKind::Blind || (f.kind == FlowKind::Cause && f.input.is_empty()) {
                 *self.blind.entry(f.id.clone()).or_default() += f.count;
             } else {
                 let e = self.flows.entry(f.id.clone()).or_default();
@@ -168,19 +169,24 @@ fn event_files(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
         .collect()
 }
 
-/// `NAME=t1,t2,...[:first]`, the `--chain` of `armo-analyze` and `armo analyze`.
+/// `NAME=t1,t2,...[:first|:oldest|:newest|:primary]`, the `--chain` of `armo-analyze` and
+/// `armo analyze`: `first` is the mode, the others are lineage chains with that basis.
 pub fn parse_chain(spec: &str) -> Result<ChainSpec, String> {
     let (name, rest) = spec
         .split_once('=')
-        .ok_or_else(|| format!("--chain {spec:?}: not NAME=t1,t2,...[:first]"))?;
-    let (topics, mode) = match rest.strip_suffix(":first") {
-        Some(t) => (t, ChainMode::First),
-        None => (rest, ChainMode::Lineage),
+        .ok_or_else(|| format!("--chain {spec:?}: not NAME=t1,t2,...[:first|:BASIS]"))?;
+    let (topics, mode, basis) = match rest.rsplit_once(':') {
+        Some((t, "first")) => (t, ChainMode::First, None),
+        Some((t, "oldest")) => (t, ChainMode::Lineage, Some(ChainBasis::Oldest)),
+        Some((t, "newest")) => (t, ChainMode::Lineage, Some(ChainBasis::Newest)),
+        Some((t, "primary")) => (t, ChainMode::Lineage, Some(ChainBasis::Primary)),
+        _ => (rest, ChainMode::Lineage, None),
     };
     let c = ChainSpec {
         name: name.into(),
         topics: topics.split(',').map(str::to_string).collect(),
         mode,
+        basis,
     };
     chain::check(std::slice::from_ref(&c))?;
     Ok(c)

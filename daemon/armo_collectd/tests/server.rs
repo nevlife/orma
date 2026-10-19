@@ -598,6 +598,7 @@ fn chain_of(name: &str, topics: &[&str]) -> ChainSpec {
         name: name.into(),
         topics: topics.iter().map(|t| t.to_string()).collect(),
         mode: ChainMode::Lineage,
+        basis: None,
     }
 }
 

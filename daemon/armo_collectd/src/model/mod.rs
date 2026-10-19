@@ -6,6 +6,7 @@
 //! out of order up to one window. Pairing and flows hold their tables across windows.
 
 mod calls;
+mod cause;
 pub mod chain;
 mod decode;
 mod handle;
@@ -236,7 +237,8 @@ struct Thread {
     last_take: Option<Input>,
     last_take_rmw: Option<u64>,
     last_cb_end: u64,
-    pending_rcl: Option<(u64, u64, u64)>,
+    /// An `rcl_publish` not yet followed by its rmw half: handle, message, stamp, time.
+    pending_rcl: Option<(u64, u64, u64, u64)>,
     last_pub_topic: Option<TopicIx>,
     pending_group_timer: Option<u64>,
     on_since: Option<u64>,
@@ -255,6 +257,10 @@ struct Thread {
     dds_write: Option<(u64, u64)>,
     dds_topic: Option<TopicIx>,
     spans: Vec<OpenSpan>,
+    /// The Python key of the next publish (`armo_cause_publish_key`).
+    pub_key: Option<u64>,
+    /// The causes an intra publish took, for the rmw half of the same publish.
+    intra_cause: Option<(TopicIx, cause::Named)>,
 }
 
 struct OpenSpan {
@@ -523,6 +529,7 @@ pub struct Model {
     /// Per node of `latest_nodes`, the time and number of the last take of each input topic.
     latest: HashMap<NodeIx, BTreeMap<TopicIx, (u64, u64)>>,
     next_take: u64,
+    causes: cause::Causes,
 }
 
 impl Model {
@@ -579,6 +586,7 @@ impl Model {
             latest_match: HashMap::new(),
             latest: HashMap::new(),
             next_take: 0,
+            causes: cause::Causes::default(),
         }
     }
 

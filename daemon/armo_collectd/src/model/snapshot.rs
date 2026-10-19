@@ -86,6 +86,7 @@ impl Model {
             FlowKind::Stamp => "stamp",
             FlowKind::Blind => "blind",
             FlowKind::Latest => "latest",
+            FlowKind::Cause => "cause",
         };
         let input = f.input.map(|i| self.topic_id(i)).unwrap_or_default();
         format!(

@@ -302,6 +302,7 @@ def flow(node, a, b, kind="sync", ambiguous=0):
         ([flow("B", "t1", "t2", ambiguous=2)], ("ambiguous", None)),
         ([flow("B", "t1", "t2"), flow("B", "t1", "t2", "stamp")], ("ambiguous", None)),
         ([flow("B", "t0", "t2")], ("no link", None)),
+        ([flow("B", "t1", "t2"), flow("B", "t1", "t2", "cause")], ("dwell (cause)", 5)),
     ],
 )
 def test_hops_never_invent_a_link(flows, work):

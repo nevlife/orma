@@ -12,7 +12,7 @@ import time
 
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
 
-PROTO = [1, 8]
+PROTO = [1, 9]
 MAX_LENGTH = 16 << 20
 KIND_JSON = 1
 UNIT = "armo-collectd.service"
@@ -41,6 +41,7 @@ RECORD_OPTIONS = (
     "latest_nodes",
 )
 CHAIN_MODES = ("lineage", "first")
+CHAIN_BASES = ("oldest", "newest", "primary")
 
 
 class ArmoError(Exception):
@@ -70,20 +71,23 @@ def targets(all=False, pids=(), node=None, topic=None, exclude=None):
 
 
 def parse_chain(text):
-    """`NAME=t1,t2,...[:first]` (design 20.6); the mode is `lineage` unless given."""
+    """`NAME=t1,t2,...[:first|:oldest|:newest|:primary]` (design 20.6, 21): `first` is the
+    mode, the others a `lineage` chain's basis. The mode is `lineage` unless given."""
     name, sep, rest = text.partition("=")
-    topics, colon, mode = rest.rpartition(":")
+    topics, colon, suffix = rest.rpartition(":")
     if not colon:
-        topics, mode = rest, "lineage"
+        topics, suffix = rest, "lineage"
     topics = [t for t in topics.split(",") if t]
-    if not sep or not name or len(topics) < 2 or mode not in CHAIN_MODES:
-        raise ArmoError(f"chain {text!r}: give NAME=TOPIC,TOPIC,...[:first]")
-    return {"name": name, "topics": topics, "mode": mode}
+    if not sep or not name or len(topics) < 2 or suffix not in CHAIN_MODES + CHAIN_BASES:
+        raise ArmoError(f"chain {text!r}: give NAME=TOPIC,TOPIC,...[:first|:BASIS]")
+    if suffix in CHAIN_BASES:
+        return {"name": name, "topics": topics, "mode": "lineage", "basis": suffix}
+    return {"name": name, "topics": topics, "mode": suffix}
 
 
 def format_chain(chain):
-    mode = "" if chain["mode"] == "lineage" else f":{chain['mode']}"
-    return f"{chain['name']}={','.join(chain['topics'])}{mode}"
+    suffix = chain.get("basis") or ("" if chain["mode"] == "lineage" else chain["mode"])
+    return f"{chain['name']}={','.join(chain['topics'])}{':' if suffix else ''}{suffix}"
 
 
 def record_start(method=None, targets=None, **options):

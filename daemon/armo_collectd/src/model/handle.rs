@@ -2,8 +2,9 @@
 
 use armo_common::events::{ARMO_FLUX_CLAIM_BACKPRESSURE, ARMO_FLUX_LOAN_TOO_LARGE};
 use armo_common::shm::*;
-use armo_proto::msg::{Aggregate, FlowKind, Method, PublishAbi, Transport};
+use armo_proto::msg::{Aggregate, ChainBasis, FlowKind, Method, PublishAbi, Transport};
 
+use super::cause::{Named, Taken};
 use super::chain::Origins;
 use super::decode::{Added, E, Ev};
 use super::pair::{PairKey, Pending};
@@ -77,9 +78,9 @@ impl Model {
         if !matches!(
             e,
             E::RmwPublish { .. } | E::RmwPublishRcl | E::DdsSize { .. } | E::DdsWrite { .. }
-        ) && let Some((h, stamp, t0)) = self.thread(pid, tid).pending_rcl.take()
+        ) && let Some((h, message, stamp, t0)) = self.thread(pid, tid).pending_rcl.take()
         {
-            self.publish_rcl(pid, tid, t0, h, stamp);
+            self.publish_rcl(pid, tid, t0, h, message, stamp);
         }
         let iv = self.records_intervals(method);
         match e {
@@ -182,25 +183,34 @@ impl Model {
                 }
             }
             E::RclcppPublish => self.thread(pid, tid).rclcpp_pub = Some(t),
-            E::RclPublish { publisher, stamp } => {
+            E::RclPublish {
+                publisher,
+                message,
+                stamp,
+            } => {
                 let th = self.thread(pid, tid);
-                th.pending_rcl = Some((publisher, stamp, t));
+                th.pending_rcl = Some((publisher, message, stamp, t));
                 th.pub_from = Some(th.rclcpp_pub.take().unwrap_or(t));
                 th.dds_write = None;
                 th.dds_topic = None;
             }
             E::RmwPublishRcl => {
                 self.proc_mut(pid).abi = Some(PublishAbi::Rcl);
-                if let Some((h, stamp, t0)) = self.thread(pid, tid).pending_rcl.take() {
-                    self.publish_rcl(pid, tid, t0, h, stamp);
+                if let Some((h, message, stamp, t0)) = self.thread(pid, tid).pending_rcl.take() {
+                    self.publish_rcl(pid, tid, t0, h, message, stamp);
                 }
             }
             E::RmwPublish {
                 rmw,
+                message,
                 timestamp,
                 stamp,
-            } => self.publish_rmw(pid, tid, t, rmw, timestamp, stamp),
-            E::IntraPublish { publisher, stamp } => {
+            } => self.publish_rmw(pid, tid, t, rmw, message, timestamp, stamp),
+            E::IntraPublish {
+                publisher,
+                message,
+                stamp,
+            } => {
                 let Some(ep) = self.pubs.get(&(pid, publisher)).copied() else {
                     self.proc_mut(pid).cold = true;
                     return;
@@ -210,13 +220,24 @@ impl Model {
                     pid,
                     handle: publisher,
                 };
-                let origins = self.publish(pid, tid, t, ep.topic, owner, key, stamp, Via::Intra);
+                let origins = self.publish(
+                    pid,
+                    tid,
+                    t,
+                    ep.topic,
+                    owner,
+                    key,
+                    stamp,
+                    Via::Intra,
+                    Some(message),
+                );
                 if !self.chains.is_empty() {
                     self.chains.intra.insert(ep.topic, origins);
                 }
             }
             E::RmwTake {
                 rmw,
+                message,
                 source_timestamp,
                 stamp,
             } => {
@@ -235,7 +256,8 @@ impl Model {
                 self.topics[topic].subscribers.insert(owner);
                 self.thread(pid, tid).last_take_rmw = Some(rmw);
                 let key = (source_timestamp != 0).then_some(PairKey::Ros(topic, source_timestamp));
-                self.take(pid, tid, t, sub, stamp, key, Some(source_timestamp));
+                let take = self.take(pid, tid, t, sub, stamp, key, Some(source_timestamp));
+                self.causes.bind(pid, message, Taken { topic, t, take });
             }
             E::DdsSize { size } => {
                 if let Some(topic) = self.thread(pid, tid).last_pub_topic {
@@ -403,6 +425,23 @@ impl Model {
             } => self.cuda_call(pid, tid, duration, bytes, api, error),
             E::SpanBegin { key, name } => self.span_begin(pid, tid, t, key, name),
             E::SpanEnd { key } => self.span_end(pid, tid, t, key),
+            E::Cause { out, input } => self.causes.name(pid, out, input, t),
+            E::CauseTakeKey { key } => {
+                let input = self
+                    .threads
+                    .get(&(pid, tid))
+                    .and_then(|th| th.stack.last())
+                    .and_then(|f| f.input);
+                if let Some(i) = input {
+                    let taken = Taken {
+                        topic: i.topic,
+                        t: i.t,
+                        take: i.take,
+                    };
+                    self.causes.bind(pid, key, taken);
+                }
+            }
+            E::CausePublishKey { key } => self.thread(pid, tid).pub_key = Some(key),
             E::FutexWait { duration } => self.futex_wait(pid, tid, t, duration),
         }
     }
@@ -771,7 +810,17 @@ impl Model {
         }
     }
 
-    fn publish_rmw(&mut self, pid: u32, tid: u32, t: u64, rmw: u64, timestamp: i64, stamp: u64) {
+    #[allow(clippy::too_many_arguments)]
+    fn publish_rmw(
+        &mut self,
+        pid: u32,
+        tid: u32,
+        t: u64,
+        rmw: u64,
+        message: u64,
+        timestamp: i64,
+        stamp: u64,
+    ) {
         self.thread(pid, tid).pending_rcl = None;
         self.proc_mut(pid).abi = Some(PublishAbi::Rmw);
         let rcl = self.rmw_pubs.get(&(pid, rmw)).copied();
@@ -789,14 +838,25 @@ impl Model {
             handle: rcl.unwrap_or(rmw),
         };
         self.dds_publish(pid, tid, topic);
-        let origins = self.publish(pid, tid, t, topic, owner, key, stamp, Via::Main);
+        let origins = self.publish(
+            pid,
+            tid,
+            t,
+            topic,
+            owner,
+            key,
+            stamp,
+            Via::Main,
+            Some(message),
+        );
         if timestamp != 0 {
             self.pair
                 .publish(PairKey::Ros(topic, timestamp), t, key, topic, origins);
         }
     }
 
-    fn publish_rcl(&mut self, pid: u32, tid: u32, t: u64, handle: u64, stamp: u64) {
+    #[allow(clippy::too_many_arguments)]
+    fn publish_rcl(&mut self, pid: u32, tid: u32, t: u64, handle: u64, message: u64, stamp: u64) {
         let Some(ep) = self.pubs.get(&(pid, handle)).copied() else {
             self.proc_mut(pid).cold = true;
             return;
@@ -805,7 +865,17 @@ impl Model {
         let owner = self.owner(pid, Some(ep.node));
         let key = PubKey { pid, handle };
         self.dds_publish(pid, tid, ep.topic);
-        self.publish(pid, tid, t, ep.topic, owner, key, stamp, Via::Main);
+        self.publish(
+            pid,
+            tid,
+            t,
+            ep.topic,
+            owner,
+            key,
+            stamp,
+            Via::Main,
+            Some(message),
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -835,12 +905,13 @@ impl Model {
             pid,
             handle: channel,
         };
-        let origins = self.publish(pid, tid, t, topic, owner, key, stamp, Via::Main);
+        let origins = self.publish(pid, tid, t, topic, owner, key, stamp, Via::Main, None);
         self.pair
             .publish(PairKey::Flux(dev, ino, ticket), t, key, topic, origins);
     }
 
-    /// The origins the message carries for the lineage chains of its topic.
+    /// The origins the message carries for the lineage chains of its topic. `message` is the
+    /// address published from, which `armo_cause` names it by.
     #[allow(clippy::too_many_arguments)]
     fn publish(
         &mut self,
@@ -852,6 +923,7 @@ impl Model {
         key: PubKey,
         stamp: u64,
         via: Via,
+        message: Option<u64>,
     ) -> Origins {
         self.topics[topic].publishers.insert(owner);
         if via == Via::Main
@@ -870,6 +942,25 @@ impl Model {
         }
         let th = self.threads.entry((pid, tid)).or_default();
         th.last_pub_topic = Some(topic);
+        let out = th.pub_key.take().or(message);
+        let named = out.and_then(|o| self.causes.publish(pid, o));
+        let th = self.threads.entry((pid, tid)).or_default();
+        let named = match (named, via) {
+            (Some(n), Via::Intra) => {
+                th.intra_cause = Some((topic, n.clone()));
+                Some(n)
+            }
+            (None, Via::Main) => th
+                .intra_cause
+                .take()
+                .filter(|(tp, _)| *tp == topic)
+                .map(|(_, n)| n),
+            (None, Via::Intra) => {
+                th.intra_cause = None;
+                None
+            }
+            (n, Via::Main) => n,
+        };
         let sync = th.stack.last().and_then(|f| f.input);
         // A dual (intra and rmw) publish is one message: only its first half counts.
         let mut fresh = true;
@@ -900,7 +991,17 @@ impl Model {
         if let (Owner::Node(node), Some((ns, _))) = (owner, gate) {
             let dual = self.last_stamp.insert(key, ns) == Some(ns);
             fresh &= !dual;
-            unique = self.stamp_link(owner, node, ns, topic, t, sync.map(|i| i.topic), dual);
+            if named.is_none() {
+                unique = self.stamp_link(owner, node, ns, topic, t, sync.map(|i| i.topic), dual);
+            }
+        }
+        if let Some(n) = named {
+            if fresh {
+                self.cause_flows(owner, topic, t, &n);
+            }
+            let links: Vec<(TopicIx, u64)> =
+                n.iter().flatten().map(|i| (i.topic, i.take)).collect();
+            return self.chain_publish(topic, t, fresh, &links, true);
         }
         let mut links: Vec<(TopicIx, u64)> = unique.into_iter().collect();
         links.extend(sync.map(|i| (i.topic, i.take)));
@@ -938,7 +1039,34 @@ impl Model {
                 }
             }
         }
-        self.chain_publish(topic, t, fresh, &links)
+        self.chain_publish(topic, t, fresh, &links, false)
+    }
+
+    /// One `cause` flow per input named, and one without an input for each armo did not see
+    /// taken.
+    fn cause_flows(&mut self, owner: Owner, topic: TopicIx, t: u64, named: &Named) {
+        for input in named {
+            let fk = FlowKey {
+                kind: FlowKind::Cause,
+                node: owner,
+                input: input.map(|i| i.topic),
+                output: topic,
+            };
+            let fw = self.win.flows.entry(fk).or_default();
+            fw.count += 1;
+            let Some(i) = input else {
+                continue;
+            };
+            let dwell = t.saturating_sub(i.t);
+            fw.dwell.add(dwell);
+            if self.samples.is_some() {
+                let id = self.flow_id(&fk);
+                self.sample(Sample::Flow {
+                    id,
+                    dwell_ns: dwell,
+                });
+            }
+        }
     }
 
     /// The stamp flows of a publish in `node`; the input and take of a unique link.
@@ -1024,13 +1152,15 @@ impl Model {
     }
 
     /// A publish on a chain's topic: the steps it is of, and the origins it carries on. `links`
-    /// are the takes it came from inside its node, in the order to trust them.
+    /// are the takes it came from inside its node, in the order to trust them, or, when `named`,
+    /// the inputs `armo_cause` named, of which the chain's basis picks one.
     fn chain_publish(
         &mut self,
         topic: TopicIx,
         t: u64,
         fresh: bool,
         links: &[(TopicIx, u64)],
+        named: bool,
     ) -> Origins {
         let mut origins = Vec::new();
         if self.chains.is_empty() {
@@ -1045,12 +1175,22 @@ impl Model {
             } else {
                 let origin = match k {
                     0 => Some(t),
-                    _ => links.iter().find_map(|&(input, take)| {
-                        self.chain_at(input)
-                            .contains(&(c, k - 1))
-                            .then(|| self.chains.origin(take, c))
-                            .flatten()
-                    }),
+                    _ => {
+                        let mut found = Vec::new();
+                        for &(input, take) in links {
+                            if self.chain_at(input).contains(&(c, k - 1))
+                                && let Some(o) = self.chains.origin(take, c)
+                            {
+                                found.push(o);
+                            }
+                        }
+                        match self.chains.specs[c].basis.unwrap_or(ChainBasis::Oldest) {
+                            _ if !named => found.first().copied(),
+                            ChainBasis::Oldest => found.iter().min().copied(),
+                            ChainBasis::Newest => found.iter().max().copied(),
+                            ChainBasis::Primary => found.first().copied(),
+                        }
+                    }
                 };
                 if let Some(o) = origin {
                     origins.push((c, o));
@@ -1137,7 +1277,7 @@ impl Model {
         stamp: u64,
         key: Option<PairKey>,
         source_ts: Option<i64>,
-    ) {
+    ) -> u64 {
         self.known_subs.insert(sub);
         self.win.subs.entry(sub).or_default().takes += 1;
         let take = self.next_take;
@@ -1236,6 +1376,7 @@ impl Model {
                 o.paired = true;
             }
         }
+        take
     }
 
     /// Pairs a take with its publish; `last` is its final try, after which a topic with an rcl
@@ -1325,6 +1466,7 @@ impl Model {
         }
         self.stamps.evict(now);
         self.chains.evict(now);
+        self.causes.evict(now);
     }
 
     fn sched_switch(&mut self, pid: u32, tid: u32, t: u64, next_tid: u32, cpu: u32) {

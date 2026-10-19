@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// `[major, minor]`.
 pub type Version = [u16; 2];
-pub const PROTO: Version = [1, 8];
+pub const PROTO: Version = [1, 9];
 pub const META_SCHEMA: u32 = 1;
 pub const HIST_LOG2: &str = "log2";
 
@@ -52,8 +52,9 @@ enums! {
     pub enum ExecutorKind { Rclcpp, Rclpy, #[serde(alias = "flux2")] Flux }
     pub enum CallbackKind { Sub, Timer, Service, #[serde(alias = "flux2")] Flux, Unknown }
     pub enum Transport { Ros, #[serde(alias = "flux2")] Flux }
-    pub enum FlowKind { Sync, Stamp, Blind, Latest }
+    pub enum FlowKind { Sync, Stamp, Blind, Latest, Cause }
     pub enum ChainMode { Lineage, First }
+    pub enum ChainBasis { Oldest, Newest, Primary }
 }
 
 types! {
@@ -156,6 +157,10 @@ types! {
         pub name: String,
         pub topics: Vec<String>,
         pub mode: ChainMode,
+        /// Which input's source a `lineage` publish carries when `armo_cause` names more than one
+        /// from the previous topic (design 21); absent is `oldest`. Proto 1.9.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub basis: Option<ChainBasis>,
     }
 
     pub struct Targets {

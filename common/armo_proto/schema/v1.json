@@ -750,6 +750,14 @@
       ],
       "type": "object"
     },
+    "ChainBasis": {
+      "enum": [
+        "oldest",
+        "newest",
+        "primary"
+      ],
+      "type": "string"
+    },
     "ChainMode": {
       "enum": [
         "lineage",
@@ -760,6 +768,17 @@
     "ChainSpec": {
       "description": "`topics` in order from the source; at least two. Proto 1.8.",
       "properties": {
+        "basis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChainBasis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which input's source a `lineage` publish carries when `armo_cause` names more than one\nfrom the previous topic (design 21); absent is `oldest`. Proto 1.9."
+        },
         "mode": {
           "$ref": "#/$defs/ChainMode"
         },
@@ -1573,7 +1592,8 @@
         "sync",
         "stamp",
         "blind",
-        "latest"
+        "latest",
+        "cause"
       ],
       "type": "string"
     },

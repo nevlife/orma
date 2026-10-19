@@ -259,7 +259,7 @@ armo record [--pid PID]... [--method M] [--kind events|windows] [옵션]
 | `--sched`, `--no-sched` | 콜백 안 CPU와 CPU 대기 | armod가 있으면 켬 |
 | `--malloc` | 콜백별 할당(preload) | 끔 |
 | `--gpu`, `--dds`, `--futex` | 2절의 추가 수집 | 꺼져 있다 |
-| `--chain NAME=T1,T2,...[:first]` | 잴 체인(7절). 여러 번 준다. `meta.json`에 남는다 | 없다 |
+| `--chain NAME=T1,T2,...[:first\|:BASIS]` | 잴 체인(7절). `BASIS`는 `oldest`, `newest`, `primary`다. 여러 번 준다. `meta.json`에 남는다 | 없다 |
 | `--latest-node RE` | 최신 입력으로 잇는 노드(7절). 여러 번 준다 | 없다 |
 
 - 한도는 늘 있다. 0이나 무한은 받지 않는다. 길이 상한은 `~/.config/armo/collectd.toml`의 `max_duration_s`(기본 7일)다.
@@ -297,7 +297,7 @@ armo-20261008-153012/
 ## 6. 분석과 내보내기
 
 ```bash
-armo analyze <디렉터리> [--chain NAME=T1,T2,...[:first]]...
+armo analyze <디렉터리> [--chain NAME=T1,T2,...[:first|:BASIS]]...
 armo export <디렉터리> -o out.csv [--metric M]...
 ```
 
@@ -327,6 +327,51 @@ armo analyze <디렉터리> --chain reaction=/obstacle,/trajectory,/control_cmd:
 - 체인의 단계는 원천에서 그 토픽의 발행까지다. 마지막 단계가 e2e다.
 
 `--latest-node RE`는 입력이 여럿인 노드의 출력을 각 입력 토픽에서 가장 최근에 받은 메시지와 잇는다. 이름 전체에 맞춘다. stamp가 하나로 맞으면 그 연결이 먼저이고, stamp가 모호하거나 맞지 않을 때만 최신 입력으로 잇는다. 입력을 모았다가 나중에 처리하는 노드에서는 틀리게 이으므로 고른 노드에만 쓴다.
+
+### 노드 안 연결을 코드로 알리기(`cause`)
+
+armo가 추측으로 잇지 못하는 노드가 있다. 받은 메시지를 저장해 두었다가 타이머에서 쓰는 노드, 새 stamp를 찍는 노드, message_filters 동기화기처럼 입력 여러 개로 출력 하나를 내는 노드다. 이런 노드는 발행 직전에 한 줄로 "이 출력은 이 입력들로 만들었다"고 알린다. 패키지는 span과 같은 `armo_span`이다(8절의 링크, exec_depend).
+
+```cpp
+#include <armo_span/cause.h>
+
+void on_sync(const Image::ConstSharedPtr & img, const PointCloud2::ConstSharedPtr & cloud)
+{
+  auto out = std::make_unique<Detections>();
+  fuse(*img, *cloud, *out);
+  armo::cause(out, img, cloud);   // 발행 직전에, 출력 뒤에 입력들
+  pub_->publish(std::move(out));
+}
+```
+
+```python
+from armo_span import cause
+
+def on_timer(self):
+    out = fuse(self.last_img, self.last_cloud)
+    cause(out, self.last_img, self.last_cloud)
+    self.pub.publish(out)
+```
+
+- 메시지 자체를 넘긴다. C++은 메시지, 포인터, `shared_ptr`, `unique_ptr`을 받는다. armo는 메시지를 받은 주소와 발행하는 주소로 알아보므로, 받은 메시지를 값으로 복사해 두면 다른 메시지가 된다. 저장할 때는 콜백이 받은 `shared_ptr`을 그대로 둔다.
+- Python은 `armo_rclpy`가 콜백에 넘긴 메시지와 발행하는 메시지를 `id()`로 armo에 알린다. 그래서 `armo run`이나 `ArmoTrace`로 띄운 프로세스에서만 잇는다.
+- 출력 하나에 `cause`를 여러 번 불러도 된다. 입력이 쌓인다.
+- `cause`가 있는 발행은 `cause`로만 잇는다. 같은 발행에 stamp, latest 연결을 더하지 않는다.
+- armo가 받는 것을 보지 못한 입력(관측 전에 받은 메시지, 직접 만든 메시지)은 입력이 빈 `cause` 흐름으로 센다. `armo analyze`의 flows 표에서는 `-`로 나온다.
+- intra-process를 켠 publisher에 메시지 참조(`publish(msg)`)로 발행하면 rclcpp가 복사본을 보내서 잇지 못한다. `unique_ptr`로 발행한다.
+- flux 채널의 발행은 아직 잇지 않는다.
+
+입력 여럿이 체인의 같은 앞 토픽에서 왔으면 체인의 기준(basis)이 그중 하나의 원천을 고른다. `--chain`의 끝에 붙인다.
+
+| 기준 | 고르는 입력 |
+| --- | --- |
+| `oldest`(기본) | 원천이 가장 오래된 것. 출력에 섞인 데이터 중 가장 낡은 것의 나이다 |
+| `newest` | 원천이 가장 최근인 것. 마지막 입력에 대한 반응 시간이다 |
+| `primary` | `cause`에 먼저 적은 것 |
+
+```bash
+armo record --chain map=/scan,/map:newest
+```
 
 ### `armo react`
 

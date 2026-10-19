@@ -31,7 +31,9 @@ def test_armo_trace(fake, env, prefix, runtime, monkeypatch, method, record, sto
     assert (seen["env"]["LTTNG_HOME"] == f"{runtime}/armo/lttng") == (method == "lttng")
     assert seen["path0"].endswith("share/armo_rclpy/autoload") == instrumented
     assert seen["armo_rclpy"] == instrumented
-    assert seen["mapped"] == ([library] if instrumented else [])
+    # armo_rclpy maps libarmo_span.so for its cause keys.
+    mapped = [m for m in seen["mapped"] if "libarmo_span" not in m]
+    assert mapped == ([library] if instrumented else [])
 
     requests = [{k: v for k, v in r.items() if k not in ("id", "pid")} for r in fake.requests()]
     hello = {"op": "hello", "proto": armo_client.PROTO, "client": "armo_launch"}

@@ -273,6 +273,8 @@ fn layouts() -> Vec<Layout> {
             result
         }),
         layout!(armo_ev_span { key }),
+        layout!(armo_ev_cause { out, input }),
+        layout!(armo_ev_cause_key { key }),
         layout!(armo_ev_futex_wait {
             uaddr,
             duration_ns,

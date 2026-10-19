@@ -20,7 +20,7 @@ from rqt_graph.interactive_graphics_view import InteractiveGraphicsView
 from .common import lat, lat_heads, make_table, ns, num, p99, set_rows
 
 HOP_HEADS = ["step", "hop", "where"] + lat_heads() + ["mean", "share"]
-WORK = {"sync": "callback (sync)", "stamp": "dwell (stamp)"}
+WORK = {"sync": "callback (sync)", "stamp": "dwell (stamp)", "cause": "dwell (cause)"}
 
 
 def hops(w, path):
@@ -40,6 +40,8 @@ def hops(w, path):
                 for f in w["flows"]
                 if (f["node"], f["input"], f["output"]) == (prev_node, prev_topic, topic)
             ]
+            # A cause the node's code names stands over the links armo infers.
+            flows = [f for f in flows if f["kind"] == "cause"] or flows
             where = names.get(prev_node, prev_node)
             if not flows:
                 rows.append((step, "no link", where, None))

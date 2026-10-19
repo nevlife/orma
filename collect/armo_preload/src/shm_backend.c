@@ -360,6 +360,9 @@ PLAIN(dds_write, ARMO_EV_DDS_WRITE, armo_ev_dds_write)
 PLAIN(cuda_call, ARMO_EV_CUDA_CALL, armo_ev_cuda_call)
 STRINGS(span_begin, ARMO_EV_SPAN_BEGIN, armo_ev_span, 1, const char * s0)
 PLAIN(span_end, ARMO_EV_SPAN_END, armo_ev_span)
+PLAIN(cause, ARMO_EV_CAUSE, armo_ev_cause)
+PLAIN(cause_take_key, ARMO_EV_CAUSE_TAKE_KEY, armo_ev_cause_key)
+PLAIN(cause_publish_key, ARMO_EV_CAUSE_PUBLISH_KEY, armo_ev_cause_key)
 
 void armo_emit_rclcpp_executor_get_next_ready(void)
 {

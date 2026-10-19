@@ -159,15 +159,29 @@ impl H {
     /// Jazzy: `rcl_publish` then `rmw_publish` on the same thread.
     #[allow(clippy::too_many_arguments)]
     fn publish(&mut self, pid: u32, tid: u32, t: u64, rcl: u64, rmw: u64, ts: i64, stamp: u64) {
+        self.publish_msg(pid, tid, t, (rcl, rmw), ts, stamp, 1);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn publish_msg(
+        &mut self,
+        pid: u32,
+        tid: u32,
+        t: u64,
+        (rcl, rmw): (u64, u64),
+        ts: i64,
+        stamp: u64,
+        message: u64,
+    ) {
         let p = armo_ev_publish {
             publisher: rcl,
-            message: 1,
+            message,
             stamp,
         };
         self.ev(pid, tid, t - 1, ARMO_EV_RCL_PUBLISH, p, &[]);
         let p = armo_ev_rmw_publish {
             rmw_publisher: rmw,
-            message: 1,
+            message,
             timestamp: ts,
             stamp,
         };
@@ -175,15 +189,42 @@ impl H {
     }
 
     fn take(&mut self, pid: u32, tid: u32, t: u64, rmw: u64, ts: i64, stamp: u64) {
+        self.take_msg(pid, tid, t, rmw, ts, stamp, 1);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn take_msg(
+        &mut self,
+        pid: u32,
+        tid: u32,
+        t: u64,
+        rmw: u64,
+        ts: i64,
+        stamp: u64,
+        message: u64,
+    ) {
         let p = armo_ev_rmw_take {
             rmw_subscription: rmw,
-            message: 1,
+            message,
             source_timestamp: ts,
             stamp,
             taken: 1,
             pad: 0,
         };
         self.ev(pid, tid, t, ARMO_EV_RMW_TAKE, p, &[]);
+    }
+
+    fn cause(&mut self, pid: u32, tid: u32, t: u64, out: u64, inputs: &[u64]) {
+        for &input in inputs {
+            self.ev(
+                pid,
+                tid,
+                t,
+                ARMO_EV_CAUSE,
+                armo_ev_cause { out, input },
+                &[],
+            );
+        }
     }
 
     fn cb(&mut self, pid: u32, tid: u32, t0: u64, t1: u64, callback: u64) {
@@ -1593,6 +1634,7 @@ fn chain(name: &str, topics: &[&str], mode: ChainMode) -> ChainSpec {
         name: name.into(),
         topics: topics.iter().map(|t| t.to_string()).collect(),
         mode,
+        basis: None,
     }
 }
 
@@ -1907,4 +1949,193 @@ fn analyze_times_cuda_futex_and_dds_per_run_with_the_host_around_the_tail() {
     );
     assert!(report.text.contains("DDS write [us]"), "{}", report.text);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Camera (100) `/img` and lidar (150) `/cloud` -> fusion (200), whose synchronizer callback runs
+/// inside the `/cloud` callback: `/obj` 5 ms after its `/img`, 4 ms after its `/cloud`.
+fn fusion(h: &mut H, n: u64, named: bool) {
+    h.node(100, 0xa0, "camera", "/");
+    h.publisher(100, 0xb0, 0xa0, 0xb1, "/img");
+    h.node(150, 0xa0, "lidar", "/");
+    h.publisher(150, 0xb0, 0xa0, 0xb1, "/cloud");
+    h.node(200, 0xa0, "fusion", "/");
+    h.subscription(200, 0x10, 0xa0, "/img");
+    h.subscription(200, 0x20, 0xa0, "/cloud");
+    h.publisher(200, 0xb0, 0xa0, 0xb1, "/obj");
+    for i in 0..n {
+        let t = T0 + i * 100 * MS;
+        let ts = |k: i64| k * 1000 + i as i64;
+        let (img, cloud, out) = (0x1000 + i * 16, 0x2000 + i * 16, 0x3000 + i * 16);
+        h.publish(100, 100, t, 0xb0, 0xb1, ts(1), 0);
+        h.publish(150, 150, t + MS, 0xb0, 0xb1, ts(2), 0);
+        h.take_msg(200, 200, t + 2 * MS, 0x11, ts(1), 0, img);
+        h.cb(200, 200, t + 2 * MS + US, t + 2 * MS + 2 * US, 0x13);
+        h.take_msg(200, 200, t + 3 * MS, 0x21, ts(2), 0, cloud);
+        h.start(200, 200, t + 3 * MS + US, 0x23, false);
+        if named {
+            h.cause(200, 200, t + 4 * MS, out, &[img, cloud]);
+        }
+        h.publish_msg(200, 200, t + 5 * MS, (0xb0, 0xb1), ts(3), 0, out);
+        h.end(200, 200, t + 6 * MS, 0x23);
+    }
+}
+
+fn e2e(w: &Window, name: &str) -> (u64, u64, Option<u64>) {
+    let c = w.chains.iter().find(|c| c.name == name).unwrap();
+    (c.count, c.broken, c.e2e.as_ref().map(|l| l.max_ns))
+}
+
+#[test]
+fn a_cause_links_every_input_of_a_synchronizer() {
+    let specs = || {
+        vec![
+            chain("img", &["/img", "/obj"], ChainMode::Lineage),
+            chain("cloud", &["/cloud", "/obj"], ChainMode::Lineage),
+        ]
+    };
+    let mut h = H::offline();
+    h.m.set_flows(specs(), Vec::new());
+    fusion(&mut h, 5, false);
+    let w = h.window(T0 + W);
+    assert_eq!(e2e(&w, "img"), (0, 5, None), "the callback's input alone");
+    assert_eq!(e2e(&w, "cloud"), (5, 0, Some(4 * MS)));
+
+    let mut h = H::offline();
+    h.m.set_flows(specs(), Vec::new());
+    fusion(&mut h, 5, true);
+    let w = h.window(T0 + W);
+    assert_eq!(e2e(&w, "img"), (5, 0, Some(5 * MS)));
+    assert_eq!(e2e(&w, "cloud"), (5, 0, Some(4 * MS)));
+    let cause = flows(&w, FlowKind::Cause);
+    let row = |input: &str| *cause.iter().find(|f| f.input == input).unwrap();
+    let img = row("topic:ros:/img");
+    assert_eq!((img.count, img.dwell.as_ref().unwrap().max_ns), (5, 3 * MS));
+    assert_eq!(row("topic:ros:/cloud").count, 5);
+    assert!(img.id.starts_with("f:cause:n:200:"));
+}
+
+/// `/a` from 100 at 0, 5 and 10 ms; 300 takes each 1 ms later, and its timer publishes `/b` at
+/// 21 ms, naming the messages of 5, 0 and 10 ms in that order and one it never took.
+fn gather(basis: Option<ChainBasis>) -> Window {
+    let mut h = H::offline();
+    let mut spec = chain("g", &["/a", "/b"], ChainMode::Lineage);
+    spec.basis = basis;
+    h.m.set_flows(vec![spec], Vec::new());
+    h.node(100, 0xa0, "source", "/");
+    h.publisher(100, 0xb0, 0xa0, 0xb1, "/a");
+    h.node(300, 0xa0, "gather", "/");
+    h.subscription(300, 0x10, 0xa0, "/a");
+    h.publisher(300, 0xb0, 0xa0, 0xb1, "/b");
+    h.timer(300, 0x50, 100 * MS as i64, 0xa0, 0x51);
+    for (k, ms) in [0u64, 5, 10].into_iter().enumerate() {
+        let t = T0 + ms * MS;
+        let message = 0x100 * (k as u64 + 1);
+        h.publish(100, 100, t, 0xb0, 0xb1, k as i64 + 1, 0);
+        h.take_msg(300, 300, t + MS, 0x11, k as i64 + 1, 0, message);
+        h.cb(300, 300, t + MS + US, t + MS + 2 * US, 0x13);
+    }
+    h.start(300, 301, T0 + 20 * MS, 0x51, false);
+    let named = [0x200, 0x100, 0x300, 0xdead];
+    h.cause(300, 301, T0 + 20 * MS + US, 0x900, &named);
+    h.publish_msg(300, 301, T0 + 21 * MS, (0xb0, 0xb1), 9, 0, 0x900);
+    h.end(300, 301, T0 + 22 * MS, 0x51);
+    h.window(T0 + W)
+}
+
+#[test]
+fn the_chain_basis_picks_among_the_inputs_of_one_topic() {
+    let w = gather(None);
+    assert_eq!(e2e(&w, "g"), (1, 0, Some(21 * MS)));
+    let cause = flows(&w, FlowKind::Cause);
+    let unseen = cause.iter().find(|f| f.input.is_empty()).unwrap();
+    assert_eq!((unseen.count, unseen.dwell.clone()), (1, None));
+    let a = cause.iter().find(|f| f.input == "topic:ros:/a").unwrap();
+    assert_eq!(a.count, 3);
+    let max = |b| e2e(&gather(Some(b)), "g").2;
+    assert_eq!(max(ChainBasis::Oldest), Some(21 * MS));
+    assert_eq!(max(ChainBasis::Newest), Some(11 * MS));
+    assert_eq!(max(ChainBasis::Primary), Some(16 * MS));
+}
+
+#[test]
+fn python_keys_stand_for_the_messages_rclpy_copies() {
+    let mut h = H::offline();
+    let spec = chain("p", &["/a", "/b"], ChainMode::Lineage);
+    h.m.set_flows(vec![spec], Vec::new());
+    h.node(100, 0xa0, "source", "/");
+    h.publisher(100, 0xb0, 0xa0, 0xb1, "/a");
+    h.node(500, 0xa0, "py", "/");
+    h.subscription(500, 0x10, 0xa0, "/a");
+    h.publisher(500, 0xb0, 0xa0, 0xb1, "/b");
+    h.timer(500, 0x50, 100 * MS as i64, 0xa0, 0x51);
+    for (k, key) in [(1i64, 0xab0u64), (2, 0xac0)] {
+        let t = T0 + k as u64 * 10 * MS;
+        h.publish(100, 100, t, 0xb0, 0xb1, k, 0);
+        h.take_msg(500, 500, t + MS, 0x11, k, 0, 0x7000);
+        h.start(500, 500, t + MS + US, 0x13, false);
+        let p = armo_ev_cause_key { key };
+        h.ev(500, 500, t + MS + 2 * US, ARMO_EV_CAUSE_TAKE_KEY, p, &[]);
+        h.end(500, 500, t + MS + 3 * US, 0x13);
+    }
+    h.start(500, 501, T0 + 30 * MS, 0x51, false);
+    h.cause(500, 501, T0 + 30 * MS + US, 0xdef, &[0xab0]);
+    let p = armo_ev_cause_key { key: 0xdef };
+    h.ev(
+        500,
+        501,
+        T0 + 30 * MS + 2 * US,
+        ARMO_EV_CAUSE_PUBLISH_KEY,
+        p,
+        &[],
+    );
+    h.publish_msg(500, 501, T0 + 31 * MS, (0xb0, 0xb1), 9, 0, 0x7100);
+    h.end(500, 501, T0 + 32 * MS, 0x51);
+    let w = h.window(T0 + W);
+    assert_eq!(
+        e2e(&w, "p"),
+        (1, 0, Some(21 * MS)),
+        "from the first message"
+    );
+}
+
+#[test]
+fn the_rmw_half_of_an_intra_publish_carries_its_causes() {
+    let mut h = H::offline();
+    let spec = chain("d", &["/img", "/obj", "/z"], ChainMode::Lineage);
+    h.m.set_flows(vec![spec], Vec::new());
+    h.node(100, 0xa0, "camera", "/");
+    h.publisher(100, 0xb0, 0xa0, 0xb1, "/img");
+    h.node(200, 0xa0, "det", "/");
+    h.subscription(200, 0x10, 0xa0, "/img");
+    h.publisher(200, 0xb0, 0xa0, 0xb1, "/obj");
+    h.timer(200, 0x50, 100 * MS as i64, 0xa0, 0x51);
+    h.node(400, 0xa0, "z", "/");
+    h.subscription(400, 0x10, 0xa0, "/obj");
+    h.publisher(400, 0xb0, 0xa0, 0xb1, "/z");
+    h.publish(100, 100, T0, 0xb0, 0xb1, 1, 0);
+    h.take_msg(200, 200, T0 + MS, 0x11, 1, 0, 0x1000);
+    h.cb(200, 200, T0 + MS + US, T0 + MS + 2 * US, 0x13);
+    h.start(200, 201, T0 + 10 * MS, 0x51, false);
+    h.cause(200, 201, T0 + 10 * MS + US, 0x9000, &[0x1000]);
+    let p = armo_ev_publish {
+        publisher: 0xb0,
+        message: 0x9000,
+        stamp: 0,
+    };
+    h.ev(200, 201, T0 + 11 * MS, ARMO_EV_RCLCPP_INTRA_PUBLISH, p, &[]);
+    h.publish_msg(200, 201, T0 + 12 * MS, (0xb0, 0xb1), 2, 0, 0x9100);
+    h.end(200, 201, T0 + 13 * MS, 0x51);
+    h.take(400, 400, T0 + 14 * MS, 0x11, 2, 0);
+    h.start(400, 400, T0 + 14 * MS + US, 0x13, false);
+    h.publish(400, 400, T0 + 15 * MS, 0xb0, 0xb1, 3, 0);
+    h.end(400, 400, T0 + 16 * MS, 0x13);
+    let w = h.window(T0 + W);
+    let c = &w.chains[0];
+    let steps: Vec<Option<u64>> = c
+        .steps
+        .iter()
+        .map(|s| s.as_ref().map(|s| s.max_ns))
+        .collect();
+    assert_eq!(steps, [Some(11 * MS), Some(15 * MS)]);
+    assert_eq!((c.count, c.broken), (1, 0));
 }
