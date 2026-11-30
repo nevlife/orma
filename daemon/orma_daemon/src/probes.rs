@@ -350,10 +350,18 @@ const FUTEX_FIELDS: [Field; 5] = [
     ("sys_exit_futex_waitv", "ret", 16, 8),
 ];
 
+/// `futex_waitv` came with Linux 5.16: an older kernel (Jetson L4T R36 is 5.15) has neither
+/// tracepoint, and no thread there can wait in it.
+const FUTEX_OPTIONAL: [&str; 2] = ["sys_enter_futex_waitv", "sys_exit_futex_waitv"];
+
+const TRACEFS: &str = "/sys/kernel/tracing";
+
 /// The tracepoint programs of one probe set, attached together while the set is wanted.
 pub struct Tracepoints {
     system: &'static str,
-    progs: &'static [&'static str],
+    progs: Vec<&'static str>,
+    /// The optional events this kernel has no tracepoint for; their programs stay detached.
+    pub absent: Vec<&'static str>,
     /// The collection points `probes_missing` names when the layout differs.
     points: &'static [&'static str],
     /// This kernel's layout against the offsets the programs were built with (design 4.2).
@@ -364,15 +372,22 @@ pub struct Tracepoints {
 impl Tracepoints {
     fn new(
         system: &'static str,
-        progs: &'static [&'static str],
+        progs: &[&'static str],
+        optional: &[&'static str],
         points: &'static [&'static str],
         fields: &[Field],
     ) -> Self {
+        let absent = absent(TRACEFS, system, optional);
         Tracepoints {
             system,
-            progs,
+            progs: progs
+                .iter()
+                .copied()
+                .filter(|p| !absent.contains(p))
+                .collect(),
             points,
-            layout: check_layout(system, fields),
+            layout: check_layout(TRACEFS, system, fields, &absent),
+            absent,
             links: Vec::new(),
         }
     }
@@ -429,9 +444,29 @@ where
     Ok(T::try_from(map)?)
 }
 
-fn check_layout(system: &str, fields: &[Field]) -> std::result::Result<(), String> {
+fn format_path(tracefs: &str, system: &str, event: &str) -> String {
+    format!("{tracefs}/events/{system}/{event}/format")
+}
+
+fn absent(tracefs: &str, system: &str, optional: &[&'static str]) -> Vec<&'static str> {
+    optional
+        .iter()
+        .copied()
+        .filter(|e| !Path::new(&format_path(tracefs, system, e)).exists())
+        .collect()
+}
+
+fn check_layout(
+    tracefs: &str,
+    system: &str,
+    fields: &[Field],
+    absent: &[&str],
+) -> std::result::Result<(), String> {
     for (event, field, offset, size) in fields {
-        let path = format!("/sys/kernel/tracing/events/{system}/{event}/format");
+        if absent.contains(event) {
+            continue;
+        }
+        let path = format_path(tracefs, system, event);
         let text = fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
         let want = format!(" {field};\toffset:{offset};\tsize:{size};");
         if !text.lines().any(|l| l.contains(&want)) {
@@ -529,10 +564,17 @@ impl Kernel {
             sched_tp: Tracepoints::new(
                 "sched",
                 &SCHED_PROGS,
+                &[],
                 &["sched_switch", "sched_wakeup"],
                 &SCHED_FIELDS,
             ),
-            futex_tp: Tracepoints::new("syscalls", &FUTEX_PROGS, &["futex_wait"], &FUTEX_FIELDS),
+            futex_tp: Tracepoints::new(
+                "syscalls",
+                &FUTEX_PROGS,
+                &FUTEX_OPTIONAL,
+                &["futex_wait"],
+                &FUTEX_FIELDS,
+            ),
             missing: BTreeSet::new(),
             deleted: HashSet::new(),
             notes: Vec::new(),
@@ -1084,7 +1126,7 @@ impl Kernel {
                 return;
             }
             let mut ebpf = self.ebpf.lock().expect("ebpf lock");
-            for name in tp.progs {
+            for &name in &tp.progs {
                 let from = sys::mono_ns();
                 let t: &mut TracePoint = ebpf
                     .program_mut(name)
@@ -1261,6 +1303,36 @@ mod tests {
             assert!(opens(&new, key));
             assert_ne!(file_id(key, &old), file_id(key, &new));
         }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_kernel_without_futex_waitv_keeps_the_futex_pair() {
+        let dir = std::env::temp_dir().join(format!("orma_tracefs_{}", std::process::id()));
+        let root = dir.to_str().unwrap();
+        let put = |event: &str, fields: &[(&str, usize)]| {
+            let path = format_path(root, "syscalls", event);
+            fs::create_dir_all(Path::new(&path).parent().unwrap()).unwrap();
+            let text: String = fields
+                .iter()
+                .map(|(f, o)| format!("\tfield:long {f};\toffset:{o};\tsize:8;\tsigned:0;\n"))
+                .collect();
+            fs::write(&path, text).unwrap();
+        };
+        put("sys_enter_futex", &[("uaddr", 16), ("op", 24)]);
+        put("sys_exit_futex", &[("ret", 16)]);
+        let gone = absent(root, "syscalls", &FUTEX_OPTIONAL);
+        assert_eq!(gone, FUTEX_OPTIONAL);
+        assert_eq!(check_layout(root, "syscalls", &FUTEX_FIELDS, &gone), Ok(()));
+        put("sys_exit_futex", &[("ret", 24)]);
+        assert!(check_layout(root, "syscalls", &FUTEX_FIELDS, &gone).is_err());
+
+        put("sys_enter_futex_waitv", &[("waiters", 16)]);
+        put("sys_exit_futex_waitv", &[("ret", 16)]);
+        put("sys_exit_futex", &[("ret", 16)]);
+        let gone = absent(root, "syscalls", &FUTEX_OPTIONAL);
+        assert!(gone.is_empty());
+        assert_eq!(check_layout(root, "syscalls", &FUTEX_FIELDS, &gone), Ok(()));
         fs::remove_dir_all(&dir).unwrap();
     }
 

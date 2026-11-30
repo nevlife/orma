@@ -334,11 +334,19 @@ impl Session {
             Err(e) => check("tracepoint layout".into(), CheckStatus::Fail, e.clone()),
         });
         out.push(match &k.futex_tp.layout {
-            Ok(()) => check(
+            Ok(()) if k.futex_tp.absent.is_empty() => check(
                 "futex tracepoint layout".into(),
                 CheckStatus::Pass,
                 "sys_enter_futex, sys_exit_futex and the futex_waitv pair at the built offsets"
                     .into(),
+            ),
+            Ok(()) => check(
+                "futex tracepoint layout".into(),
+                CheckStatus::Pass,
+                format!(
+                    "sys_enter_futex and sys_exit_futex at the built offsets; this kernel has no {}",
+                    k.futex_tp.absent.join(" or ")
+                ),
             ),
             Err(e) => check(
                 "futex tracepoint layout".into(),
