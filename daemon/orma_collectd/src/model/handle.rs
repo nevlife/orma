@@ -500,12 +500,7 @@ impl Model {
                 }
             }
             E::DdsWrite { duration } => self.dds_write(pid, tid, t, duration),
-            E::CudaCall {
-                duration,
-                bytes,
-                api,
-                error,
-            } => self.cuda_call(pid, tid, duration, bytes, api, error),
+            E::CudaCall(c) => self.cuda_call(pid, tid, &c),
             E::SpanBegin { key, name } => self.span_begin(pid, tid, t, key, name),
             E::SpanEnd { key } => self.span_end(pid, tid, t, key),
             E::FutexWait { duration } => self.futex_wait(pid, tid, t, duration),

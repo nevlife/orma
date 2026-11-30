@@ -407,6 +407,14 @@ def test_new_tabs(app):
     w["threads"][0]["futex"] = lat_ns(1_000, 7_000)
     w["topics"][0]["dds_write"] = lat_ns(5_000, 20_000)
     w["processes"][0]["gpu_mem_bytes"] = 512 << 20
+    w["processes"][0]["cuda"] = {
+        "calls_hz": 60.0, "launch_hz": 30.0, "memcpy_bps": 1048576.0, "alloc_hz": 0.0,
+        "errors": 0, "sync": None,
+        "copies": [
+            {"kind": "pageable", "calls_hz": 30.0, "bps": 1048576.0, "sync_gbps": 2.5,
+             "async_call_mean_ns": None},
+        ],
+    }  # fmt: skip
     w["spans"] = [
         {
             "id": "s:4021:771234:1", "name": "preprocess", "pid": 4021, "node": callback["node"],
@@ -445,6 +453,9 @@ def test_new_tabs(app):
     assert table_texts(monitor.gpus) == [["0", "Orin", "-", "-/-", "918MHz", "-", "-", ""]]
     assert table_texts(monitor.cuda)[0][:2] == ["4021", "camera_node"]
     assert table_texts(monitor.cuda)[0][7] == "512.0MiB"
+    assert table_texts(monitor.copies) == [
+        ["4021", "camera_node", "pageable", "30.0", "1.0MiB/s", "2.5", "-"]
+    ]
     assert monitor.host.cpu.text() == "cpu MHz: min 1200 mean 1700 max 2200 (2 cpus)"
     assert monitor.host.memory_bus.text() == "memory bus: 53.0% of 3199MHz"
     assert monitor.host.udp.text() == "udp: -"

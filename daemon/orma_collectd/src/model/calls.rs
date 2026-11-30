@@ -1,9 +1,14 @@
 //! CUDA driver calls, DDS writes, futex waits and spans (design 20.1, 20.2, 20.4, 20.5).
 
+use std::collections::BTreeMap;
+
 use orma_common::events::{
-    ORMA_CUDA_ALLOC, ORMA_CUDA_GRAPH_LAUNCH, ORMA_CUDA_LAUNCH, ORMA_CUDA_MEMCPY,
-    ORMA_CUDA_MEMCPY_ASYNC, ORMA_CUDA_SYNC_CTX, ORMA_CUDA_SYNC_EVENT, ORMA_CUDA_SYNC_STREAM,
+    ORMA_CUDA_ALLOC, ORMA_CUDA_ALLOC_HOST, ORMA_CUDA_DEVICE, ORMA_CUDA_FREE, ORMA_CUDA_FREE_HOST,
+    ORMA_CUDA_GRAPH_LAUNCH, ORMA_CUDA_HOST, ORMA_CUDA_HOST_REGISTER, ORMA_CUDA_HOST_UNREGISTER,
+    ORMA_CUDA_LAUNCH, ORMA_CUDA_MEMCPY, ORMA_CUDA_MEMCPY_ASYNC, ORMA_CUDA_SYNC_CTX,
+    ORMA_CUDA_SYNC_EVENT, ORMA_CUDA_SYNC_STREAM, ORMA_CUDA_UNSEEN, orma_ev_cuda_call,
 };
+use orma_proto::msg::CopyKind;
 
 use super::*;
 
@@ -11,23 +16,109 @@ use super::*;
 /// otherwise grow the stack for as long as the thread lives.
 const SPAN_DEPTH: usize = 64;
 
+/// Ranges per table and process (design 20.1.1).
+const RANGES_MAX: usize = 65536;
+
+/// The pinned and device ranges a process's memory calls made, start to length, to tell the
+/// memory of its copies (design 20.1.1).
+#[derive(Default)]
+pub(super) struct CudaMem {
+    pinned: BTreeMap<u64, u64>,
+    device: BTreeMap<u64, u64>,
+    pub(super) unseen: bool,
+    pub(super) ranges_full: u64,
+}
+
+fn within(ranges: &BTreeMap<u64, u64>, at: u64) -> bool {
+    ranges
+        .range(..=at)
+        .next_back()
+        .is_some_and(|(start, len)| at - start < *len)
+}
+
+/// The kinds by how much they say about a copy: one pageable side makes it pageable.
+fn rank(k: CopyKind) -> u8 {
+    match k {
+        CopyKind::Pageable => 3,
+        CopyKind::Unknown => 2,
+        CopyKind::Pinned => 1,
+        CopyKind::Device => 0,
+    }
+}
+
+impl CudaMem {
+    fn add(&mut self, device: bool, at: u64, len: u64) {
+        let ranges = if device {
+            &mut self.device
+        } else {
+            &mut self.pinned
+        };
+        if at == 0 {
+            return;
+        }
+        if ranges.len() >= RANGES_MAX && !ranges.contains_key(&at) {
+            self.ranges_full += 1;
+            self.unseen = true;
+            return;
+        }
+        ranges.insert(at, len);
+    }
+
+    fn remove(&mut self, device: bool, at: u64) {
+        if device {
+            self.device.remove(&at);
+        } else {
+            self.pinned.remove(&at);
+        }
+    }
+
+    fn side(&self, memory: u32, at: u64) -> CopyKind {
+        match memory {
+            ORMA_CUDA_DEVICE => CopyKind::Device,
+            _ if within(&self.pinned, at) => CopyKind::Pinned,
+            ORMA_CUDA_HOST if self.unseen => CopyKind::Unknown,
+            ORMA_CUDA_HOST => CopyKind::Pageable,
+            _ if within(&self.device, at) => CopyKind::Device,
+            _ => CopyKind::Unknown,
+        }
+    }
+
+    fn kind(&self, c: &orma_ev_cuda_call) -> CopyKind {
+        let dst = self.side(c.sides & 0xf, c.dst);
+        let src = self.side(c.sides >> 4 & 0xf, c.src);
+        if rank(dst) >= rank(src) { dst } else { src }
+    }
+
+    pub(super) fn pinned_bytes(&self) -> u64 {
+        self.pinned.values().sum()
+    }
+
+    /// A memory call's change to the tables; a failed one changes nothing.
+    fn track(&mut self, c: &orma_ev_cuda_call) {
+        match c.api {
+            ORMA_CUDA_ALLOC => self.add(true, c.dst, c.bytes),
+            ORMA_CUDA_ALLOC_HOST | ORMA_CUDA_HOST_REGISTER => self.add(false, c.dst, c.bytes),
+            ORMA_CUDA_FREE => self.remove(true, c.dst),
+            ORMA_CUDA_FREE_HOST | ORMA_CUDA_HOST_UNREGISTER => self.remove(false, c.dst),
+            _ => {}
+        }
+    }
+}
+
 impl Model {
     /// A call that returned inside a callback is that callback's.
-    pub(super) fn cuda_call(
-        &mut self,
-        pid: u32,
-        tid: u32,
-        duration: u64,
-        bytes: u64,
-        api: u32,
-        error: bool,
-    ) {
-        self.proc_mut(pid).cuda = true;
+    pub(super) fn cuda_call(&mut self, pid: u32, tid: u32, c: &orma_ev_cuda_call) {
+        let (api, duration) = (c.api, c.duration_ns);
+        let p = self.proc_mut(pid);
+        p.cuda = true;
+        p.cuda_mem.unseen |= c.sides & ORMA_CUDA_UNSEEN != 0;
+        if c.result == 0 {
+            p.cuda_mem.track(c);
+        }
+        let copy = matches!(api, ORMA_CUDA_MEMCPY | ORMA_CUDA_MEMCPY_ASYNC);
+        let kind = copy.then(|| p.cuda_mem.kind(c));
         let launch = matches!(api, ORMA_CUDA_LAUNCH | ORMA_CUDA_GRAPH_LAUNCH);
-        let copied = match api {
-            ORMA_CUDA_MEMCPY | ORMA_CUDA_MEMCPY_ASYNC => bytes,
-            _ => 0,
-        };
+        let copied = if copy { c.bytes } else { 0 };
         let sync = matches!(
             api,
             ORMA_CUDA_SYNC_STREAM | ORMA_CUDA_SYNC_CTX | ORMA_CUDA_SYNC_EVENT
@@ -36,10 +127,32 @@ impl Model {
         w.calls += 1;
         w.launches += u64::from(launch);
         w.memcpy_bytes += copied;
-        w.allocs += u64::from(api == ORMA_CUDA_ALLOC);
-        w.errors += u64::from(error);
+        w.allocs += u64::from(matches!(api, ORMA_CUDA_ALLOC | ORMA_CUDA_ALLOC_HOST));
+        w.errors += u64::from(c.result != 0);
         if sync {
             w.sync.add(duration);
+        }
+        if let Some(kind) = kind {
+            let k = &mut w.copies[kind as usize];
+            k.calls += 1;
+            k.bytes += c.bytes;
+            if api == ORMA_CUDA_MEMCPY {
+                k.sync_bytes += c.bytes;
+                k.sync_ns += duration;
+            } else {
+                k.async_calls += 1;
+                k.async_ns += duration;
+            }
+        }
+        match api {
+            ORMA_CUDA_HOST_REGISTER => {
+                w.registers += 1;
+                w.register.add(duration);
+            }
+            ORMA_CUDA_HOST_UNREGISTER => w.unregisters += 1,
+            ORMA_CUDA_ALLOC_HOST => w.host_allocs += 1,
+            ORMA_CUDA_FREE_HOST => w.host_frees += 1,
+            _ => {}
         }
         let Some(f) = self
             .threads

@@ -64,7 +64,7 @@ delivery probes: 4021 (camera_node) loan+zenoh_shm, 4107 (python3) broker+loan+z
 
 | 수집 | 활성화 옵션 | `preload` | `lttng` | `uprobe` | 나오는 곳 |
 | --- | --- | --- | --- | --- | --- |
-| CUDA driver API 호출 | `--gpu` | O | O | O | `orma node cb`의 CUDA 열, rqt의 GPU tab |
+| CUDA driver API 호출 | `--gpu` | O | O | O | `orma node cb`의 CUDA 열, `orma node cuda`, rqt의 GPU tab |
 | DDS write 호출 | `--dds` | O | O | O | `orma topic delay`의 DDS 열 |
 | futex 대기 | `--futex` | ormad | ormad | ormad | `orma node cb`의 futex 열, rqt의 Threads tab |
 | span(`liborma_span`) | 항상 | O | O | O | `orma span`(8절) |
@@ -122,6 +122,7 @@ orma node list
 orma node info NODE                   # pid, RSS, topics and callbacks (once)
 orma node cpu [NODE...]               # CPU%, busy%, callback Hz, RSS
 orma node cb NODE [CB] [--gpu] [--futex]
+orma node cuda [NODE...]              # CUDA driver calls, copies by memory, pinned memory
 orma node sub NODE [TOPIC]
 orma span [NAME...]
 orma topic list|info|hz|bw|delay|path ...  # see orma topic below
@@ -136,6 +137,10 @@ orma topic list|info|hz|bw|delay|path ...  # see orma topic below
 - `orma node cb`: 콜백, 노드, pid, Hz, expected Hz, 콜백 실행 시간 p50, p90, p99, max, dispatch latency p99.
   - `--gpu`면 `cuda api`(실행 한 번당 CUDA 호출 시간)와 `cuda sync`(그중 synchronize 시간), `--futex`면 `futex`(실행 한 번당 대기 시간) 열이 추가된다.
   - CB를 주면 이름에 CB가 들어간 콜백만 보인다.
+- `orma node cuda`: `--gpu`를 활성화하고 두 표를 보인다. NODE를 주면 그 노드가 든 프로세스만 보인다.
+  - `cuda`: 프로세스마다 pid, comm, 호출 Hz, launch Hz, copy 대역폭, 할당 Hz, 오류 수, GPU 메모리, synchronize 시간 p50, p90, p99, max, pinned(창 끝에 쥔 pinned 메모리), register Hz.
+  - `copies`: (프로세스, 메모리 종류)마다 한 행. 종류(`pageable`, `pinned`, `device`, `unknown`), 호출 Hz, 대역폭, 동기 copy의 GB/s, 비동기 copy 호출이 돌아오기까지의 평균 시간. 종류는 [instrumentation.md](instrumentation.md) 5.2에 있다.
+  - `--gpu` 전에 할당이나 등록을 한 프로세스가 있으면 표 아래에 그 pid가 나온다. 그 프로세스의 호스트 쪽 copy는 `unknown`이다.
 - `orma node sub`: (토픽, 구독 노드)마다 한 행. 토픽, 노드, pid, take Hz, loss%, loss 수, wakeup latency p50, p90, p99, max. TOPIC을 주면 그 토픽만 보인다.
 - `orma span`: span 이름, 감싼 span, 감싼 콜백, 노드, pid, Hz, 길이 p50, p90, p99, max. NAME을 주면 그 이름만 보인다(8절).
 
@@ -555,7 +560,7 @@ rqt --standalone rqt_orma.plugin.Orma
 - rqt 메뉴: Plugins > Introspection > orma
 - CLI와 같은 orma-collectd에 연결되므로 선택, 기록, 상태를 공유한다.
 - 플러그인을 닫아도 기록은 계속된다.
-- Monitor tab의 Host tab과 Spans tab은 `orma top`, `orma span`과 같은 열을 보인다. GPU tab에는 프로세스별 CUDA 표도 있다. Processes tree에는 CUDA api, CUDA sync, futex 열이, Topics 표에는 DDS 열이, Threads 표에는 futex p99 열이 있다.
+- Monitor tab의 Host tab과 Spans tab은 `orma top`, `orma span`과 같은 열을 보인다. GPU tab에는 프로세스별 CUDA 표와 copy 메모리 종류 표(`orma node cuda`와 같은 열)도 있다. Processes tree에는 CUDA api, CUDA sync, futex 열이, Topics 표에는 DDS 열이, Threads 표에는 futex p99 열이 있다.
 - Selection tab의 `gpu`, `dds`, `futex` 체크로 선택 수집을 활성화하고 비활성화한다. `Chains (--chain)` 칸은 CLI 형식의 chain을 공백으로 나눠 받고, 비우면 chain을 지운다.
 - 기록 시작 form에는 `--gpu`, `--dds`, `--futex` 체크와 `--chain`, `--latest-node` 칸이 있다(칸은 공백으로 구분).
 

@@ -406,7 +406,7 @@ mod tests {
     fn new_orma_events_come_through_the_generic_payload() {
         let mut t = Trace::default();
         let lines = [
-            "[9] h orma:cuda_call: { cpu_id = 1 }, { vpid = 7, vtid = 9 }, { _p_length = 3, p = [ [0] = 2000, [1] = 4096, [2] = 0xFFFFFFFE00000002 ] }",
+            "[9] h orma:cuda_call: { cpu_id = 1 }, { vpid = 7, vtid = 9 }, { _p_length = 6, p = [ [0] = 2000, [1] = 4096, [2] = 0xFFFFFFFE00000002, [3] = 0x1000, [4] = 0x2000, [5] = 0x12 ] }",
             "[10] h orma:span_begin: { cpu_id = 1 }, { vpid = 7, vtid = 9 }, { _p_length = 1, p = [ [0] = 0x5000 ], s0 = \"infer\" }",
             "[11] h orma:dds_write: { cpu_id = 1 }, { vpid = 7, vtid = 9 }, { _p_length = 2, p = [ [0] = 0x77, [1] = 15000 ] }",
         ];
@@ -421,6 +421,7 @@ mod tests {
             (c.duration_ns, c.bytes, c.api, c.result),
             (2000, 4096, 2, -2)
         );
+        assert_eq!((c.dst, c.src, c.sides), (0x1000, 0x2000, 0x12));
         let s: orma_common::events::orma_ev_span = records[1].payload();
         assert_eq!(s.key, 0x5000);
         assert_eq!(records[1].strings().next(), Some(&b"infer"[..]));

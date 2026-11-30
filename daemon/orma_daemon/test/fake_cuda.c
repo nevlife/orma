@@ -117,14 +117,17 @@ CUresult cuCtxSynchronize(void) { return sync_sleep(0); }
 CUresult cuCtxSynchronize_v2(CUcontext c) { return sync_sleep(0); }
 CUresult cuEventSynchronize(CUevent e) { return sync_sleep(600); }
 
-CUresult cuMemAlloc_v2(CUdeviceptr * p, size_t n) { return 0; }
-CUresult cuMemAllocAsync(CUdeviceptr * p, size_t n, CUstream s) { return 0; }
-CUresult cuMemAllocAsync_ptsz(CUdeviceptr * p, size_t n, CUstream s) { return 0; }
-CUresult cuMemAllocManaged(CUdeviceptr * p, size_t n, unsigned flags) { return 0; }
-CUresult cuMemHostAlloc(void ** p, size_t n, unsigned flags) { return 0; }
-CUresult cuMemAllocHost_v2(void ** p, size_t n) { return 0; }
+// An alloc returns its size as its address.
+CUresult cuMemAlloc_v2(CUdeviceptr * p, size_t n) { *p = n; return 0; }
+CUresult cuMemAllocAsync(CUdeviceptr * p, size_t n, CUstream s) { *p = n; return 0; }
+CUresult cuMemAllocAsync_ptsz(CUdeviceptr * p, size_t n, CUstream s) { *p = n; return 0; }
+CUresult cuMemAllocManaged(CUdeviceptr * p, size_t n, unsigned flags) { *p = n; return 0; }
+CUresult cuMemHostAlloc(void ** p, size_t n, unsigned flags) { *p = (void *)n; return 0; }
+CUresult cuMemAllocHost_v2(void ** p, size_t n) { *p = (void *)n; return 0; }
 
 CUresult cuMemFree_v2(CUdeviceptr p) { return 0; }
 CUresult cuMemFreeAsync(CUdeviceptr p, CUstream s) { return 0; }
 CUresult cuMemFreeAsync_ptsz(CUdeviceptr p, CUstream s) { return 0; }
 CUresult cuMemFreeHost(void * p) { return 1; }
+CUresult cuMemHostRegister_v2(void * p, size_t n, unsigned flags) { return 0; }
+CUresult cuMemHostUnregister(void * p) { return 0; }

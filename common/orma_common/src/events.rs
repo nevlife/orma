@@ -190,7 +190,19 @@ pub const ORMA_CUDA_SYNC_CTX: u32 = 5;
 pub const ORMA_CUDA_SYNC_EVENT: u32 = 6;
 pub const ORMA_CUDA_ALLOC: u32 = 7;
 pub const ORMA_CUDA_FREE: u32 = 8;
-pub const ORMA_CUDA_API_COUNT: u32 = 9;
+pub const ORMA_CUDA_ALLOC_HOST: u32 = 9;
+pub const ORMA_CUDA_FREE_HOST: u32 = 10;
+pub const ORMA_CUDA_HOST_REGISTER: u32 = 11;
+pub const ORMA_CUDA_HOST_UNREGISTER: u32 = 12;
+pub const ORMA_CUDA_API_COUNT: u32 = 13;
+
+// `orma_ev_cuda_call.sides`: the memory of `dst` in bits 0-3 and of `src` in bits 4-7, as the
+// function's signature says (design 20.1.1).
+pub const ORMA_CUDA_UNIFIED: u32 = 0;
+pub const ORMA_CUDA_HOST: u32 = 1;
+pub const ORMA_CUDA_DEVICE: u32 = 2;
+/// Some memory call of the process went by unrecorded, so its range tables are incomplete.
+pub const ORMA_CUDA_UNSEEN: u32 = 1 << 8;
 
 /// `orma_ev_futex_wait.op` of a `futex_waitv` call, whose `uaddr` is the first waiter's.
 pub const ORMA_FUTEX_WAITV: u32 = u32::MAX;
@@ -671,8 +683,9 @@ pub struct orma_ev_dds_write {
     pub duration_ns: u64,
 }
 
-/// `bytes` is the copy size of a memcpy and the size of an alloc, else 0. `result` is the
-/// `CUresult`.
+/// `bytes` is the copy size of a memcpy and the size of an alloc or registration, else 0.
+/// `result` is the `CUresult`. `dst` and `src` are a copy's addresses; `dst` is also the address
+/// an alloc returned or a free, registration or unregistration took (design 20.1.1).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct orma_ev_cuda_call {
@@ -680,6 +693,10 @@ pub struct orma_ev_cuda_call {
     pub bytes: u64,
     pub api: u32,
     pub result: i32,
+    pub dst: u64,
+    pub src: u64,
+    pub sides: u32,
+    pub pad: u32,
 }
 
 /// `key` is the address of the span's name, the same at its begin and end. Strings: name, on

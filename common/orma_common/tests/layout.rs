@@ -308,7 +308,11 @@ fn layouts() -> Vec<Layout> {
             duration_ns,
             bytes,
             api,
-            result
+            result,
+            dst,
+            src,
+            sides,
+            pad
         }),
         layout!(orma_ev_span { key }),
         layout!(orma_ev_futex_wait {

@@ -9,7 +9,7 @@
 // "ORMASHM\0" read as a little-endian u64.
 #define ORMA_SHM_MAGIC 21753095621792335
 
-#define ORMA_SHM_VERSION 1
+#define ORMA_SHM_VERSION 2
 
 #define ORMA_SHM_HEADER_SIZE 4096
 

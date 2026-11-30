@@ -108,7 +108,7 @@ PAYLOAD = {
     "flux_record_drop": ("<QQIi", "channel ticket count reason"),
     "flux_gpu_wedged": ("<iI", "result pad"),
     "dds_write": ("<QQ", "writer duration_ns"),
-    "cuda_call": ("<QQIi", "duration_ns bytes api result"),
+    "cuda_call": ("<QQIiQQII", "duration_ns bytes api result dst src sides pad"),
     "span_begin": ("<Q", "key"),
     "span_end": ("<Q", "key"),
     "futex_wait": ("<QQIi", "uaddr duration_ns op ret"),
@@ -116,6 +116,8 @@ PAYLOAD = {
 
 AGG_CALLBACK, AGG_DISPATCH, AGG_WAIT, AGG_OFFCPU, AGG_CPU_WAIT = 1, 2, 3, 4, 5
 CUDA_SYNC = (4, 5, 6)
+CUDA_ALLOCS = (7, 9)
+CUDA_UNSEEN = 1 << 8
 FUTEX_WAITV = 0xFFFFFFFF
 SRC_ROS, SRC_FLUX = 1, 2
 
@@ -813,8 +815,9 @@ def missing(c, keep):
 
 def gpu_calls(sock, tmp, f):
     """Every driver function of the gpu set in a stand-in libcuda.so.1 (fake_cuda.c), called a
-    known number of times: api, bytes and result of each call, the synchronize calls' 2 ms, and
-    a second thread's calls among them (design 20.1)."""
+    known number of times: api, bytes, result and memory sides of each call, the address an alloc
+    returned, the synchronize calls' 2 ms, and a second thread's calls among them (design 20.1,
+    20.1.1)."""
     lib = Path(tmp) / "libcuda.so.1"
     subprocess.run(["cc", "-shared", "-fPIC", "-O0", "-o", lib, HERE / "fake_cuda.c"], check=True)
     times = 5
@@ -824,17 +827,20 @@ def gpu_calls(sock, tmp, f):
     c.watch(p.pid, sets=["discovery", "gpu"])
     f.eq(missing(c, lambda m: m["pid"] == p.pid), [], "probes_missing of the process")
     p.go()
-    want = {(a, b, r): n for a, b, r, n in json.loads(p.line())}
+    want = {(a, b, r, s): n for a, b, r, s, n in json.loads(p.line())}
     c.op("flush")
     recs = [r for r in c.of(p.pid) if r.name == "cuda_call"]
-    got = collections.Counter((r["api"], r["bytes"], r["result"]) for r in recs)
-    f.eq(dict(got), want, "cuda_call records by (api, bytes, result)")
+    got = collections.Counter((r["api"], r["bytes"], r["result"], r["sides"] & 0xFF) for r in recs)
+    f.eq(dict(got), want, "cuda_call records by (api, bytes, result, sides)")
+    f.check(all(r["sides"] & CUDA_UNSEEN for r in recs), "every uprobe record is UNSEEN")
+    allocs = [r for r in recs if r["api"] in CUDA_ALLOCS]
+    f.check(all(r["dst"] == r["bytes"] for r in allocs), "allocs carry the address they returned")
     sync = [r["duration_ns"] for r in recs if r["api"] in CUDA_SYNC]
     f.check(min(sync, default=0) >= 1_900_000, f"synchronize durations from {min(sync, default=0)}")
     f.eq(sum(r.tid == worker for r in recs), times, "the second thread's calls")
     p.end()
     c.close()
-    return f"{len(recs)} cuda_call records over {len(want)} (api, bytes, result)"
+    return f"{len(recs)} cuda_call records over {len(want)} (api, bytes, result, sides)"
 
 
 def spans(sock, tmp, f):

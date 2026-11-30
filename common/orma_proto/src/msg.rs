@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// `[major, minor]`.
 pub type Version = [u16; 2];
-pub const PROTO: Version = [1, 11];
+pub const PROTO: Version = [1, 12];
 pub const META_SCHEMA: u32 = 1;
 pub const HIST_LOG2: &str = "log2";
 
@@ -56,6 +56,8 @@ enums! {
     pub enum CallbackKind { Sub, Timer, Service, Flux, Unknown }
     pub enum Transport { Ros, Flux }
     pub enum FlowKind { Sync, Stamp, Blind, Latest }
+    /// The memory a CUDA copy touched (design 20.1.1).
+    pub enum CopyKind { Pageable, Pinned, Device, Unknown }
     pub enum ChainMode { Lineage, First }
     /// How a message reached its subscription (docs/instrumentation.md 2.13): the rcl broker of
     /// the ROS 2 overhaul in its process, an rmw loan, a payload the rmw serialized into shared
@@ -492,6 +494,40 @@ types! {
         pub errors: u64,
         /// Time blocked in the synchronize calls.
         pub sync: Option<Lat>,
+        /// The copies by the memory they touched, the kinds that had one (design 20.1.1).
+        /// Proto 1.12.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub copies: Vec<CudaCopies>,
+        /// Proto 1.12.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pinned: Option<CudaPinned>,
+    }
+
+    pub struct CudaCopies {
+        pub kind: CopyKind,
+        pub calls_hz: f64,
+        pub bps: f64,
+        /// Bytes over time of the synchronous copies; null without one.
+        pub sync_gbps: Option<f64>,
+        /// How long an asynchronous copy call took to return; null without one.
+        pub async_call_mean_ns: Option<u64>,
+    }
+
+    /// Page-locked host memory: the calls that made and released it, and what is held.
+    pub struct CudaPinned {
+        pub register_hz: f64,
+        pub unregister_hz: f64,
+        pub host_alloc_hz: f64,
+        pub host_free_hz: f64,
+        /// Time in `cuMemHostRegister`.
+        pub register: Option<Lat>,
+        /// The pinned ranges held at the window's end, of the calls orma saw.
+        pub pinned_bytes: u64,
+        /// Ranges not kept, the table being full.
+        pub ranges_full: u64,
+        /// Some memory call went by unrecorded, so a host pointer outside the ranges is unknown,
+        /// not pageable.
+        pub unseen: bool,
     }
 
     /// What the preload shim could not take, counted since it made its file.

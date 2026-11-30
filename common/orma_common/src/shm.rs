@@ -5,7 +5,7 @@
 
 /// "ORMASHM\0" read as a little-endian u64.
 pub const ORMA_SHM_MAGIC: u64 = 0x004D_4853_414D_524F;
-pub const ORMA_SHM_VERSION: u32 = 1;
+pub const ORMA_SHM_VERSION: u32 = 2;
 pub const ORMA_SHM_HEADER_SIZE: usize = 4096;
 pub const ORMA_CACHE_LINE: usize = 64;
 

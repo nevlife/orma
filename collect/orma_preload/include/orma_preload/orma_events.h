@@ -303,7 +303,24 @@
 
 #define ORMA_CUDA_FREE 8
 
-#define ORMA_CUDA_API_COUNT 9
+#define ORMA_CUDA_ALLOC_HOST 9
+
+#define ORMA_CUDA_FREE_HOST 10
+
+#define ORMA_CUDA_HOST_REGISTER 11
+
+#define ORMA_CUDA_HOST_UNREGISTER 12
+
+#define ORMA_CUDA_API_COUNT 13
+
+#define ORMA_CUDA_UNIFIED 0
+
+#define ORMA_CUDA_HOST 1
+
+#define ORMA_CUDA_DEVICE 2
+
+// Some memory call of the process went by unrecorded, so its range tables are incomplete.
+#define ORMA_CUDA_UNSEEN (1 << 8)
 
 // `orma_ev_futex_wait.op` of a `futex_waitv` call, whose `uaddr` is the first waiter's.
 #define ORMA_FUTEX_WAITV UINT32_MAX
@@ -680,13 +697,18 @@ typedef struct orma_ev_dds_write {
   uint64_t duration_ns;
 } orma_ev_dds_write;
 
-// `bytes` is the copy size of a memcpy and the size of an alloc, else 0. `result` is the
-// `CUresult`.
+// `bytes` is the copy size of a memcpy and the size of an alloc or registration, else 0.
+// `result` is the `CUresult`. `dst` and `src` are a copy's addresses; `dst` is also the address
+// an alloc returned or a free, registration or unregistration took (design 20.1.1).
 typedef struct orma_ev_cuda_call {
   uint64_t duration_ns;
   uint64_t bytes;
   uint32_t api;
   int32_t result;
+  uint64_t dst;
+  uint64_t src;
+  uint32_t sides;
+  uint32_t pad;
 } orma_ev_cuda_call;
 
 // `key` is the address of the span's name, the same at its begin and end. Strings: name, on

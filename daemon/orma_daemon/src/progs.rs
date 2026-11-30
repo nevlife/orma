@@ -102,26 +102,14 @@ const CUDA_LAUNCH: &[&str] = &[
     "cuLaunchCooperativeKernel_ptsz",
 ];
 const CUDA_GRAPH_LAUNCH: &[&str] = &["cuGraphLaunch", "cuGraphLaunch_ptsz"];
-const CUDA_MEMCPY: &[&str] = &[
-    "cuMemcpy",
-    "cuMemcpy_ptds",
-    "cuMemcpyHtoD_v2",
-    "cuMemcpyHtoD_v2_ptds",
-    "cuMemcpyDtoH_v2",
-    "cuMemcpyDtoH_v2_ptds",
-    "cuMemcpyDtoD_v2",
-    "cuMemcpyDtoD_v2_ptds",
-];
-const CUDA_MEMCPY_ASYNC: &[&str] = &[
-    "cuMemcpyAsync",
-    "cuMemcpyAsync_ptsz",
-    "cuMemcpyHtoDAsync_v2",
-    "cuMemcpyHtoDAsync_v2_ptsz",
-    "cuMemcpyDtoHAsync_v2",
-    "cuMemcpyDtoHAsync_v2_ptsz",
-    "cuMemcpyDtoDAsync_v2",
-    "cuMemcpyDtoDAsync_v2_ptsz",
-];
+const CUDA_MEMCPY: &[&str] = &["cuMemcpy", "cuMemcpy_ptds"];
+const CUDA_MEMCPY_HTOD: &[&str] = &["cuMemcpyHtoD_v2", "cuMemcpyHtoD_v2_ptds"];
+const CUDA_MEMCPY_DTOH: &[&str] = &["cuMemcpyDtoH_v2", "cuMemcpyDtoH_v2_ptds"];
+const CUDA_MEMCPY_DTOD: &[&str] = &["cuMemcpyDtoD_v2", "cuMemcpyDtoD_v2_ptds"];
+const CUDA_MEMCPY_ASYNC: &[&str] = &["cuMemcpyAsync", "cuMemcpyAsync_ptsz"];
+const CUDA_MEMCPY_HTOD_ASYNC: &[&str] = &["cuMemcpyHtoDAsync_v2", "cuMemcpyHtoDAsync_v2_ptsz"];
+const CUDA_MEMCPY_DTOH_ASYNC: &[&str] = &["cuMemcpyDtoHAsync_v2", "cuMemcpyDtoHAsync_v2_ptsz"];
+const CUDA_MEMCPY_DTOD_ASYNC: &[&str] = &["cuMemcpyDtoDAsync_v2", "cuMemcpyDtoDAsync_v2_ptsz"];
 const CUDA_MEMCPY_PEER: &[&str] = &["cuMemcpyPeer", "cuMemcpyPeer_ptds"];
 const CUDA_MEMCPY_PEER_ASYNC: &[&str] = &["cuMemcpyPeerAsync", "cuMemcpyPeerAsync_ptsz"];
 const CUDA_MEMCPY_2D: &[&str] = &["cuMemcpy2D_v2", "cuMemcpy2D_v2_ptds"];
@@ -136,21 +124,24 @@ const CUDA_ALLOC: &[&str] = &[
     "cuMemAllocAsync",
     "cuMemAllocAsync_ptsz",
     "cuMemAllocManaged",
-    "cuMemHostAlloc",
-    "cuMemAllocHost_v2",
 ];
-const CUDA_FREE: &[&str] = &[
-    "cuMemFree_v2",
-    "cuMemFreeAsync",
-    "cuMemFreeAsync_ptsz",
-    "cuMemFreeHost",
-];
+const CUDA_ALLOC_HOST: &[&str] = &["cuMemHostAlloc", "cuMemAllocHost_v2"];
+const CUDA_FREE: &[&str] = &["cuMemFree_v2", "cuMemFreeAsync", "cuMemFreeAsync_ptsz"];
+const CUDA_FREE_HOST: &[&str] = &["cuMemFreeHost"];
+const CUDA_HOST_REGISTER: &[&str] = &["cuMemHostRegister_v2"];
+const CUDA_HOST_UNREGISTER: &[&str] = &["cuMemHostUnregister"];
 
-const CUDA_ENTRIES: [(&str, &[&str]); 15] = [
+const CUDA_ENTRIES: [(&str, &[&str]); 25] = [
     ("cuda_launch", CUDA_LAUNCH),
     ("cuda_graph_launch", CUDA_GRAPH_LAUNCH),
     ("cuda_memcpy", CUDA_MEMCPY),
+    ("cuda_memcpy_htod", CUDA_MEMCPY_HTOD),
+    ("cuda_memcpy_dtoh", CUDA_MEMCPY_DTOH),
+    ("cuda_memcpy_dtod", CUDA_MEMCPY_DTOD),
     ("cuda_memcpy_async", CUDA_MEMCPY_ASYNC),
+    ("cuda_memcpy_htod_async", CUDA_MEMCPY_HTOD_ASYNC),
+    ("cuda_memcpy_dtoh_async", CUDA_MEMCPY_DTOH_ASYNC),
+    ("cuda_memcpy_dtod_async", CUDA_MEMCPY_DTOD_ASYNC),
     ("cuda_memcpy_peer", CUDA_MEMCPY_PEER),
     ("cuda_memcpy_peer_async", CUDA_MEMCPY_PEER_ASYNC),
     ("cuda_memcpy_2d", CUDA_MEMCPY_2D),
@@ -161,7 +152,11 @@ const CUDA_ENTRIES: [(&str, &[&str]); 15] = [
     ("cuda_sync_ctx", CUDA_SYNC_CTX),
     ("cuda_sync_event", CUDA_SYNC_EVENT),
     ("cuda_alloc", CUDA_ALLOC),
+    ("cuda_alloc_host", CUDA_ALLOC_HOST),
     ("cuda_free", CUDA_FREE),
+    ("cuda_free_host", CUDA_FREE_HOST),
+    ("cuda_host_register", CUDA_HOST_REGISTER),
+    ("cuda_host_unregister", CUDA_HOST_UNREGISTER),
 ];
 
 const CUDA_ALL_LEN: usize = {
@@ -633,7 +628,7 @@ pub const PROGS: &[Prog] = &[
             Sym::Debug("_ZL23serdata_rmw_from_sample"),
         )
     },
-    // CUDA driver calls, opt-in (design 20.1).
+    // CUDA driver calls, opt-in (design 20.1, 20.1.1).
     cuda(0),
     cuda(1),
     cuda(2),
@@ -649,6 +644,16 @@ pub const PROGS: &[Prog] = &[
     cuda(12),
     cuda(13),
     cuda(14),
+    cuda(15),
+    cuda(16),
+    cuda(17),
+    cuda(18),
+    cuda(19),
+    cuda(20),
+    cuda(21),
+    cuda(22),
+    cuda(23),
+    cuda(24),
     Prog {
         point: "cuda_call",
         ret: true,

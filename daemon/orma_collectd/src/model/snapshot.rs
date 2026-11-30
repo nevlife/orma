@@ -4,11 +4,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use orma_common::shm::ORMA_SRC_FLUX;
 use orma_proto::msg::{
-    self, Agent, Callback, CpuSource, CudaUse, Drops, Executor, ExecutorKind, Flow, FlowKind, Hist,
-    Node, PathStat, ProcCuda, ProcUse, Process, ShmUse, Span, Subscription, Topic, Window,
+    self, Agent, Callback, CopyKind, CpuSource, CudaCopies, CudaPinned, CudaUse, Drops, Executor,
+    ExecutorKind, Flow, FlowKind, Hist, Node, PathStat, ProcCuda, ProcUse, Process, ShmUse, Span,
+    Subscription, Topic, Window,
 };
 
 use super::*;
+
+/// In the order of `CudaWin::copies`.
+const COPY_KINDS: [CopyKind; 4] = [
+    CopyKind::Pageable,
+    CopyKind::Pinned,
+    CopyKind::Device,
+    CopyKind::Unknown,
+];
 
 /// Windows of callback history that decide whether a thread belongs to one node.
 const HISTORY: usize = 10;
@@ -413,13 +422,38 @@ impl Model {
                     let empty = CudaWin::default();
                     let c = self.win.cuda.get(&pid).unwrap_or(&empty);
                     let scale = self.scale(pid, window_ns);
+                    let rate = |n: u64| hz(n, window_ns) * scale;
+                    let copies = COPY_KINDS
+                        .iter()
+                        .zip(&c.copies)
+                        .filter(|(_, k)| k.calls > 0)
+                        .map(|(&kind, k)| CudaCopies {
+                            kind,
+                            calls_hz: rate(k.calls),
+                            bps: rate(k.bytes),
+                            sync_gbps: (k.sync_ns > 0)
+                                .then(|| k.sync_bytes as f64 / k.sync_ns as f64),
+                            async_call_mean_ns: k.async_ns.checked_div(k.async_calls),
+                        })
+                        .collect();
                     ProcCuda {
-                        calls_hz: hz(c.calls, window_ns) * scale,
-                        launch_hz: hz(c.launches, window_ns) * scale,
-                        memcpy_bps: hz(c.memcpy_bytes, window_ns) * scale,
-                        alloc_hz: hz(c.allocs, window_ns) * scale,
+                        calls_hz: rate(c.calls),
+                        launch_hz: rate(c.launches),
+                        memcpy_bps: rate(c.memcpy_bytes),
+                        alloc_hz: rate(c.allocs),
                         errors: c.errors,
                         sync: c.sync.lat(),
+                        copies,
+                        pinned: Some(CudaPinned {
+                            register_hz: rate(c.registers),
+                            unregister_hz: rate(c.unregisters),
+                            host_alloc_hz: rate(c.host_allocs),
+                            host_free_hz: rate(c.host_frees),
+                            register: c.register.lat(),
+                            pinned_bytes: p.cuda_mem.pinned_bytes(),
+                            ranges_full: p.cuda_mem.ranges_full,
+                            unseen: p.cuda_mem.unseen,
+                        }),
                     }
                 }),
                 gpu_mem_bytes: None,

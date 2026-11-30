@@ -16,6 +16,7 @@ use orma_proto::records;
 const W: u64 = 1_000_000_000;
 const MS: u64 = 1_000_000;
 const US: u64 = 1_000;
+const MIB: u64 = 1 << 20;
 const T0: u64 = 100 * W;
 /// Init events come just before the data.
 const INIT: u64 = T0 - MS;
@@ -244,8 +245,33 @@ impl H {
             bytes,
             api,
             result,
+            ..Default::default()
         };
         self.ev(pid, tid, t, ORMA_EV_CUDA_CALL, p, &[]);
+    }
+
+    /// A memory call or copy of `bytes` at `dst` (and from `src`), its sides in `sides`.
+    #[allow(clippy::too_many_arguments)]
+    fn cuda_mem(
+        &mut self,
+        pid: u32,
+        t: u64,
+        api: u32,
+        dur: u64,
+        bytes: u64,
+        at: (u64, u64),
+        sides: u32,
+    ) {
+        let p = orma_ev_cuda_call {
+            duration_ns: dur,
+            bytes,
+            api,
+            dst: at.0,
+            src: at.1,
+            sides,
+            ..Default::default()
+        };
+        self.ev(pid, pid, t, ORMA_EV_CUDA_CALL, p, &[]);
     }
 
     fn dds_write(&mut self, pid: u32, tid: u32, t: u64, dur: u64) {
@@ -596,6 +622,144 @@ fn a_bag_ages_against_its_clock_and_wall_time_returns_when_the_clock_stops() {
     h.take(500, 501, t, 0x11, 0, wall(t - 7 * MS));
     let w = h.window(t + W);
     assert_eq!(age(&w), Some(7 * MS));
+}
+
+#[test]
+fn copies_are_told_apart_by_the_memory_their_process_made() {
+    const DH: u32 = ORMA_CUDA_DEVICE | ORMA_CUDA_HOST << 4;
+    const DD: u32 = ORMA_CUDA_DEVICE | ORMA_CUDA_DEVICE << 4;
+    let (reg, dev, host) = (0x10_0000, 0x7000_0000, 0x40_0000);
+    let mut h = H::offline();
+    h.m.set_probes(true, Sel::None);
+    h.node(900, 0xa0, "infer", "/");
+    h.cuda_mem(900, T0, ORMA_CUDA_HOST_REGISTER, 300 * US, MIB, (reg, 0), 0);
+    h.cuda_mem(900, T0 + MS, ORMA_CUDA_ALLOC, 10 * US, 4 * MIB, (dev, 0), 0);
+    h.cuda_mem(
+        900,
+        T0 + 2 * MS,
+        ORMA_CUDA_ALLOC_HOST,
+        10 * US,
+        2 * MIB,
+        (host, 0),
+        0,
+    );
+    // From inside the registration, synchronous: 1 MiB in 100 us.
+    let at = (dev, reg + 64);
+    h.cuda_mem(900, T0 + 3 * MS, ORMA_CUDA_MEMCPY, 100 * US, MIB, at, DH);
+    // From memory no call made, asynchronous: the driver stages it before returning.
+    let at = (dev, 0x90_0000);
+    h.cuda_mem(
+        900,
+        T0 + 4 * MS,
+        ORMA_CUDA_MEMCPY_ASYNC,
+        500 * US,
+        MIB,
+        at,
+        DH,
+    );
+    h.cuda_mem(
+        900,
+        T0 + 5 * MS,
+        ORMA_CUDA_MEMCPY,
+        20 * US,
+        MIB,
+        (dev, dev),
+        DD,
+    );
+    // Unified addresses: in the device allocation, and nowhere known.
+    h.cuda_mem(
+        900,
+        T0 + 6 * MS,
+        ORMA_CUDA_MEMCPY,
+        20 * US,
+        64,
+        (dev + 8, host),
+        0,
+    );
+    h.cuda_mem(
+        900,
+        T0 + 7 * MS,
+        ORMA_CUDA_MEMCPY,
+        20 * US,
+        64,
+        (dev, 0x5555),
+        0,
+    );
+    // Unregistered, the same host memory is pageable.
+    h.cuda_mem(
+        900,
+        T0 + 8 * MS,
+        ORMA_CUDA_HOST_UNREGISTER,
+        50 * US,
+        0,
+        (reg, 0),
+        0,
+    );
+    h.cuda_mem(
+        900,
+        T0 + 9 * MS,
+        ORMA_CUDA_MEMCPY,
+        400 * US,
+        MIB,
+        (dev, reg),
+        DH,
+    );
+    // A process whose earlier memory calls went by unrecorded.
+    h.node(901, 0xb0, "late", "/");
+    let unseen = DH | ORMA_CUDA_UNSEEN;
+    h.cuda_mem(
+        901,
+        T0,
+        ORMA_CUDA_MEMCPY,
+        100 * US,
+        MIB,
+        (dev, 0x90_0000),
+        unseen,
+    );
+    let w = h.window(T0 + W);
+
+    let p = process(&w, 900).cuda.clone().unwrap();
+    let kinds: Vec<_> = p
+        .copies
+        .iter()
+        .map(|c| (c.kind, c.calls_hz, c.bps))
+        .collect();
+    let mib = MIB as f64;
+    assert_eq!(
+        kinds,
+        [
+            (CopyKind::Pageable, 2.0, 2.0 * mib),
+            (CopyKind::Pinned, 2.0, mib + 64.0),
+            (CopyKind::Device, 1.0, mib),
+            (CopyKind::Unknown, 1.0, 64.0),
+        ]
+    );
+    let pageable = &p.copies[0];
+    assert_eq!(pageable.async_call_mean_ns, Some(500 * US));
+    assert_eq!(pageable.sync_gbps, Some(mib / (400 * US) as f64));
+    let pinned = &p.copies[1];
+    assert_eq!(pinned.sync_gbps, Some((mib + 64.0) / (120 * US) as f64));
+    assert_eq!(pinned.async_call_mean_ns, None);
+    let pin = p.pinned.unwrap();
+    assert_eq!(
+        (
+            pin.register_hz,
+            pin.unregister_hz,
+            pin.host_alloc_hz,
+            pin.host_free_hz
+        ),
+        (1.0, 1.0, 1.0, 0.0)
+    );
+    assert_eq!(pin.register.unwrap().max_ns, 300 * US);
+    assert_eq!(
+        (pin.pinned_bytes, pin.ranges_full, pin.unseen),
+        (2 * MIB, 0, false)
+    );
+    assert_eq!(p.alloc_hz, 2.0, "device and host allocs");
+
+    let late = process(&w, 901).cuda.clone().unwrap();
+    assert_eq!(late.copies[0].kind, CopyKind::Unknown);
+    assert!(late.pinned.unwrap().unseen);
 }
 
 #[test]

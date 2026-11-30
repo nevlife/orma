@@ -70,6 +70,9 @@
 - `orma node cb`의 CUDA 열, rqt의 CUDA 표가 없다
   - 원인: `--gpu`(rqt의 `gpu`)를 활성화하지 않았다.
   - 조치: `--gpu`를 활성화한다. cudart를 정적으로 링크한 프로그램(nvcc 기본)도 수집된다. cudart가 `cuGetProcAddress`로 driver 함수를 얻으면 `preload`와 `lttng`이 그 함수도 가로채 주소를 바꾼다. uprobe는 함수 주소에 부착하므로 이 경로와 관계없다.
+- `orma node cuda`의 copy가 `pageable` 대신 `unknown`이다
+  - 원인: 그 프로세스가 `--gpu`를 활성화하기 전에 메모리를 할당하거나 등록했다. orma가 보지 못한 pinned 메모리가 있을 수 있어서 범위 밖의 호스트 포인터를 `pageable`로 단정하지 않는다. `uprobe` 방식은 항상 그렇다.
+  - 조치: `--gpu`를 활성화한 뒤(`orma node cuda`를 먼저 실행) 프로세스를 `orma run`으로 실행한다.
 - `orma node cb`의 futex 열이 `-`
   - 원인: futex 대기는 방식과 관계없이 ormad가 잰다.
   - 조치: `orma status`가 `ormad: connected`인지 확인한다.

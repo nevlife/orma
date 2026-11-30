@@ -71,10 +71,11 @@ def main():
         {n for n, _ in begins} != {'"outer"', '"inner"'} or sorted(k for _, k in begins) != ends
     ):
         failed.append(f"span begins {begins}, ends {ends}")
-    # duration, bytes, then api and result in one word: a 64-byte copy (2), a stream sync (4).
-    cuda = sorted((w[1], w[2]) for w in words("cuda_call"))
-    if stubs and cuda != sorted([(64, 2), (0, 4)] * 3):
-        failed.append(f"cuda_call bytes and api {cuda}")
+    # duration, bytes, then api and result in one word, dst, src, sides: a 64-byte host-to-device
+    # copy (2, device dst and host src), a stream sync (4).
+    cuda = sorted((w[1], w[2], w[5]) for w in words("cuda_call"))
+    if stubs and cuda != sorted([(64, 2, 0x12), (0, 4, 0)] * 3):
+        failed.append(f"cuda_call bytes, api and sides {cuda}")
     if stubs and sorted(w[0] for w in words("dds_write")) != sorted([0x1234, 0xBEEF] * 3):
         failed.append(f"dds_write writers {words('dds_write')}")
     if any(f.get("vpid") is None or f.get("vtid") is None for _, f in got):

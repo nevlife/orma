@@ -87,8 +87,21 @@ pub struct Loan {
 #[map]
 pub static LOAN_CALLS: LruHashMap<u32, Loan> = LruHashMap::with_max_entries(MAX_THREADS, 0);
 
+/// A CUDA call `cuda_ret` completes: `out` is where an alloc writes the address it returns.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CudaPending {
+    pub ns: u64,
+    pub bytes: u64,
+    pub dst: u64,
+    pub src: u64,
+    pub out: u64,
+    pub api: u32,
+    pub sides: u32,
+}
+
 #[map]
-pub static CUDA_CALLS: LruHashMap<u32, Pending> = LruHashMap::with_max_entries(MAX_THREADS, 0);
+pub static CUDA_CALLS: LruHashMap<u32, CudaPending> = LruHashMap::with_max_entries(MAX_THREADS, 0);
 
 #[map]
 pub static DDS_CALLS: LruHashMap<u32, Pending> = LruHashMap::with_max_entries(MAX_THREADS, 0);
@@ -121,7 +134,7 @@ pub fn lost(slot: u32) {
 }
 
 /// The call this thread began, removed from `map`.
-pub fn take(map: &LruHashMap<u32, Pending>) -> Option<Pending> {
+pub fn take<T: Copy>(map: &LruHashMap<u32, T>) -> Option<T> {
     let t = tid();
     // SAFETY: the entry is this thread's own, read once.
     let p = unsafe { *map.get_ptr(t)? };

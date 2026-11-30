@@ -2,7 +2,7 @@
   "type": "hello",
   "proto": [
     1,
-    11
+    12
   ],
   "server": "ormad",
   "version": "0.1.0"

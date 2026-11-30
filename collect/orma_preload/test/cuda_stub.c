@@ -35,10 +35,10 @@ STUB unsigned long stub_calls(void)
   return calls;
 }
 
-#define FAKE(name, api, bytes, params, args) \
-  STUB CUresult name params                  \
-  {                                          \
-    return reached(#name);                   \
+#define FAKE(name, api, bytes, dst, src, sides, params, args) \
+  STUB CUresult name params                                   \
+  {                                                           \
+    return reached(#name);                                    \
   }
 
 ORMA_CUDA_FUNCTIONS(FAKE)
@@ -53,7 +53,7 @@ struct entry
   void * f;
 };
 
-#define ENTRY(name, api, bytes, params, args) {#name, (void *)name},
+#define ENTRY(name, api, bytes, dst, src, sides, params, args) {#name, (void *)name},
 
 static const struct entry entries[] = {
   ORMA_CUDA_FUNCTIONS(ENTRY){"cuGetProcAddress", (void *)cuGetProcAddress},

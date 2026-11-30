@@ -667,9 +667,16 @@ sequenceDiagram
 | launch | kernel launch, graph launch |
 | copy | 동기 copy, 비동기 copy(`_v2` 이름과 `_ptds`/`_ptsz` 변형). byte 수는 인자에서 읽고, 2D, 3D copy는 width x height(x depth)다 |
 | synchronize | stream, context, event synchronize |
-| memory | 할당, 해제 |
+| memory | 장치 할당과 해제, pinned 호스트 할당과 해제(`cuMemHostAlloc`, `cuMemAllocHost_v2`, `cuMemFreeHost`), 호스트 메모리 등록과 해제(`cuMemHostRegister_v2`, `cuMemHostUnregister`) |
 
-수집하는 것(`cuda_call`): 호출 시간, byte 수, 종류, `CUresult`
+수집하는 것(`cuda_call`): 호출 시간, byte 수, 종류, `CUresult`, 주소(copy의 대상과 원본, 할당이 돌려준 주소, 해제와 등록이 받은 주소), 함수 시그니처로 정해지는 copy 양쪽의 메모리(호스트, 장치, 주소로만 정해짐)
+
+copy의 메모리 종류:
+
+- orma-collectd는 프로세스마다 pinned 범위(pinned 할당과 등록)와 장치 범위(장치 할당)를 기록하고, copy의 양쪽 주소를 이 범위와 비교한다.
+- 한쪽이라도 pinned 범위 밖의 호스트 포인터면 `pageable`, 아니면 pinned 범위 안이면 `pinned`, 양쪽이 장치면 `device`, 정할 수 없으면 `unknown`이다.
+- `pageable` copy는 드라이버가 CPU로 pinned 중간 버퍼에 옮긴 뒤 DMA하므로 `pinned`보다 느리고 CPU 시간을 쓴다. 동기 copy는 대역폭(GB/s)을, 비동기 copy는 호출이 돌아오기까지의 시간을 보인다.
+- 분류는 orma가 본 메모리 호출만큼만 맞다. `--gpu`를 활성화하기 전이나 `preload`의 공유 메모리 파일이 생기기 전(첫 ROS 이벤트 전)에 할당이나 등록이 있었으면, 그 프로세스의 범위 밖 호스트 포인터는 `pageable`이 아니라 `unknown`이다. `uprobe`는 부착 전의 호출을 알 수 없으므로 항상 이 상태다. 분류를 보려면 `--gpu`를 활성화한 뒤 프로세스를 실행한다
 
 - 재는 것은 호스트 쪽 호출 시간이고, GPU 안의 커널 실행 시간은 재지 않는다. 비동기 launch는 바로 반환하므로 기다린 시간은 synchronize와 동기 copy에 나타난다
 - cudart는 libcuda를 자기 핸들의 `dlsym`과 `cuGetProcAddress`로 얻는다. `preload`와 `lttng`은 이 둘도 가로채 자기 CUDA 함수를 넘기므로, cudart를 정적으로 링크한 프로그램(nvcc 기본)도 수집된다. `uprobe`는 함수 주소에 부착하므로 경로와 무관하다

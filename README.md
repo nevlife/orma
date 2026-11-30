@@ -54,7 +54,7 @@ colcon build --symlink-install --packages-up-to orma_cli rqt_orma orma_daemon or
 | rclpy | rclpy가 호출하지 않는 콜백 이벤트를 `orma_rclpy`가 대신 호출한다 | |
 | flux | `libflux_ffi.so`의 `flux_trace_*`(trace contract 3) | |
 | span | `liborma_span.so`의 `orma_span_begin`, `orma_span_end`(C, C++ `orma::Span`, Python `@span`) | |
-| CUDA | `libcuda.so`의 driver 함수: kernel과 graph launch, 동기와 비동기 copy, stream, context, event의 synchronize, 할당과 해제. Jetson의 `nvidia/`, `tegra/` 아래 라이브러리 포함 | 선택 수집 |
+| CUDA | `libcuda.so`의 driver 함수: kernel과 graph launch, 동기와 비동기 copy, stream, context, event의 synchronize, 할당과 해제, pinned 메모리 할당과 등록. copy마다 메모리 종류(pageable, pinned, device). Jetson의 `nvidia/`, `tegra/` 아래 라이브러리 포함 | 선택 수집 |
 | DDS write | Cyclone DDS의 `dds_write`, `dds_write_ts`, `dds_writecdr`, `dds_forwardcdr`. Fast DDS의 `DataWriter::write`(`libfastrtps.so` 2.x, `libfastdds.so` 3.x) | 선택 수집 |
 | 커널 | `sched_switch`, `sched_wakeup` | |
 | futex 대기 | `sys_enter_futex`/`sys_exit_futex`, `futex_waitv` | 선택 수집 |
@@ -116,6 +116,7 @@ def generate_launch_description():
 ```bash
 orma node cpu                       # CPU, busy time, callback rate and RSS per node
 orma node cb /talker                # callbacks of a node
+orma node cuda                      # CUDA calls, copies by memory, pinned memory per process
 orma node sub /listener /chatter    # subscriptions of a node
 orma topic hz /scan                 # publish rate, measured in the publishers
 orma topic delay /scan --dds        # publish to take, and to the DDS write

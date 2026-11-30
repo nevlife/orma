@@ -174,7 +174,8 @@ def print_subscriptions(w):
 
 GPU_HEADS = ["gpu", "name", "util%", "mem", "clock", "temp", "power", "throttle"]
 CUDA_HEADS = ["pid", "comm", "calls Hz", "launch Hz", "memcpy", "alloc Hz", "errors", "gpu mem"]
-CUDA_HEADS += ["sync " + h for h in LAT_HEADS]
+CUDA_HEADS += ["sync " + h for h in LAT_HEADS] + ["pinned", "register Hz"]
+COPY_HEADS = ["pid", "comm", "memory", "calls Hz", "rate", "sync GB/s", "async call"]
 SPAN_HEADS = ["span", "parent", "callback", "node", "pid", "Hz"] + LAT_HEADS
 CHAIN_HEADS = ["chain", "mode", "count"] + ["e2e " + h for h in LAT_HEADS]
 CHAIN_HEADS += ["steps p99", "broken"]
@@ -214,8 +215,40 @@ def cuda_rows(w):
         else:
             cells += [num(cuda["calls_hz"]), num(cuda["launch_hz"]), rate(cuda["memcpy_bps"])]
             cells += [num(cuda["alloc_hz"]), cuda["errors"]]
-        rows.append(cells + [size(p.get("gpu_mem_bytes"))] + lat(cuda and cuda["sync"]))
+        pinned = cuda and cuda.get("pinned")
+        held = ["-", "-"]
+        if pinned:
+            held = [size(pinned["pinned_bytes"]), num(pinned["register_hz"])]
+        rows.append(cells + [size(p.get("gpu_mem_bytes"))] + lat(cuda and cuda["sync"]) + held)
     return rows
+
+
+def copy_rows(w):
+    """Each process's copies by the memory they touched (design 20.1.1)."""
+    return [
+        [p["pid"], p["comm"], k["kind"], num(k["calls_hz"]), rate(k["bps"])]
+        + [num(k["sync_gbps"]), ns(k["async_call_mean_ns"])]
+        for p in w["processes"]
+        for k in (p.get("cuda") or {}).get("copies", [])
+    ]
+
+
+def unseen_pids(w):
+    """Processes whose host memory outside the ranges orma saw is unknown, not pageable."""
+    return [
+        p["pid"]
+        for p in w["processes"]
+        if ((p.get("cuda") or {}).get("pinned") or {}).get("unseen")
+    ]
+
+
+def print_cuda(w):
+    table("cuda", CUDA_HEADS, cuda_rows(w))
+    table("copies", COPY_HEADS, copy_rows(w))
+    late = unseen_pids(w)
+    if late:
+        pids = ", ".join(str(p) for p in late)
+        print(f"  pid {pids}: memory calls made before gpu was on; their host copies read unknown")
 
 
 def span_names(spans):
@@ -530,6 +563,20 @@ def cmd_node_cb(args):
                 callbacks = [c for c in w["callbacks"] if args.callback in labels[c["id"]]]
                 w = dict(w, callbacks=callbacks)
             print_callbacks(w)
+
+        return watch(c, show)
+
+
+def cmd_node_cuda(args):
+    args.gpu = True
+    with orma_client.connect() as c:
+        select(c, args, ("gpu",), node=args.nodes and exact(args.nodes))
+
+        def show(w):
+            if args.nodes:
+                pids = {n["pid"] for n in w["nodes"] if n["fqn"] in args.nodes}
+                w = dict(w, processes=[p for p in w["processes"] if p["pid"] in pids])
+            print_cuda(w)
 
         return watch(c, show)
 
@@ -1041,6 +1088,10 @@ def parser():
     x.add_argument("--gpu", action="store_const", const=True, help="CUDA driver calls")
     x.add_argument("--futex", action="store_const", const=True, help="futex waits (ormad)")
     x.set_defaults(run=cmd_node_cb)
+    x = nsub.add_parser("cuda", help="CUDA driver calls, copies by memory and pinned memory")
+    x.add_argument("nodes", nargs="*", metavar="NODE").completer = NODES
+    add_target_options(x)
+    x.set_defaults(run=cmd_node_cuda)
     x = nsub.add_parser("sub", help="each subscription's receive rate, loss and wake latency")
     x.add_argument("node", metavar="NODE").completer = NODES
     x.add_argument("topic", nargs="?", metavar="TOPIC").completer = from_window(node_topics)

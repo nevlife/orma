@@ -9,6 +9,7 @@
 #include "orma_preload/orma_emit.h"
 
 #include <dlfcn.h>
+#include <stdbool.h>
 #include <string.h>
 
 #define CUDA "libcuda.so.1"
@@ -49,24 +50,59 @@ static void * resolve(void ** cache, const char * name, const char * lib, uint16
 #define CUDA_NEXT(name) \
   ORMA_NEXT_BY(__typeof__(&wrap_##name), #name, resolve, CUDA, ORMA_EV_CUDA_CALL)
 
-static void timed(uint32_t api, uint64_t bytes, CUresult result, uint64_t t0)
+// Set once a memory call went to the driver unrecorded; every later record carries it, since the
+// process's range tables in orma-collectd lack that call (design 20.1.1).
+static uint32_t unseen;
+
+static bool memory_call(uint32_t api)
 {
-  orma_ev_cuda_call ev = {
-    .duration_ns = orma_now() - t0, .bytes = bytes, .api = api, .result = result};
+  switch (api) {
+    case ORMA_CUDA_ALLOC:
+    case ORMA_CUDA_FREE:
+    case ORMA_CUDA_ALLOC_HOST:
+    case ORMA_CUDA_FREE_HOST:
+    case ORMA_CUDA_HOST_REGISTER:
+    case ORMA_CUDA_HOST_UNREGISTER:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static CUresult unrecorded(uint32_t api, CUresult r)
+{
+  if (memory_call(api)) {
+    __atomic_store_n(&unseen, ORMA_CUDA_UNSEEN, __ATOMIC_RELAXED);
+  }
+  return r;
+}
+
+static void timed(const orma_ev_cuda_call * call, uint64_t t0)
+{
+  orma_ev_cuda_call ev = *call;
+  ev.duration_ns = orma_now() - t0;
+  ev.sides |= __atomic_load_n(&unseen, __ATOMIC_RELAXED);
   orma_emit_cuda_call(&ev);
 }
 
-#define CUDA_POINT(name, api, bytes, params, args) \
-  static CUresult wrap_##name params               \
-  {                                                \
-    CUresult(*next) params = CUDA_NEXT(name);      \
-    if (next == NULL) return CUDA_ERROR_NOT_FOUND; \
-    if (!orma_backend_gpu_on()) return next args;  \
-    uint64_t t0 = orma_now();                      \
-    CUresult r = next args;                        \
-    timed(ORMA_CUDA_##api, bytes, r, t0);          \
-    return r;                                      \
-  }                                                \
+#define CUDA_POINT(name, api_, n_, dst_, src_, sides_, params, args)            \
+  static CUresult wrap_##name params                                            \
+  {                                                                             \
+    CUresult(*next) params = CUDA_NEXT(name);                                   \
+    if (next == NULL) return CUDA_ERROR_NOT_FOUND;                              \
+    if (!orma_backend_gpu_on()) return unrecorded(ORMA_CUDA_##api_, next args); \
+    uint64_t t0 = orma_now();                                                   \
+    CUresult r = next args;                                                     \
+    orma_ev_cuda_call ev = {                                                    \
+      .bytes = n_,                                                              \
+      .api = ORMA_CUDA_##api_,                                                  \
+      .result = r,                                                              \
+      .dst = dst_,                                                              \
+      .src = src_,                                                              \
+      .sides = sides_};                                                         \
+    timed(&ev, t0);                                                             \
+    return r;                                                                   \
+  }                                                                             \
   ORMA_EXPORT CUresult name params __attribute__((alias("wrap_" #name)));
 
 ORMA_CUDA_FUNCTIONS(CUDA_POINT)
@@ -80,7 +116,7 @@ struct wrapper
   void * f;
 };
 
-#define WRAPPER(name, api, bytes, params, args) {#name, (void *)wrap_##name},
+#define WRAPPER(name, api, bytes, dst, src, sides, params, args) {#name, (void *)wrap_##name},
 
 static const struct wrapper wrappers[] = {
   ORMA_CUDA_FUNCTIONS(WRAPPER){"cuGetProcAddress", (void *)wrap_cuGetProcAddress},

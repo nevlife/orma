@@ -475,6 +475,36 @@ def test_a_host_without_a_memory_bus_shows_a_dash():
     assert cli.memory_bus_line({"host": None}) == "memory bus: -"
 
 
+def test_cuda_view_shows_copies_by_memory_and_pinned_memory():
+    w = window_1_8()
+    w["processes"][0]["cuda"]["copies"] = [
+        {"kind": "pageable", "calls_hz": 30.0, "bps": 94371840.0, "sync_gbps": None}
+        | {"async_call_mean_ns": 320_000},
+        {"kind": "pinned", "calls_hz": 30.0, "bps": 188743680.0, "sync_gbps": 33.6}
+        | {"async_call_mean_ns": None},
+    ]
+    w["processes"][0]["cuda"]["pinned"] = {
+        "register_hz": 0.0,
+        "unregister_hz": 0.0,
+        "host_alloc_hz": 0.0,
+        "host_free_hz": 0.0,
+        "register": None,
+        "pinned_bytes": 36 << 20,
+        "ranges_full": 0,
+        "unseen": True,
+    }
+    rows = printed(cli.print_cuda, w)
+    assert rows[1][-3:] == ["pinned", "register", "Hz"]
+    assert rows[2][-2:] == ["36.0MiB", "0.0"]
+    assert rows[5:7] == [
+        ["4021", "camera_node", "pageable", "30.0", "90.0MiB/s", "-", "320.0us"],
+        ["4021", "camera_node", "pinned", "30.0", "180.0MiB/s", "33.6", "-"],
+    ]
+    assert rows[7][:2] == ["pid", "4021:"]
+    del w["processes"][0]["cuda"]["pinned"]
+    assert printed(cli.print_cuda, w)[2][-2:] == ["-", "-"]
+
+
 def test_small_rates_are_whole_bytes():
     assert cli.rate(871.2907083680835) == "871B/s"
     assert cli.size(512) == "512B"

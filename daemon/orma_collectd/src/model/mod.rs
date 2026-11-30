@@ -147,6 +147,7 @@ struct Proc {
     gpu_wedged: Option<i32>,
     /// It made a CUDA driver call: only such processes have a CUDA row.
     cuda: bool,
+    cuda_mem: calls::CudaMem,
     nodes: BTreeSet<NodeIx>,
 }
 
@@ -307,6 +308,23 @@ struct CudaWin {
     allocs: u64,
     errors: u64,
     sync: LatAcc,
+    /// By `CopyKind` (design 20.1.1).
+    copies: [CopyAcc; 4],
+    registers: u64,
+    unregisters: u64,
+    host_allocs: u64,
+    host_frees: u64,
+    register: LatAcc,
+}
+
+#[derive(Default)]
+struct CopyAcc {
+    calls: u64,
+    bytes: u64,
+    sync_bytes: u64,
+    sync_ns: u64,
+    async_calls: u64,
+    async_ns: u64,
 }
 
 struct SpanWin {

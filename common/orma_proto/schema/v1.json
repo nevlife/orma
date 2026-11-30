@@ -883,6 +883,16 @@
       },
       "type": "object"
     },
+    "CopyKind": {
+      "description": "The memory a CUDA copy touched (design 20.1.1).",
+      "enum": [
+        "pageable",
+        "pinned",
+        "device",
+        "unknown"
+      ],
+      "type": "string"
+    },
     "Counts": {
       "properties": {
         "events": {
@@ -908,6 +918,102 @@
         "wall_bound"
       ],
       "type": "string"
+    },
+    "CudaCopies": {
+      "properties": {
+        "async_call_mean_ns": {
+          "description": "How long an asynchronous copy call took to return; null without one.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "bps": {
+          "format": "double",
+          "type": "number"
+        },
+        "calls_hz": {
+          "format": "double",
+          "type": "number"
+        },
+        "kind": {
+          "$ref": "#/$defs/CopyKind"
+        },
+        "sync_gbps": {
+          "description": "Bytes over time of the synchronous copies; null without one.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "calls_hz",
+        "bps"
+      ],
+      "type": "object"
+    },
+    "CudaPinned": {
+      "description": "Page-locked host memory: the calls that made and released it, and what is held.",
+      "properties": {
+        "host_alloc_hz": {
+          "format": "double",
+          "type": "number"
+        },
+        "host_free_hz": {
+          "format": "double",
+          "type": "number"
+        },
+        "pinned_bytes": {
+          "description": "The pinned ranges held at the window's end, of the calls orma saw.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ranges_full": {
+          "description": "Ranges not kept, the table being full.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "register": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Time in `cuMemHostRegister`."
+        },
+        "register_hz": {
+          "format": "double",
+          "type": "number"
+        },
+        "unregister_hz": {
+          "format": "double",
+          "type": "number"
+        },
+        "unseen": {
+          "description": "Some memory call went by unrecorded, so a host pointer outside the ranges is unknown,\nnot pageable.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "register_hz",
+        "unregister_hz",
+        "host_alloc_hz",
+        "host_free_hz",
+        "pinned_bytes",
+        "ranges_full",
+        "unseen"
+      ],
+      "type": "object"
     },
     "CudaUse": {
       "description": "A callback's CUDA driver calls over the window; the means are per run of the callback.",
@@ -2497,6 +2603,13 @@
           "format": "double",
           "type": "number"
         },
+        "copies": {
+          "description": "The copies by the memory they touched, the kinds that had one (design 20.1.1).\nProto 1.12.",
+          "items": {
+            "$ref": "#/$defs/CudaCopies"
+          },
+          "type": "array"
+        },
         "errors": {
           "description": "Calls that returned an error.",
           "format": "uint64",
@@ -2510,6 +2623,17 @@
         "memcpy_bps": {
           "format": "double",
           "type": "number"
+        },
+        "pinned": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CudaPinned"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Proto 1.12."
         },
         "sync": {
           "anyOf": [

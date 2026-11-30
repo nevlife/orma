@@ -543,8 +543,11 @@ static const char * span_name(const orma_record * r)
 
 struct cuda_tally
 {
-  uint64_t n, by_api[ORMA_CUDA_API_COUNT], bytes, failed, slow;
+  uint64_t n, by_api[ORMA_CUDA_API_COUNT], bytes, failed, slow, unseen, htod_from_buf, plane_2d;
 };
+
+static char host_buf[64];
+static char plane_rows[32];
 
 static void cuda_one(const orma_record * r, void * arg)
 {
@@ -558,28 +561,38 @@ static void cuda_one(const orma_record * r, void * arg)
   t->bytes += c->bytes;
   t->failed += c->result != 0;
   t->slow += c->duration_ns >= 2000000;
+  t->unseen += (c->sides & ORMA_CUDA_UNSEEN) != 0;
+  uint32_t sides = c->sides & ~ORMA_CUDA_UNSEEN;
+  t->htod_from_buf +=
+    sides == ORMA_CU_DH && c->src == (uintptr_t)host_buf && c->bytes == sizeof host_buf;
+  t->plane_2d += sides == ORMA_CU_DH && c->src == (uintptr_t)plane_rows && c->dst == 0x1000;
 }
 
-#define CUDA_WRAPPERS UINT64_C(53)
+#define CUDA_WRAPPERS UINT64_C(55)
 // Every entry is called once through each lookup.
 #define PASSES UINT64_C(2)
 
-static const orma_cuda_memcpy2d plane = {.width = 4, .height = 8};
+static const orma_cuda_memcpy2d plane = {
+  .src_type = 1,
+  .src_host = plane_rows,
+  .dst_type = 2,
+  .dst_device = 0x1000,
+  .width = 4,
+  .height = 8};
 static const orma_cuda_memcpy3d box = {.width = 2, .height = 3, .depth = 5};
 
-// Bytes of one pass over every entry: 64 for each of 26 plain copies and allocs, 4 x 8 for each
-// of 6 2D copies and 2 x 3 x 5 for each of 4 3D ones.
-#define CUDA_PASS_BYTES UINT64_C(1976)
+// Bytes of one pass over every entry: 64 for each of 27 plain copies, allocs and registrations,
+// 4 x 8 for each of 6 2D copies and 2 x 3 x 5 for each of 4 3D ones.
+#define CUDA_PASS_BYTES UINT64_C(2040)
 
 // Each entry through `lookup`, which must hand out orma's function of that name, and each call on
 // to the stub's. The locals are the entries' parameter names.
 static void cuda_pass(void * (*lookup)(const char *), const char * (*stub_last)(void))
 {
   CUdeviceptr ddst = 0, dsrc = 0, dptr = 0, out = 0, *dptr_out = &out;
-  char buf[64];
-  void *hdst = buf, *hptr = buf, *host_out = NULL, **hptr_out = &host_out;
-  const void * hsrc = buf;
-  size_t count = sizeof buf;
+  void *hdst = host_buf, *hptr = host_buf, *host_out = NULL, **hptr_out = &host_out;
+  const void * hsrc = host_buf;
+  size_t count = sizeof host_buf;
   CUcontext ctx = NULL, dctx = NULL, sctx = NULL;
   CUstream stream = NULL;
   CUevent event = NULL;
@@ -591,12 +604,12 @@ static void cuda_pass(void * (*lookup)(const char *), const char * (*stub_last)(
   void ** extra = NULL;
   const orma_cuda_memcpy2d * copy2d = &plane;
   const orma_cuda_memcpy3d * copy3d = &box;
-#define CALL(name, api, bytes, params, args) \
-  {                                          \
-    void * p = lookup(#name);                \
-    CHECK(ours(p, #name));                   \
-    ((CUresult(*) params)p) args;            \
-    CHECK(strcmp(stub_last(), #name) == 0);  \
+#define CALL(name, api, bytes, dst, src, sides, params, args) \
+  {                                                           \
+    void * p = lookup(#name);                                 \
+    CHECK(ours(p, #name));                                    \
+    ((CUresult(*) params)p) args;                             \
+    CHECK(strcmp(stub_last(), #name) == 0);                   \
   }
   ORMA_CUDA_FUNCTIONS(CALL)
 #undef CALL
@@ -671,8 +684,15 @@ static void check_cuda(const char * stub)
     t.by_api[ORMA_CUDA_MEMCPY] == PASSES * 16 && t.by_api[ORMA_CUDA_MEMCPY_ASYNC] == PASSES * 14);
   CHECK(
     t.by_api[ORMA_CUDA_SYNC_STREAM] == PASSES * 2 && t.by_api[ORMA_CUDA_SYNC_CTX] == PASSES * 2);
-  CHECK(t.by_api[ORMA_CUDA_SYNC_EVENT] == PASSES && t.by_api[ORMA_CUDA_ALLOC] == PASSES * 6);
-  CHECK(t.by_api[ORMA_CUDA_FREE] == PASSES * 4);
+  CHECK(t.by_api[ORMA_CUDA_SYNC_EVENT] == PASSES && t.by_api[ORMA_CUDA_ALLOC] == PASSES * 4);
+  CHECK(t.by_api[ORMA_CUDA_FREE] == PASSES * 3 && t.by_api[ORMA_CUDA_ALLOC_HOST] == PASSES * 2);
+  CHECK(t.by_api[ORMA_CUDA_FREE_HOST] == PASSES && t.by_api[ORMA_CUDA_HOST_REGISTER] == PASSES);
+  CHECK(t.by_api[ORMA_CUDA_HOST_UNREGISTER] == PASSES);
+  // The alloc made while off went by unrecorded, so every record says so.
+  CHECK(t.unseen == t.n);
+  // cuMemcpyHtoD_v2 and HtoDAsync_v2 with their per-thread variants; the 2D copies read the
+  // descriptor's memory types and addresses.
+  CHECK(t.htod_from_buf == PASSES * 4 && t.plane_2d == PASSES * 6);
   // cuMemAlloc_v2's error comes through; the stub's cuStreamSynchronize sleeps 2 ms.
   CHECK(t.failed == PASSES && t.slow >= PASSES);
 }
