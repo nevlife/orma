@@ -1165,6 +1165,33 @@
       ],
       "type": "string"
     },
+    "Engine": {
+      "properties": {
+        "active_pct": {
+          "description": "The share of the window it was powered on, not of it working; null in the first\nwindow.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "clock_mhz": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
     "EntityCount": {
       "properties": {
         "events": {
@@ -1573,6 +1600,13 @@
           },
           "type": "array"
         },
+        "engines": {
+          "description": "A Jetson's fixed-function engines (design 20.3). Proto 1.13.",
+          "items": {
+            "$ref": "#/$defs/Engine"
+          },
+          "type": "array"
+        },
         "gpus": {
           "items": {
             "$ref": "#/$defs/Gpu"
@@ -1884,6 +1918,14 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "gbps": {
+          "description": "The share as GB/s of the board's peak, where orma-collectd knows its bus width.\nProto 1.13.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "util_pct": {
           "format": "double",

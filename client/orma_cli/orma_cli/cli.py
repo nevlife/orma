@@ -173,6 +173,7 @@ def print_subscriptions(w):
 
 
 GPU_HEADS = ["gpu", "name", "util%", "mem", "clock", "temp", "power", "throttle"]
+ENGINE_HEADS = ["engine", "clock", "powered%"]
 CUDA_HEADS = ["pid", "comm", "calls Hz", "launch Hz", "memcpy", "alloc Hz", "errors", "gpu mem"]
 CUDA_HEADS += ["sync " + h for h in LAT_HEADS] + ["pinned", "register Hz"]
 COPY_HEADS = ["pid", "comm", "memory", "calls Hz", "rate", "sync GB/s", "async call"]
@@ -325,7 +326,16 @@ def memory_bus_line(w):
     bus = host_of(w).get("memory_bus")
     if bus is None:
         return "memory bus: -"
-    return f"memory bus: {bus['util_pct']:.1f}% of {bus['clock_mhz']}MHz"
+    line = f"memory bus: {bus['util_pct']:.1f}% of {bus['clock_mhz']}MHz"
+    gbps = bus.get("gbps")
+    return line if gbps is None else f"{line}, about {gbps:.1f} GB/s"
+
+
+def engine_rows(w):
+    return [
+        [e["name"], unit(e["clock_mhz"], "MHz"), num(e["active_pct"])]
+        for e in host_of(w).get("engines", [])
+    ]
 
 
 def print_host(w):
@@ -338,6 +348,7 @@ def print_host(w):
     table("net", NET_HEADS, net_rows(w))
     print(udp_line(w))
     table("gpus", GPU_HEADS, gpu_rows(w))
+    table("engines", ENGINE_HEADS, engine_rows(w))
 
 
 def print_spans(w):
@@ -1058,7 +1069,7 @@ def parser():
     )
 
     m = sub.add_parser(
-        "top", help="the machine: CPU clocks, memory bus, temperatures, network, GPUs"
+        "top", help="the machine: CPU clocks, memory bus, temperatures, network, GPUs, engines"
     )
     m.add_argument("--window", type=float, metavar="S")
     m.add_argument("--json", action="store_true", help="each window message, one per line")

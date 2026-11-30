@@ -468,6 +468,23 @@ def test_host_view():
     )
 
 
+def test_the_memory_bus_in_gbps_and_the_engines():
+    w = window_1_8()
+    w["host"]["memory_bus"]["gbps"] = 53.2192
+    w["host"]["engines"] = [
+        {"name": "vic", "clock_mhz": 729, "active_pct": 12.5},
+        {"name": "nvjpg0", "clock_mhz": None, "active_pct": None},
+    ]
+    rows = printed(cli.print_host, w)
+    assert rows[1] == ["memory", "bus:", "26.0%", "of", "3199MHz,", "about", "53.2", "GB/s"]
+    assert rows[-4:] == [
+        ["engines"],
+        ["engine", "clock", "powered%"],
+        ["vic", "729MHz", "12.5"],
+        ["nvjpg0", "-", "-"],
+    ]
+
+
 def test_a_host_without_a_memory_bus_shows_a_dash():
     w = window_1_8()
     del w["host"]["memory_bus"]

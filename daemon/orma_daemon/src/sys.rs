@@ -57,6 +57,7 @@ fn memory_bus_in(debugfs: &std::path::Path) -> Option<orma_proto::msg::MemoryBus
     Some(orma_proto::msg::MemoryBus {
         util_pct: active_khz as f64 * 100.0 / clock_khz.get() as f64,
         clock_mhz: (clock_hz / 1_000_000) as u32,
+        gbps: None,
     })
 }
 

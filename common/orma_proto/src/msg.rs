@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// `[major, minor]`.
 pub type Version = [u16; 2];
-pub const PROTO: Version = [1, 12];
+pub const PROTO: Version = [1, 13];
 pub const META_SCHEMA: u32 = 1;
 pub const HIST_LOG2: &str = "log2";
 
@@ -749,6 +749,17 @@ types! {
         /// Proto 1.11; recordings from before read null.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub memory_bus: Option<MemoryBus>,
+        /// A Jetson's fixed-function engines (design 20.3). Proto 1.13.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub engines: Vec<Engine>,
+    }
+
+    pub struct Engine {
+        pub name: String,
+        pub clock_mhz: Option<u32>,
+        /// The share of the window it was powered on, not of it working; null in the first
+        /// window.
+        pub active_pct: Option<f64>,
     }
 
     /// The DRAM controller (EMC) of a Jetson at the window's end: its activity counter as a
@@ -756,6 +767,10 @@ types! {
     pub struct MemoryBus {
         pub util_pct: f64,
         pub clock_mhz: u32,
+        /// The share as GB/s of the board's peak, where orma-collectd knows its bus width.
+        /// Proto 1.13.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub gbps: Option<f64>,
     }
 
     pub struct Thermal {

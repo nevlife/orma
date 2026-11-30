@@ -436,6 +436,7 @@ def test_new_tabs(app):
         "net": [],
         "udp": None,
         "memory_bus": {"util_pct": 53.04, "clock_mhz": 3199},
+        "engines": [{"name": "vic", "clock_mhz": 729, "active_pct": 12.5}],
         "gpus": [
             {
                 "index": 0, "name": "Orin", "util_pct": None, "mem_used_bytes": None,
@@ -451,6 +452,7 @@ def test_new_tabs(app):
     assert table_texts(monitor.threads)[0][-3] == "7.0us"
     assert table_texts(monitor.topics)[0][-2:] == ["-", "20.0us"]
     assert table_texts(monitor.gpus) == [["0", "Orin", "-", "-/-", "918MHz", "-", "-", ""]]
+    assert table_texts(monitor.engines) == [["vic", "729MHz", "12.5"]]
     assert table_texts(monitor.cuda)[0][:2] == ["4021", "camera_node"]
     assert table_texts(monitor.cuda)[0][7] == "512.0MiB"
     assert table_texts(monitor.copies) == [

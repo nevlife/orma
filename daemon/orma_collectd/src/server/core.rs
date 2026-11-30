@@ -925,7 +925,7 @@ impl Core {
         self.lttng_rotate();
         if let Some(a) = &self.ormad_window {
             if let Some(host) = &mut w.host {
-                host.memory_bus.clone_from(&a.memory_bus);
+                host.memory_bus = a.memory_bus.as_ref().map(|b| self.devices.memory_bus(b));
             }
             w.agent.ormad = a.usage.clone();
             w.agent.bpf.clone_from(&a.bpf);

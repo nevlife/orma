@@ -222,6 +222,7 @@ fn ormad_follows_selection_and_recordings_and_its_loss_leaves_a_gap() {
     let bus = MemoryBus {
         util_pct: 26.0,
         clock_mhz: 3199,
+        gbps: None,
     };
     let window = OrmadMessage::Window(OrmadWindow {
         seq: 1,
@@ -268,10 +269,12 @@ fn ormad_follows_selection_and_recordings_and_its_loss_leaves_a_gap() {
                 .any(|(m, a)| *m == Method::Uprobe && a.count == 4)
     });
 
-    // ormad's window ends collectd's, which carries ormad's usage and memory bus.
+    // ormad's window ends collectd's, which carries ormad's usage and memory bus; the GB/s
+    // depends on the board this runs on.
+    let same = |b: &MemoryBus| (b.util_pct, b.clock_mhz) == (bus.util_pct, bus.clock_mhz);
     c.until(|m| {
         matches!(m, ServerMessage::Window(w) if w.agent.ormad.as_ref() == Some(&usage)
-            && w.host.as_ref().is_some_and(|h| h.memory_bus.as_ref() == Some(&bus)))
+            && w.host.as_ref().is_some_and(|h| h.memory_bus.as_ref().is_some_and(same)))
     });
 
     fake.drop_connection();

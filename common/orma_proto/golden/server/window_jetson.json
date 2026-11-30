@@ -296,8 +296,21 @@
     ],
     "memory_bus": {
       "util_pct": 26.0,
-      "clock_mhz": 3199
-    }
+      "clock_mhz": 3199,
+      "gbps": 53.2192
+    },
+    "engines": [
+      {
+        "name": "vic",
+        "clock_mhz": 729,
+        "active_pct": 12.5
+      },
+      {
+        "name": "nvjpg0",
+        "clock_mhz": 729,
+        "active_pct": null
+      }
+    ]
   },
   "agent": {
     "ormad": {

@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use orma_proto::msg::{Gpu, HostWindow, NetIf, Thermal, Udp, Window};
+use orma_proto::msg::{Engine, Gpu, HostWindow, MemoryBus, NetIf, Thermal, Udp, Window};
 
 use nvml::Nvml;
 
@@ -20,6 +20,18 @@ const JETSON_ZONE: &str = "gpu-thermal";
 /// The INA3221 channel that feeds the GPU and, on an AGX Orin, the rest of the chip too (the
 /// figure tegrastats shows).
 const JETSON_RAIL: &str = "VDD_GPU_SOC";
+
+/// `device/of_node/name` of a Jetson's fixed-function engines under devfreq (design 20.3).
+const ENGINES: [&str; 5] = ["vic", "nvenc", "nvdec", "nvjpg", "ofa"];
+/// DRAM bus bits by the module in `/proc/device-tree/compatible`, from the module data sheets.
+const BUS_BITS: [(&str, u64); 6] = [
+    ("nvidia,p3701", 256),
+    ("nvidia,p3767-0000", 128),
+    ("nvidia,p3767-0001", 128),
+    ("nvidia,p3767-0003", 128),
+    ("nvidia,p3767-0004", 64),
+    ("nvidia,p3767-0005", 128),
+];
 
 fn number<T: FromStr>(path: &Path) -> Option<T> {
     fs::read_to_string(path).ok()?.trim().parse().ok()
@@ -122,16 +134,19 @@ struct Counters {
     net: BTreeMap<String, [u64; 8]>,
     udp: Option<[u64; 4]>,
     throttle: BTreeMap<String, u64>,
+    /// `runtime_active_time` (ms) by engine, in the order of `Devices::engines`.
+    engine_ms: Vec<Option<u64>>,
 }
 
 impl Counters {
-    fn take(root: &Path, at_ns: u64) -> Counters {
+    fn take(root: &Path, at_ns: u64, engines: &[EngineAt]) -> Counters {
         let read = |p: &str| fs::read_to_string(root.join(p)).unwrap_or_default();
         Counters {
             at_ns,
             net: net_dev(&read("proc/net/dev")),
             udp: snmp_udp(&read("proc/net/snmp")),
             throttle: throttle(root),
+            engine_ms: engines.iter().map(|e| number(&e.active)).collect(),
         }
     }
 
@@ -171,7 +186,66 @@ impl Counters {
             .iter()
             .filter_map(|(k, v)| Some((k.clone(), v.saturating_sub(*self.throttle.get(k)?))))
             .collect();
+        for (i, e) in host.engines.iter_mut().enumerate() {
+            let a = self.engine_ms.get(i).copied().flatten();
+            let b = end.engine_ms.get(i).copied().flatten();
+            e.active_pct = a
+                .zip(b)
+                .map(|(a, b)| (b.saturating_sub(a) as f64 / (s * 1000.0) * 100.0).min(100.0));
+        }
     }
+}
+
+/// A Jetson engine's devfreq `cur_freq` (Hz) and runtime PM `runtime_active_time` (ms).
+struct EngineAt {
+    name: String,
+    freq: PathBuf,
+    active: PathBuf,
+}
+
+/// The engines by devfreq directory name, which is the address; a name met twice gets a number.
+fn engines(root: &Path) -> Vec<EngineAt> {
+    let mut dirs: Vec<(String, PathBuf)> = fs::read_dir(root.join("sys/class/devfreq"))
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            let dir = e.ok()?.path();
+            let name = fs::read_to_string(dir.join("device/of_node/name")).ok()?;
+            let name = name.trim_matches(['\0', '\n']).to_string();
+            ENGINES.contains(&name.as_str()).then_some((name, dir))
+        })
+        .collect();
+    dirs.sort_by(|a, b| a.1.cmp(&b.1));
+    let count = |n: &str| dirs.iter().filter(|(m, _)| m == n).count();
+    let mut seen: BTreeMap<String, u32> = BTreeMap::new();
+    let mut out = Vec::new();
+    for (name, dir) in &dirs {
+        let name = if count(name) > 1 {
+            let k = seen.entry(name.clone()).or_default();
+            *k += 1;
+            format!("{name}{}", *k - 1)
+        } else {
+            name.clone()
+        };
+        out.push(EngineAt {
+            name,
+            freq: dir.join("cur_freq"),
+            active: dir.join("device/power/runtime_active_time"),
+        });
+    }
+    out
+}
+
+/// The DRAM bus width in bytes of the module the device tree names.
+fn bus_bytes(root: &Path) -> Option<u64> {
+    let compatible = fs::read(root.join("proc/device-tree/compatible")).ok()?;
+    compatible.split(|b| *b == 0).find_map(|c| {
+        let c = std::str::from_utf8(c).ok()?;
+        BUS_BITS
+            .iter()
+            .find(|(m, _)| c.starts_with(m))
+            .map(|(_, bits)| bits / 8)
+    })
 }
 
 /// A Jetson's integrated GPU: `load` in per mille and the devfreq `cur_freq` in Hz.
@@ -257,15 +331,34 @@ pub struct Devices {
     root: PathBuf,
     gpus: Option<Gpus>,
     prev: Option<Counters>,
+    engines: Option<Vec<EngineAt>>,
+    bus_bytes: Option<u64>,
 }
 
 impl Devices {
     /// `root` is `/` but in tests.
     pub fn new(root: impl Into<PathBuf>) -> Devices {
+        let root = root.into();
         Devices {
-            root: root.into(),
+            bus_bytes: bus_bytes(&root),
+            root,
             gpus: None,
             prev: None,
+            engines: None,
+        }
+    }
+
+    fn engines(&mut self) -> &[EngineAt] {
+        let root = &self.root;
+        self.engines.get_or_insert_with(|| engines(root))
+    }
+
+    /// `bus` with its GB/s, where the board's bus width is known.
+    pub fn memory_bus(&self, bus: &MemoryBus) -> MemoryBus {
+        let peak = |b: u64| f64::from(bus.clock_mhz) * 2.0 * b as f64 / 1000.0;
+        MemoryBus {
+            gbps: self.bus_bytes.map(|b| bus.util_pct / 100.0 * peak(b)),
+            ..bus.clone()
         }
     }
 
@@ -292,7 +385,9 @@ impl Devices {
     pub fn start(&mut self, at_ns: u64) {
         if self.prev.is_none() {
             self.gpus();
-            self.prev = Some(Counters::take(&self.root, at_ns));
+            self.engines();
+            let engines = self.engines.as_deref().unwrap_or_default();
+            self.prev = Some(Counters::take(&self.root, at_ns, engines));
         }
     }
 
@@ -310,8 +405,18 @@ impl Devices {
     }
 
     fn sample(&mut self, at_ns: u64) -> (HostWindow, Option<BTreeMap<u32, u64>>) {
-        let end = Counters::take(&self.root, at_ns);
+        self.engines();
+        let engines = self.engines.as_deref().unwrap_or_default();
+        let end = Counters::take(&self.root, at_ns, engines);
         let mut host = empty(cpu_mhz(&self.root), thermal(&self.root));
+        host.engines = engines
+            .iter()
+            .map(|e| Engine {
+                name: e.name.clone(),
+                clock_mhz: number::<u64>(&e.freq).map(|hz| (hz / 1_000_000) as u32),
+                active_pct: None,
+            })
+            .collect();
         if let Some(prev) = &self.prev {
             prev.until(&end, &mut host);
         }
@@ -339,6 +444,7 @@ fn empty(cpu_mhz: Vec<Option<u32>>, thermal: Vec<Thermal>) -> HostWindow {
         udp: None,
         gpus: Vec::new(),
         memory_bus: None,
+        engines: Vec::new(),
     }
 }
 
@@ -415,7 +521,7 @@ UdpLite: 0 0 0 0 0 0 0 0 0
             "sys/devices/system/cpu/cpu0/topology/physical_package_id",
             "0\n",
         );
-        let a = Counters::take(&t.0, 1_000_000_000);
+        let a = Counters::take(&t.0, 1_000_000_000, &[]);
         t.put(
             "proc/net/dev",
             &(NET_DEV.replace(
@@ -428,7 +534,7 @@ UdpLite: 0 0 0 0 0 0 0 0 0
             "sys/devices/system/cpu/cpu1/thermal_throttle/core_throttle_count",
             "5\n",
         );
-        let b = Counters::take(&t.0, 1_500_000_000);
+        let b = Counters::take(&t.0, 1_500_000_000, &[]);
         let mut h = empty(Vec::new(), Vec::new());
         a.until(&b, &mut h);
         assert_eq!(h.net.len(), 2, "wg0 began within the window");
@@ -576,5 +682,63 @@ UdpLite: 0 0 0 0 0 0 0 0 0
         println!("{}\n{mem:?}", serde_json::to_string(&h).unwrap());
         assert!(h.net.iter().any(|n| n.name == "lo"));
         assert!(h.udp.is_some());
+    }
+
+    #[test]
+    fn engines_and_the_memory_bus_peak() {
+        let t = Tree::new("engines");
+        for (dir, name, hz) in [
+            ("15340000.vic", "vic", "729600000"),
+            ("15380000.nvjpg", "nvjpg", "729600000"),
+            ("15540000.nvjpg", "nvjpg", "729600000"),
+            ("17000000.gpu", "gpu", "1300500000"),
+        ] {
+            t.put(
+                &format!("sys/class/devfreq/{dir}/device/of_node/name"),
+                &format!("{name}\0"),
+            );
+            t.put(&format!("sys/class/devfreq/{dir}/cur_freq"), hz);
+            let active = format!("sys/class/devfreq/{dir}/device/power/runtime_active_time");
+            t.put(&active, "1000\n");
+        }
+        t.put(
+            "proc/device-tree/compatible",
+            "nvidia,p3737-0000+p3701-0005\0nvidia,p3701-0005\0nvidia,tegra234\0",
+        );
+        let mut d = Devices::new(&t.0);
+        d.start(1_000_000_000);
+        t.put(
+            "sys/class/devfreq/15340000.vic/device/power/runtime_active_time",
+            "1250\n",
+        );
+        let (host, _) = d.sample(1_500_000_000);
+        let got: Vec<_> = host
+            .engines
+            .iter()
+            .map(|e| (e.name.as_str(), e.clock_mhz, e.active_pct))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("vic", Some(729), Some(50.0)),
+                ("nvjpg0", Some(729), Some(0.0)),
+                ("nvjpg1", Some(729), Some(0.0)),
+            ]
+        );
+        let bus = MemoryBus {
+            util_pct: 25.0,
+            clock_mhz: 3199,
+            gbps: None,
+        };
+        assert_eq!(
+            d.memory_bus(&bus).gbps,
+            Some(0.25 * 3199.0 * 2.0 * 32.0 / 1000.0)
+        );
+        let other = Devices::new(t.0.join("none"));
+        assert_eq!(
+            other.memory_bus(&bus).gbps,
+            None,
+            "a board not in the table"
+        );
     }
 }
