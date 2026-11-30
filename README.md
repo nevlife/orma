@@ -13,8 +13,8 @@ orma는 ROS 2 시스템의 트레이싱과 모니터링 도구다. flux를 사�
 | chain, 반응 시간 | 토픽 순서의 단계별 latency와 e2e, 테스트 메시지에 대한 첫 출력까지의 시간 | `orma record --chain`, `orma analyze --chain`, `orma react`, rqt |
 | 경보 | window마다 임계값 규칙 검사, `/diagnostics` 발행 | `orma_diagnostics` 노드 |
 
-- ROS 토픽과 flux 채널을 같은 latency 구간으로 잰다.
-- 수집 방식은 `preload`, `lttng`, `uprobe` 셋이다. 어느 방식이든 같은 이벤트를 받아 같은 구간을 낸다.
+- ROS 토픽과 flux 채널을 같은 latency 구간으로 측정한다.
+- 수집 방식은 `preload`, `lttng`, `uprobe` 셋이다. 어느 방식이든 같은 이벤트를 수집하므로 같은 구간이 계산된다.
 - 선택 수집은 CUDA driver API 호출(`--gpu`), DDS write(`--dds`), futex 대기(`--futex`)다. 코드에 표시한 구간(span)은 항상 수집한다.
 
 | 문서 | 내용 |
@@ -39,7 +39,7 @@ colcon build --symlink-install --packages-up-to orma_cli rqt_orma orma_daemon or
 
 - 아키텍처: `aarch64`, `x86_64`. bpf-linker는 두 아키텍처 모두 릴리스 바이너리를 제공한다.
 - `liblttng-ust-dev`: `orma_lttng` 빌드에 필요하다.
-- CUDA toolkit은 필요하지 않다. orma가 시간을 재는 CUDA 함수의 선언은 `orma_preload` 안에 있다.
+- CUDA toolkit은 필요하지 않다. orma가 시간을 측정하는 CUDA 함수의 선언은 `orma_preload` 안에 있다.
 - `lttng-tools`, `babeltrace`(1.5), `setpriv`: `lttng` 방식에만 필요하다.
 - ormad 서비스 설치와 capability: [`docs/install.md`](docs/install.md)
 
@@ -62,7 +62,7 @@ colcon build --symlink-install --packages-up-to orma_cli rqt_orma orma_daemon or
 | 방식 | 부착 방법 | 부착 시점 |
 | --- | --- | --- |
 | `preload` | `liborma_preload.so`가 같은 이름의 함수로 가로챈 뒤 원래 함수를 호출한다 | 프로세스 시작 시 `LD_PRELOAD` |
-| `lttng` | `liborma_lttng.so`가 같은 방법으로 가로채 LTTng 이벤트를 낸다 | 프로세스 시작 시 `LD_PRELOAD`. 세션은 orma-collectd가 관리한다 |
+| `lttng` | `liborma_lttng.so`가 같은 방법으로 가로채 LTTng 이벤트를 발생시킨다 | 프로세스 시작 시 `LD_PRELOAD`. 세션은 orma-collectd가 관리한다 |
 | `uprobe` | 커널이 함수 입구에 breakpoint를 설정하고 eBPF 프로그램이 받는다 | 실행 중인 프로세스에 즉시 |
 
 ```text
@@ -138,7 +138,7 @@ orma export ~/.local/share/orma/records/orma-<start time> -o out.csv
 ```
 
 - `orma record`는 이벤트 전부(`--kind events`)나 window snapshot만(`--kind windows`) 기록한다. 길이와 크기 한도는 반드시 지정한다.
-- `orma analyze`는 latency를 transport, wakeup, dispatch, callback 구간으로 나눠 tail 요약과 CSV를 낸다.
+- `orma analyze`는 latency를 transport, wakeup, dispatch, callback 구간으로 나눠 tail 요약과 CSV를 출력한다.
 
 ### chain과 반응 시간
 
@@ -147,8 +147,8 @@ orma record --max-duration 60 --chain perception=/camera/image,/detections,/trac
 orma react --input /obstacle --type my_msgs/msg/Obstacle --msg '{x: 1.0}' --output /trajectory
 ```
 
-- chain은 첫 토픽의 발행부터 뒤 토픽의 발행까지 걸린 시간을 단계마다 잰다. 마지막 단계가 e2e다.
-- `orma react`는 입력 토픽에 테스트 메시지를 발행하고, 출력 토픽마다 첫 발행까지 걸린 시간을 잰다. orma에서 토픽에 발행하는 명령은 이것뿐이다.
+- chain은 첫 토픽의 발행부터 뒤 토픽의 발행까지 걸린 시간을 단계마다 측정한다. 마지막 단계가 e2e다.
+- `orma react`는 입력 토픽에 테스트 메시지를 발행하고, 출력 토픽마다 첫 발행까지 걸린 시간을 측정한다. orma에서 토픽에 발행하는 명령은 이것뿐이다.
 
 ### span
 
@@ -158,8 +158,8 @@ orma react --input /obstacle --type my_msgs/msg/Obstacle --msg '{x: 1.0}' --outp
 orma::Span s("preprocess");   // begin at construction, end at destruction
 ```
 
-- 콜백 안의 구간을 코드에 표시하면 `orma span`에 그 길이가 나온다.
-- orma가 부착되지 않은 프로세스에서는 빈 함수라 호출 비용만 든다.
+- 콜백 안의 구간을 코드에 표시하면 `orma span`에 그 길이가 표시된다.
+- orma가 부착되지 않은 프로세스에서는 빈 함수라 호출 비용만 발생한다.
 
 ### /diagnostics
 
@@ -187,12 +187,12 @@ sudo install/orma_daemon/bin/ormad --pid PID [--interval 1] [--lib PATH]...
 
 ## LTTng
 
-`liborma_lttng.so`는 `liborma_preload.so`와 같은 정적 라이브러리로 만들어 같은 함수를 가로채고, 호출마다 LTTng 이벤트를 낸다.
+`liborma_lttng.so`는 `liborma_preload.so`와 같은 정적 라이브러리로 만들어 같은 함수를 가로채고, 호출마다 LTTng 이벤트를 발생시킨다.
 
 provider는 셋이다.
 
 - `orma`: ROS 함수와 tracepoint 없는 rcl, rclcpp 함수의 orma 이벤트 전부, span(`span_begin`, `span_end`).
-  - CUDA driver 호출(`cuda_call`)과 DDS write(`dds_write`)는 클라이언트가 활성화한 경우에만 낸다.
+  - CUDA driver 호출(`cuda_call`)과 DDS write(`dds_write`)는 클라이언트가 활성화한 경우에만 발생시킨다.
   - 페이로드는 64-bit word(`p`)와 문자열(`s0`, `s1`)이다.
   - `orma:missing`은 원래 함수를 찾지 못한 수집 지점을 알린다.
 - `flux`: trace contract 3의 `flux_trace_*` 함수마다 이벤트 하나. 함수 인자가 필드가 된다.
@@ -230,9 +230,9 @@ Orin(6.8 RT kernel)에서 SCHED_FIFO 부하(rclcpp Pub -> Relay -> Sink chain, �
 
 - 실시간 시스템에는 `preload`를 사용한다. `orma run`, `orma env`의 기본값이다.
 - uprobe는 같은 함수를 호출하는 스레드끼리 커널 안에서 직렬화하므로 1 kHz 이상의 RT 부하에는 맞지 않는다.
-- uprobe는 probe 하나의 부착에 약 0.25 s, 해제에 약 1.1 s가 걸린다. 대상을 고른 뒤 첫 값이 나오기까지 수 초가 걸린다.
+- uprobe는 probe 하나의 부착에 약 0.25 s, 해제에 약 1.1 s가 소요된다. 대상을 고른 뒤 첫 값이 표시되기까지 수 초가 소요된다.
 - 대상을 고르지 않고 모든 프로세스를 보는 경우에는 uprobe를 부착하지 않는다.
-- orma 자체의 비용은 `orma status` 마지막 줄에 나온다(orma-collectd와 ormad의 CPU, RSS, ring 손실).
+- orma 자체의 비용은 `orma status` 마지막 줄에 표시된다(orma-collectd와 ormad의 CPU, RSS, ring 손실).
 
 ## 패키지
 
