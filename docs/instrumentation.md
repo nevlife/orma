@@ -704,6 +704,7 @@ DDS write 함수의 entry와 return을 수집한다. 호출 하나가 레코드 
 - 대상: 대기 command(`FUTEX_WAIT`, `FUTEX_WAIT_BITSET`, `FUTEX_LOCK_PI`, `FUTEX_LOCK_PI2`, `FUTEX_WAIT_REQUEUE_PI`)와 `futex_waitv`
 - 수집하는 것(`futex_wait`, return 시): 주소, 대기 시간, command, 반환값
 - 콜백 안 대기: 콜백 시작 전에 시작한 대기는 콜백 시작부터 센다
+- `futex_waitv`는 Linux 5.16부터 있다. 5.15 커널(Jetson L4T R36 등)에서는 `futex` 쌍만 부착한다. 그 커널의 스레드는 `futex_waitv`로 대기하지 않으므로 빠지는 대기는 없다. `orma check`의 `futex tracepoint layout` 행에 없는 tracepoint가 표시된다
 
 ## 6. 지연 구간
 

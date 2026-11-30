@@ -1,6 +1,6 @@
 # 설치
 
-지원하는 ROS 2 배포판: Humble, Jazzy
+지원하는 ROS 2 배포판: Humble, Jazzy. 호스트는 Ubuntu 22.04(Humble)와 Ubuntu 24.04(Jazzy) 모두 가능하다
 
 | 프로세스 | 권한 | 실행 |
 | --- | --- | --- |
