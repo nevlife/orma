@@ -1,5 +1,6 @@
 import csv
 import json
+import os
 import socket
 import struct
 import subprocess
@@ -131,11 +132,11 @@ def bag(path):
     writer = rosbag2_py.SequentialWriter()
     writer.open(rosbag2_py.StorageOptions(uri=str(path)), rosbag2_py.ConverterOptions("", ""))
     for topic in ("/react_in", "/other"):
-        writer.create_topic(
-            rosbag2_py.TopicMetadata(
-                id=0, name=topic, type="std_msgs/msg/String", serialization_format="cdr"
-            )
-        )
+        fields = {"name": topic, "type": "std_msgs/msg/String", "serialization_format": "cdr"}
+        # Jazzy's TopicMetadata needs an id; Humble's has none.
+        if os.environ["ROS_DISTRO"] != "humble":
+            fields["id"] = 0
+        writer.create_topic(rosbag2_py.TopicMetadata(**fields))
     for i in range(4):
         writer.write("/react_in", serialize_message(String(data=f"bag {i}")), i)
         writer.write("/other", serialize_message(String(data="other")), i)
