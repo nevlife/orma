@@ -467,18 +467,19 @@ def test_new_tabs(app):
     assert [item.text(c) for c in range(10, 13)] == ["250.0us", "0ns", "12.0us"]
     assert table_texts(monitor.threads)[0][-3] == "7.0us"
     assert table_texts(monitor.topics)[0][-2:] == ["-", "20.0us"]
-    assert monitor.gpus.text() == "GPU 0 Orin: util -%, mem -, 918 MHz, -, -"
-    assert monitor.engines.text() == "engines (clock, powered): vic 729 MHz 12.5%"
+    assert readout_texts(monitor.gpus) == [["0 Orin", "-", "-", "918 MHz", "-", "-", "-"]]
+    assert readout_texts(monitor.engines) == [["vic", "729 MHz", "12.5%"]]
     assert table_texts(monitor.cuda)[0][:2] == ["4021", "camera_node"]
     assert table_texts(monitor.cuda)[0][7] == "512.0MiB"
     assert table_texts(monitor.copies) == [
         ["4021", "camera_node", "pageable", "30.0", "1.0MiB/s", "2.5", "-"]
     ]
-    assert monitor.host.cpu.text() == "cpu MHz: min 1200 mean 1700 max 2200 (2 cpus)"
-    assert monitor.host.memory_bus.text() == "memory bus: 53.0% of 3199MHz"
-    assert monitor.host.udp.text() == "udp: -"
-    assert monitor.host.thermal.text() == "temperature C: cpu 61.5"
-    assert monitor.host.throttle.text() == "throttle counts: none"
+    assert readout_texts(monitor.host.system) == [
+        ["CPU clock (2)", "1200 / 1700 / 2200 MHz"],
+        ["memory bus (3199 MHz)", "53.0%"],
+        ["throttle counts", "none"],
+    ]
+    assert readout_texts(monitor.host.thermal) == [["cpu", "61.5 C"]]
     assert table_texts(monitor.spans)[0][:4] == ["preprocess", "-", "sub(/scan)", "/camera/driver"]
     assert table_texts(monitor.chains) == [
         ["perception", "lineage", "10", "20.0ms", "20.0ms", "31.0ms", "31.0ms", "/tracks:31.0ms", "0"]
@@ -566,6 +567,14 @@ def test_rows_keep_their_order_and_selection_across_windows(app):
         set_rows(table, rows)
         assert [table.item(r, 1).text() for r in range(2)] == ["/x", "/y"]
         assert selected_key(table) == chosen
+
+
+def readout_texts(readout):
+    rows = sorted(
+        readout.rows.values(),
+        key=lambda ws: readout.grid.getItemPosition(readout.grid.indexOf(ws[0]))[0],
+    )
+    return [[w.format() if hasattr(w, "format") else w.text() for w in ws] for ws in rows]
 
 
 def test_a_repeated_event_counts_on_one_row(gui):
