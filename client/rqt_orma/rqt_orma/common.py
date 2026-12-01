@@ -85,15 +85,18 @@ def make_sortable(table):
     table.setSortingEnabled(True)
 
 
-def make_table(headers):
+def make_table(headers, stretch=(0,)):
+    """Name columns in `stretch` share the width the number columns leave."""
     table = QTableWidget(0, len(headers))
     table.setHorizontalHeaderLabels(headers)
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
     table.setSelectionMode(QAbstractItemView.SingleSelection)
     table.verticalHeader().setVisible(False)
-    table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
-    table.horizontalHeader().setStretchLastSection(True)
+    header = table.horizontalHeader()
+    header.setSectionResizeMode(QHeaderView.Interactive)
+    header.setStretchLastSection(False)
+    table.stretch = stretch
     # The header of a selected row's columns would turn bold, every column for a row selection.
     table.horizontalHeader().setHighlightSections(False)
     return table
@@ -123,6 +126,10 @@ def set_rows(table, rows):
             table.setItem(r, c, item)
     table.setSortingEnabled(sortable)
     grow_columns(header, table.sizeHintForColumn)
+    spare = table.viewport().width() - header.length()
+    if spare > 0 and table.stretch:
+        for c in table.stretch:
+            header.resizeSection(c, header.sectionSize(c) + spare // len(table.stretch))
     if selected is not None:
         for r in range(table.rowCount()):
             if row_key(table, r) == selected:

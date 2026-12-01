@@ -7,6 +7,7 @@ from orma_cli.cli import EXTRAS
 from python_qt_binding.QtCore import Qt, QTimer
 from python_qt_binding.QtWidgets import (
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QPushButton,
     QSplitter,
@@ -86,7 +87,8 @@ class OrmaWidget(QWidget):
         self.tabs.addTab(self.graph, "Graph")
         self.tabs.addTab(self.recordings, "Recordings")
         self.tabs.addTab(self.selection, "Selection")
-        self.events = make_table(["time", "level", "kind", "text", "entities"])
+        self.events = make_table(["time", "level", "kind", "text", "entities"], stretch=())
+        self.events.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         split = QSplitter(Qt.Vertical)
         split.addWidget(self.tabs)
         split.addWidget(self.events)
@@ -209,6 +211,8 @@ class OrmaWidget(QWidget):
             if col == 1:
                 item.setIcon(icon(level))
             table.setItem(0, col, item)
+        for col in (0, 1, 2, 4):
+            table.resizeColumnToContents(col)
 
     def request_detail(self, entity):
         self.conn.send("detail", on_reply=self._detail, entity=entity, what="hist")
