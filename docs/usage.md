@@ -353,6 +353,7 @@ orma-20261008-153012/
 ```bash
 orma analyze <directory> [--chain NAME=T1,T2,...[:first]]...
 orma export <directory> -o out.csv [--metric M]...
+orma report <directory> [-o report.html]
 ```
 
 - `analyze`는 이벤트 기록을 transport, wakeup, dispatch, callback 구간으로 나누고, 메시지별, 콜백별 표와 tail 요약(p50, p90, p99, max)을 출력한다. CSV는 `<directory>/analysis/`에 기록한다. `summary.csv`에는 p99.9도 있다(`n,p50_ns,p90_ns,p99_ns,p999_ns,max_ns`).
@@ -365,6 +366,7 @@ orma export <directory> -o out.csv [--metric M]...
   - 요약 끝의 `tail context`는 표마다 가장 나쁜 entity의 max를 같은 정보와 함께 한 줄로 출력한다.
   - 장비 상태는 window 단위 값이다.
 - `analyze --chain`은 이벤트 기록에서 그 chain을 다시 재어 `analysis/chains.csv`에 기록한다. 형식은 7절과 같고, 기록 시 chain을 지정하지 않았어도 된다.
+- `report`는 기록 하나를 HTML 파일 한 개로 출력한다. 기본 위치는 `<directory>/report.html`이다. `analysis/`가 없으면 `analyze`를 먼저 실행한다. 내용은 기록 정보, 프로세스별 이벤트 수와 CPU, RSS, 구간별 p99가 큰 entity 15개, 가장 나쁜 사례 30개, 1초 window로 그린 시간축 그림이다. entity는 ID 대신 노드와 콜백 이름으로 표시한다. 외부 파일 없이 브라우저로 열린다.
 - `export`는 `windows.jsonl`을 CSV로 변환하고 `meta.json`을 복사한다. `--metric`으로 `processes`, `threads`, `nodes`, `executors`, `callbacks`, `topics`, `subscriptions`, `flows`, `spans`, `chains`, `host`, `agent` 중에서 고르고, 생략하면 전부 내보낸다.
 
 ## 7. chain과 반응 시간
