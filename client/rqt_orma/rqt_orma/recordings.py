@@ -1,7 +1,6 @@
 """Recordings: the list, the start form and stop."""
 
 import os
-import re
 import time
 
 import orma_client
@@ -21,6 +20,7 @@ from python_qt_binding.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -30,27 +30,48 @@ from .common import make_table, selected_key, set_rows, size
 LIST_HEADS = ["id", "state", "kind", "methods", "targets", "elapsed", "size", "time left"]
 LIST_HEADS += ["size left", "events", "lost", "owner", "end", "dir"]
 ENDED_OK = ("user_stop", "max_duration", "max_size")
-# Limits and sizes take a unit: 24h, 30m, 90s, 8GiB, 512MiB, or a plain number (s, bytes).
-DURATIONS = {"d": 86400, "h": 3600, "m": 60, "s": 1, "": 1}
-SIZES = {"gib": 1 << 30, "mib": 1 << 20, "kib": 1 << 10, "b": 1, "": 1}
+DURATIONS = (("s", 1), ("min", 60), ("h", 3600), ("d", 86400))
+SIZES = (("KiB", 1 << 10), ("MiB", 1 << 20), ("GiB", 1 << 30))
+# (field, label, default value, default unit, units); a default of 0 shows "none".
 LIMITS = (
-    ("max_duration_s", "Max duration (--max-duration)", "24h", DURATIONS),
-    ("max_bytes", "Max size (--max-size)", "8GiB", SIZES),
-    ("split_bytes", "Split size (--split-size)", "", SIZES),
-    ("split_duration_s", "Split duration (--split-duration)", "", DURATIONS),
-    ("cache_bytes", "Write buffer (--cache)", "16MiB", SIZES),
+    ("max_duration_s", "Max duration (--max-duration)", 24, "h", DURATIONS),
+    ("max_bytes", "Max size (--max-size)", 8, "GiB", SIZES),
+    ("split_bytes", "Split size (--split-size)", 0, "GiB", SIZES),
+    ("split_duration_s", "Split duration (--split-duration)", 0, "min", DURATIONS),
+    ("cache_bytes", "Write buffer (--cache)", 16, "MiB", SIZES),
 )
-UNIT = re.compile(r"\s*(\d+)\s*([A-Za-z]*)\s*")
 
 
-def parse_unit(text, units):
-    """The number of `text` in seconds or bytes; None when empty."""
-    if not text.strip():
-        return None
-    m = UNIT.fullmatch(text)
-    if m is None or m.group(2).lower() not in units:
-        raise OrmaError(f"{text!r}: give a number with one of {', '.join(u for u in units if u)}")
-    return int(m.group(1)) * units[m.group(2).lower()]
+class UnitEdit(QWidget):
+    """A number and its unit. With `none`, 0 shows "none" and means the option is not sent."""
+
+    def __init__(self, value, unit, units, none, parent=None):
+        super().__init__(parent)
+        self.number = QSpinBox()
+        self.number.setRange(0 if none else 1, 1_000_000)
+        if none:
+            self.number.setSpecialValueText("none")
+        self.unit = QComboBox()
+        for name, scale in units:
+            self.unit.addItem(name, scale)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.number, 1)
+        row.addWidget(self.unit)
+        self.number.setValue(value)
+        self.unit.setCurrentIndex(self.unit.findText(unit))
+
+    def value(self):
+        """Seconds or bytes; None for "none"."""
+        return self.number.value() * self.unit.currentData() or None
+
+    def set_value(self, amount):
+        """`amount` in the largest unit that holds it whole."""
+        for i in reversed(range(self.unit.count())):
+            if amount % self.unit.itemData(i) == 0:
+                self.unit.setCurrentIndex(i)
+                self.number.setValue(amount // self.unit.itemData(i))
+                return
 
 
 def duration(seconds):
@@ -123,12 +144,9 @@ class RecordForm(QWidget):
         self.name = QLineEdit(time.strftime("orma_%Y%m%d_%H%M%S"))
         form.addRow("Name (--name)", self.name)
         self.limits = {}
-        for field, label, default, _ in LIMITS:
-            edit = QLineEdit(default)
-            if not default:
-                edit.setPlaceholderText("none")
-            self.limits[field] = edit
-            form.addRow(label, edit)
+        for field, label, value, unit, units in LIMITS:
+            self.limits[field] = UnitEdit(value, unit, units, none=value == 0)
+            form.addRow(label, self.limits[field])
         self.compression = choice(("none", "zstd"))
         form.addRow("Compression (--compression)", self.compression)
         # The opt-in collections, as the checkboxes show them; each is sent either way.
@@ -170,9 +188,7 @@ class RecordForm(QWidget):
         targets = None
         if self.all.isChecked() or pids or any(regex.values()):
             targets = orma_client.targets(self.all.isChecked(), pids, **regex)
-        options = {
-            field: parse_unit(self.limits[field].text(), units) for field, _, _, units in LIMITS
-        }
+        options = {field: edit.value() for field, edit in self.limits.items()}
         options.update(
             kind=self.kind.currentData(),
             dir=self.dir.text() or None,
