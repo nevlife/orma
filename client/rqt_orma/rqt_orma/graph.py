@@ -1,6 +1,7 @@
 """The message flow graph: Graphviz `dot` layout through qt_dotgraph like
 rqt_graph, and a walk that picks one chain node by node with the cost of each hop."""
 
+from orma_client import view
 from python_qt_binding.QtGui import QPainter, QPalette
 from python_qt_binding.QtWidgets import (
     QComboBox,
@@ -126,9 +127,13 @@ class GraphView(QWidget):
     def names(self):
         w = self.window_msg
         out = {n["id"]: n["fqn"] for n in w["nodes"]}
+        comms = {p["pid"]: p["comm"] for p in w["processes"]}
         for t in w["topics"]:
             for n in t["publishers"] + t["subscribers"]:
-                out.setdefault(n, n)
+                if n not in out:
+                    # An end whose node orma does not know is its process, `p:<pid>:<start>`.
+                    pid = view.pid_of(n)
+                    out[n] = f"{comms.get(pid, '?')} ({pid}) {view.owner_label(w, n)}"
         return out
 
     def candidates(self):
