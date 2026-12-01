@@ -467,8 +467,8 @@ def test_new_tabs(app):
     assert [item.text(c) for c in range(10, 13)] == ["250.0us", "0ns", "12.0us"]
     assert table_texts(monitor.threads)[0][-3] == "7.0us"
     assert table_texts(monitor.topics)[0][-2:] == ["-", "20.0us"]
-    assert table_texts(monitor.gpus) == [["0", "Orin", "-", "-/-", "918MHz", "-", "-", ""]]
-    assert table_texts(monitor.engines) == [["vic", "729MHz", "12.5"]]
+    assert monitor.gpus.text() == "GPU 0 Orin: util -%, mem -, 918 MHz, -, -"
+    assert monitor.engines.text() == "engines (clock, powered): vic 729 MHz 12.5%"
     assert table_texts(monitor.cuda)[0][:2] == ["4021", "camera_node"]
     assert table_texts(monitor.cuda)[0][7] == "512.0MiB"
     assert table_texts(monitor.copies) == [
@@ -477,7 +477,8 @@ def test_new_tabs(app):
     assert monitor.host.cpu.text() == "cpu MHz: min 1200 mean 1700 max 2200 (2 cpus)"
     assert monitor.host.memory_bus.text() == "memory bus: 53.0% of 3199MHz"
     assert monitor.host.udp.text() == "udp: -"
-    assert table_texts(monitor.host.thermal) == [["cpu-thermal", "61.5"]]
+    assert monitor.host.thermal.text() == "temperature C: cpu 61.5"
+    assert monitor.host.throttle.text() == "throttle counts: none"
     assert table_texts(monitor.spans)[0][:4] == ["preprocess", "-", "sub(/scan)", "/camera/driver"]
     assert table_texts(monitor.chains) == [
         ["perception", "lineage", "10", "20.0ms", "20.0ms", "31.0ms", "31.0ms", "/tracks:31.0ms", "0"]

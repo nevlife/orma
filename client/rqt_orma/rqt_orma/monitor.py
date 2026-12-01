@@ -94,30 +94,68 @@ def keyed(rows):
     return [(str(row[0]), row) for row in rows]
 
 
+def short_zone(name):
+    return name[: -len("-thermal")] if name.endswith("-thermal") else name
+
+
+def gpu_lines(w):
+    lines = []
+    for g in cli.host_of(w)["gpus"]:
+        mem = (
+            "-"
+            if g["mem_total_bytes"] is None
+            else f"{size(g['mem_used_bytes'])}/{size(g['mem_total_bytes'])}"
+        )
+        parts = [f"util {num(g['util_pct'])}%", f"mem {mem}", cli.unit(g["clock_mhz"], " MHz")]
+        parts += [cli.unit(g["temp_c"], " C"), cli.unit(g["power_w"], " W", "{:.1f}")]
+        if g["throttle"]:
+            parts.append("throttle " + ",".join(g["throttle"]))
+        lines.append(f"GPU {g['index']} {g['name']}: " + ", ".join(parts))
+    return "\n".join(lines) or "GPU: -"
+
+
+def engines_line(w):
+    engines = cli.host_of(w).get("engines", [])
+    cells = [
+        f"{e['name']} {cli.unit(e['clock_mhz'], ' MHz')} {num(e['active_pct'])}%" for e in engines
+    ]
+    return "engines (clock, powered): " + (", ".join(cells) or "-")
+
+
+def thermal_line(w):
+    zones = cli.host_of(w)["thermal"]
+    return "temperature C: " + (
+        ", ".join(f"{short_zone(t['name'])} {t['temp_c']:.1f}" for t in zones) or "-"
+    )
+
+
+def throttle_line(w):
+    counts = cli.host_of(w)["throttle"]
+    return "throttle counts: " + (", ".join(f"{k} {v}" for k, v in counts.items()) or "none")
+
+
 class HostView(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.cpu = QLabel()
         self.memory_bus = QLabel()
         self.udp = QLabel()
-        self.thermal = make_table(cli.THERMAL_HEADS)
-        self.throttle = make_table(cli.THROTTLE_HEADS)
-        self.net = make_table(cli.NET_HEADS)
-        split = QSplitter(Qt.Vertical)
-        for table in (self.thermal, self.throttle, self.net):
-            split.addWidget(table)
+        self.thermal = QLabel()
+        self.throttle = QLabel()
+        self.thermal.setWordWrap(True)
+        self.net = make_table(cli.NET_HEADS, stretch=())
+        make_sortable(self.net)
         layout = QVBoxLayout(self)
-        layout.addWidget(self.cpu)
-        layout.addWidget(self.memory_bus)
-        layout.addWidget(self.udp)
-        layout.addWidget(split)
+        for label in (self.cpu, self.memory_bus, self.thermal, self.throttle, self.udp):
+            layout.addWidget(label)
+        layout.addWidget(self.net, 1)
 
     def show_window(self, w):
         self.cpu.setText(cli.cpu_line(w))
         self.memory_bus.setText(cli.memory_bus_line(w))
         self.udp.setText(cli.udp_line(w))
-        set_rows(self.thermal, keyed(cli.thermal_rows(w)))
-        set_rows(self.throttle, keyed(cli.throttle_rows(w)))
+        self.thermal.setText(thermal_line(w))
+        self.throttle.setText(throttle_line(w))
         set_rows(self.net, keyed(cli.net_rows(w)))
 
 
@@ -145,22 +183,26 @@ class MonitorView(QTabWidget):
         self.executors = make_table(EXECUTOR_HEADS, stretch=(0, 2))
         self.threads = make_table(THREAD_HEADS, stretch=(1, 2))
         make_sortable(self.threads)
-        self.gpus = make_table(cli.GPU_HEADS)
-        self.engines = make_table(cli.ENGINE_HEADS)
-        self.cuda = make_table(cli.CUDA_HEADS)
-        self.copies = make_table(cli.COPY_HEADS)
-        gpu_tab = QSplitter(Qt.Vertical)
-        gpu_tab.addWidget(self.gpus)
-        gpu_tab.addWidget(self.engines)
-        gpu_tab.addWidget(self.cuda)
-        gpu_tab.addWidget(self.copies)
+        self.gpus = QLabel()
+        self.engines = QLabel()
+        self.engines.setWordWrap(True)
+        self.cuda = make_table(cli.CUDA_HEADS, stretch=(1,))
+        self.copies = make_table(cli.COPY_HEADS, stretch=(1,))
+        tables = QSplitter(Qt.Vertical)
+        tables.addWidget(self.cuda)
+        tables.addWidget(self.copies)
+        gpu_tab = QWidget()
+        gpu_layout = QVBoxLayout(gpu_tab)
+        gpu_layout.addWidget(self.gpus)
+        gpu_layout.addWidget(self.engines)
+        gpu_layout.addWidget(tables, 1)
         self.host = HostView()
         self.spans = make_table(cli.SPAN_HEADS)
         self.chains = make_table(cli.CHAIN_HEADS)
         self.bpf = make_table(BPF_HEADS)
         self.maps = make_table(MAP_HEADS)
         self.missing = make_table(MISSING_HEADS)
-        for table in (self.topics, self.subscriptions, self.executors, self.gpus, self.engines):
+        for table in (self.topics, self.subscriptions, self.executors):
             make_sortable(table)
         for table in (self.cuda, self.copies, self.spans, self.chains, self.bpf, self.maps):
             make_sortable(table)
@@ -288,8 +330,8 @@ class MonitorView(QTabWidget):
                 for t, comm in threads
             ],
         )
-        set_rows(self.gpus, keyed(cli.gpu_rows(w)))
-        set_rows(self.engines, keyed(cli.engine_rows(w)))
+        self.gpus.setText(gpu_lines(w))
+        self.engines.setText(engines_line(w))
         set_rows(self.cuda, keyed(cli.cuda_rows(w)))
         set_rows(self.copies, [(f"{r[0]}:{r[2]}", r) for r in cli.copy_rows(w)])
         self.host.show_window(w)
