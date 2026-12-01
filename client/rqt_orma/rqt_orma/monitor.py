@@ -13,12 +13,13 @@ from python_qt_binding.QtWidgets import (
     QSplitter,
     QTabWidget,
     QTreeWidget,
-    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
 from .common import (
+    SortTreeItem,
+    grow_columns,
     KEY,
     icon,
     lat,
@@ -34,7 +35,7 @@ from .common import (
     warn_if,
 )
 
-TREE_HEADS = ["entity", "kind", "Hz", "expected", "loss"] + lat_heads() + ["CPU %"]
+TREE_HEADS = ["entity", "kind", "Hz", "expected"] + lat_heads() + ["CPU %"]
 TREE_HEADS += ["CUDA api", "CUDA sync", "futex"]
 ENTITY_WIDTH = 480
 TOPIC_HEADS = ["topic", "transport", "pub Hz", "expected", "bandwidth", "drops", "record drops"]
@@ -65,18 +66,16 @@ def process_cells(p):
     )
     flags = [f for f in ("exited", "cold") if p[f]]
     kind = ", ".join(([p["method"]] if p["method"] else []) + flags) or "-"
-    return [comm, kind, "-", "-", "-"] + ["-"] * 4 + [num(p["cpu_pct"])] + ["-"] * 3
+    return [comm, kind, "-", "-"] + ["-"] * 4 + [num(p["cpu_pct"])] + ["-"] * 3
 
 
 def node_cells(n):
-    return (
-        [n["fqn"], "node", num(n["cb_hz"]), "-", "-"] + ["-"] * 4 + [num(n["cpu_pct"])] + ["-"] * 3
-    )
+    return [n["fqn"], "node", num(n["cb_hz"]), "-"] + ["-"] * 4 + [num(n["cpu_pct"])] + ["-"] * 3
 
 
 def callback_cells(c, label):
     return (
-        [label, c["kind"], num(c["hz"]), num(c["expected_hz"]), "-"]
+        [label, c["kind"], num(c["hz"]), num(c["expected_hz"])]
         + lat(c["duration"])
         + ["-"]
         + cli.cuda_cells(c.get("cuda"))
@@ -122,10 +121,11 @@ class MonitorView(QTabWidget):
         super().__init__(parent)
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(TREE_HEADS)
-        self._fit_value_columns()
+        self.tree.header().setSectionResizeMode(QHeaderView.Interactive)
         # Callback names run to hundreds of characters of C++ type; the full name is the tooltip.
-        self.tree.header().setSectionResizeMode(0, QHeaderView.Interactive)
         self.tree.header().resizeSection(0, ENTITY_WIDTH)
+        self.tree.header().setSortIndicator(-1, Qt.AscendingOrder)
+        self.tree.setSortingEnabled(True)
         self.tree.itemDoubleClicked.connect(
             lambda item, _: self.detail_requested.emit(item.data(0, KEY))
         )
@@ -285,8 +285,7 @@ class MonitorView(QTabWidget):
         )
 
     def _fit_value_columns(self):
-        for column in range(1, self.tree.columnCount()):
-            self.tree.header().setSectionResizeMode(column, QHeaderView.ResizeToContents)
+        grow_columns(self.tree.header(), self.tree.sizeHintForColumn, first=1)
 
     def _fill_tree(self, w):
         """Rebuilt every window; expansion, selection and scroll carry over by entity id."""
@@ -303,9 +302,7 @@ class MonitorView(QTabWidget):
         items = {}
 
         def add(key, parent, cells, status=None):
-            item = QTreeWidgetItem(
-                tree if parent is None else items[parent], [str(c) for c in cells]
-            )
+            item = SortTreeItem(tree if parent is None else items[parent], [str(c) for c in cells])
             item.setData(0, KEY, key)
             item.setToolTip(0, str(cells[0]))
             if status:

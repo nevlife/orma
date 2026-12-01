@@ -67,8 +67,8 @@ def test_initial_state(gui, fake):
         "listener (5100/12)",
     ]
     callback = tree.topLevelItem(0).child(0).child(0)
-    assert [callback.text(c) for c in range(2, 13)] == [
-        "10.0", "10.0", "-", "1.0ms", "1.6ms", "2.1ms", "2.0ms", "-", "-", "-", "-",
+    assert [callback.text(c) for c in range(2, 12)] == [
+        "10.0", "10.0", "1.0ms", "1.6ms", "2.1ms", "2.0ms", "-", "-", "-", "-",
     ]  # fmt: skip
     assert column(gui.monitor.topics, 0) == ["/scan", "/image"]
     assert table_texts(gui.monitor.subscriptions)[0][:5] == [
@@ -460,7 +460,7 @@ def test_new_tabs(app):
     monitor = MonitorView()
     monitor.show_window(w)
     item = monitor.tree.topLevelItem(0).child(0).child(0)
-    assert [item.text(c) for c in range(10, 13)] == ["250.0us", "0ns", "12.0us"]
+    assert [item.text(c) for c in range(9, 12)] == ["250.0us", "0ns", "12.0us"]
     assert table_texts(monitor.threads)[0][-3] == "7.0us"
     assert table_texts(monitor.topics)[0][-2:] == ["-", "20.0us"]
     assert table_texts(monitor.gpus) == [["0", "Orin", "-", "-/-", "918MHz", "-", "-", ""]]
@@ -494,3 +494,22 @@ def test_select_picked_nodes_and_topics(gui, fake):
     sent = last(fake, "select")
     assert sent["node"] == re.escape(nodes.names()[0]) and not sent["all"]
     assert sent["topic"] == re.escape(topics.names()[0])
+
+
+def test_columns_grow_but_do_not_shrink_and_the_tree_sorts_by_value(app):
+    from python_qt_binding.QtWidgets import QTreeWidget
+    from rqt_orma.common import SortTreeItem, make_table, set_rows
+
+    table = make_table(["a", "b"])
+    set_rows(table, [("k", ["123456789.0", "x"])])
+    wide = table.horizontalHeader().sectionSize(0)
+    set_rows(table, [("k", ["1", "x"])])
+    assert table.horizontalHeader().sectionSize(0) == wide
+
+    tree = QTreeWidget()
+    tree.setHeaderLabels(["name", "Hz"])
+    tree.setSortingEnabled(True)
+    for name, hz in (("a", "9.0"), ("b", "10.0"), ("c", "-")):
+        tree.addTopLevelItem(SortTreeItem([name, hz]))
+    tree.sortByColumn(1, Qt.DescendingOrder)
+    assert [tree.topLevelItem(i).text(0) for i in range(3)] == ["b", "a", "c"]
