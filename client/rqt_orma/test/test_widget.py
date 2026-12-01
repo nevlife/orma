@@ -119,7 +119,7 @@ def fill(form, values):
                 item = form.pids.item(i)
                 item.setCheckState(Qt.Checked if item.data(Qt.UserRole) in value else Qt.Unchecked)
         elif key in form.limits:
-            form.limits[key].setText(value)
+            form.limits[key].set_value(int(value))
         elif key in ("node", "topic", "exclude", "dir", "name"):
             getattr(form, key).setText(value)
         elif key in form.switches:
