@@ -17,7 +17,7 @@ from python_qt_binding.QtWidgets import (
     QWidget,
 )
 
-from .common import icon, make_table, ns, num, size
+from .common import KEY, icon, make_table, ns, num, size
 from .connection import Connection
 from .graph import GraphView
 from .monitor import DetailDialog, MonitorView
@@ -202,14 +202,26 @@ class OrmaWidget(QWidget):
             else datetime.datetime.fromtimestamp(t_real_ns / 1e9)
         )
         table = self.events
+        stamp = when.strftime("%H:%M:%S.%f")[:-3]
+        # A repeat of the last event counts on its row instead of filling the table.
+        top = [table.item(0, c) for c in range(4)] if table.rowCount() else None
+        if top and [top[1].text(), top[2].text(), top[3].data(KEY)] == [level, kind, text]:
+            repeats = top[3].data(KEY + 1) + 1
+            top[3].setData(KEY + 1, repeats)
+            top[3].setText(f"{text} (x{repeats})")
+            top[0].setText(stamp)
+            return
         if table.rowCount() >= MAX_EVENTS:
             table.removeRow(table.rowCount() - 1)
         table.insertRow(0)
-        cells = [when.strftime("%H:%M:%S.%f")[:-3], level, kind, text, ", ".join(ids)]
+        cells = [stamp, level, kind, text, ", ".join(ids)]
         for col, cell in enumerate(cells):
             item = QTableWidgetItem(cell)
             if col == 1:
                 item.setIcon(icon(level))
+            if col == 3:
+                item.setData(KEY, text)
+                item.setData(KEY + 1, 1)
             table.setItem(0, col, item)
         for col in (0, 1, 2, 4):
             table.resizeColumnToContents(col)

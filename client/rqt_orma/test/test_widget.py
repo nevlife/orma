@@ -566,3 +566,12 @@ def test_rows_keep_their_order_and_selection_across_windows(app):
         set_rows(table, rows)
         assert [table.item(r, 1).text() for r in range(2)] == ["/x", "/y"]
         assert selected_key(table) == chosen
+
+
+def test_a_repeated_event_counts_on_one_row(gui):
+    before = gui.events.rowCount()
+    for _ in range(5):
+        gui.add_event("error", "ormad_error", "bad batch")
+    gui.add_event("warn", "other", "different")
+    assert gui.events.rowCount() == before + 2
+    assert gui.events.item(1, 3).text() == "bad batch (x5)"
