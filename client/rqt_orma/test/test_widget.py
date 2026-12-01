@@ -248,8 +248,12 @@ def test_threads_sort_by_value_and_search_by_name(app):
     assert column(threads, 0)[0] == "12"
     monitor.show_window(w)
     assert column(threads, 0)[0] == "12"
-    monitor.thread_search.setText("RECV")
-    assert sorted(column(threads, 0)) == ["11", "13"]
+    monitor.search.setText("recv")
+    shown = [threads.item(r, 0).text() for r in range(3) if not threads.isRowHidden(r)]
+    assert sorted(shown) == ["11", "13"]
+    threads.selectRow(0)
+    monitor.clear_selection()
+    assert not threads.selectionModel().selectedRows()
 
 
 def test_graph_walk(gui):
@@ -460,7 +464,7 @@ def test_new_tabs(app):
     monitor = MonitorView()
     monitor.show_window(w)
     item = monitor.tree.topLevelItem(0).child(0).child(0)
-    assert [item.text(c) for c in range(9, 12)] == ["250.0us", "0ns", "12.0us"]
+    assert [item.text(c) for c in range(10, 13)] == ["250.0us", "0ns", "12.0us"]
     assert table_texts(monitor.threads)[0][-3] == "7.0us"
     assert table_texts(monitor.topics)[0][-2:] == ["-", "20.0us"]
     assert table_texts(monitor.gpus) == [["0", "Orin", "-", "-/-", "918MHz", "-", "-", ""]]
