@@ -10,6 +10,7 @@ from python_qt_binding.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QPushButton,
     QSplitter,
     QTabWidget,
     QTreeWidget,
@@ -18,11 +19,11 @@ from python_qt_binding.QtWidgets import (
 )
 
 from .common import (
+    Since,
     SortTreeItem,
     grow_columns,
     KEY,
     icon,
-    lat,
     lat_heads,
     make_sortable,
     make_table,
@@ -73,10 +74,10 @@ def node_cells(n):
     return [n["fqn"], "node", num(n["cb_hz"]), "-"] + ["-"] * 4 + [num(n["cpu_pct"])] + ["-"] * 3
 
 
-def callback_cells(c, label):
+def callback_cells(c, label, since):
     return (
         [label, c["kind"], num(c["hz"]), num(c["expected_hz"])]
-        + lat(c["duration"])
+        + since.lat(c["id"], "duration", c["duration"])
         + ["-"]
         + cli.cuda_cells(c.get("cuda"))
         + [ns(c.get("futex_mean_ns"))]
@@ -185,8 +186,15 @@ class MonitorView(QTabWidget):
         self.collapsed = set()
         self._items = {}
         self._last = None
+        self.since = Since()
+        reset = QPushButton("Reset p50-max")
+        reset.setToolTip("Latency columns sum every window since the start; start over from now.")
+        reset.clicked.connect(self.since.reset)
+        self.setCornerWidget(reset)
 
     def show_window(self, raw):
+        if raw is not self._last:
+            self.since.add(raw)
         self._last = raw
         w = view.visible(raw, self.selection, self.infra.isChecked())
         topics = {t["id"]: t["name"] for t in w["topics"]}
@@ -200,7 +208,7 @@ class MonitorView(QTabWidget):
                     + ["-" if t["bw_bps"] is None else size(t["bw_bps"]) + "/s"]
                     + [warn_if(t["drops"]["publish"]), warn_if(t["drops"]["record"])]
                     + [warn_if(t["drops"]["ambiguous"])]
-                    + lat(t["hop"])
+                    + self.since.lat(t["id"], "hop", t["hop"])
                     + [p99(t["age_pub"]), p99(t.get("pub_to_dds"))]
                     + [p99(t.get("dds_write"))],
                 )
@@ -215,8 +223,8 @@ class MonitorView(QTabWidget):
                     [topics[s["topic"]], view.owner_label(w, s["node"])]
                     + [num(s["recv_hz"]), warn_if(s["loss_pct"], num(s["loss_pct"]))]
                     + [warn_if(s["lost"]), num(s["intra_pct"])]
-                    + lat(s["hop"])
-                    + [p99(s["wake"]), lat(s["wake"])[3]],
+                    + self.since.lat(s["id"], "hop", s["hop"])
+                    + self.since.lat(s["id"], "wake", s["wake"])[2:],
                 )
                 for s in w["subscriptions"]
             ],
@@ -228,8 +236,8 @@ class MonitorView(QTabWidget):
                     e["id"],
                     [e["id"], e["kind"], len(e["nodes"]), len(e["callbacks"])]
                     + [num(e["busy_pct"]), num(e["oncpu_pct"])]
-                    + lat(e["wait"])
-                    + lat(e["dispatch"]),
+                    + self.since.lat(e["id"], "wait", e["wait"])
+                    + self.since.lat(e["id"], "dispatch", e["dispatch"]),
                 )
                 for e in w["executors"]
             ],
@@ -247,7 +255,7 @@ class MonitorView(QTabWidget):
                     t["id"],
                     [t["tid"], comm, t["name"], f"{t['policy']} {t['prio']}", num(t["cpu_pct"])]
                     + [num(t["in_callback_cpu_pct"])]
-                    + lat(t["cpu_wait"])
+                    + self.since.lat(t["id"], "cpu_wait", t["cpu_wait"])
                     + [p99(t.get("futex"))]
                     + [t["bucket"], ",".join(str(c) for c in t["cpus"])],
                 )
@@ -323,7 +331,7 @@ class MonitorView(QTabWidget):
                 if parent not in items:
                     label = view.owner_label(w, process)
                     add(parent, process, [label] + ["-"] * (len(TREE_HEADS) - 1))
-            add(c["id"], parent, callback_cells(c, labels[c["id"]]))
+            add(c["id"], parent, callback_cells(c, labels[c["id"]], self.since))
         for key, item in items.items():
             item.setExpanded(key not in self.collapsed)
             if key == selected:

@@ -1,5 +1,6 @@
 """Qt default icons for status, and the table helpers every view uses."""
 
+import math
 import re
 
 from orma_cli.cli import lat, ns, num, p99, size  # noqa: F401  (re-exported for the views)
@@ -121,3 +122,48 @@ def row_key(table, row):
 def selected_key(table):
     rows = table.selectionModel().selectedRows()
     return row_key(table, rows[0].row()) if rows else None
+
+
+def quantile(counts, q, top):
+    """The log2 histogram's quantile, interpolated in its bucket and capped at `top`, as
+    orma-collectd computes a window's."""
+    n = sum(counts)
+    rank = min(max(math.ceil(q * n), 1), n)
+    below = 0
+    for i, c in enumerate(counts):
+        if below + c >= rank:
+            lo = 0 if i == 0 else 1 << i
+            return min(lo + int(((2 << i) - lo) * (rank - below) / c), top)
+        below += c
+    return top
+
+
+class Since:
+    """Latency distributions summed over every window since the view started or was reset."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.hists = {}
+        self.maxes = {}
+
+    def add(self, w):
+        for entity, fields in (w.get("hists") or {}).items():
+            for field, h in fields.items():
+                old = self.hists.get((entity, field))
+                counts = h["counts"]
+                self.hists[(entity, field)] = (
+                    counts if old is None else [a + b for a, b in zip(old, counts)]
+                )
+
+    def lat(self, entity, field, window):
+        """p50, p90, p99 and max since the start; the window's own when it sent no histogram."""
+        key = (entity, field)
+        if window is not None:
+            self.maxes[key] = max(self.maxes.get(key, 0), window["max_ns"])
+        counts = self.hists.get(key)
+        if not counts or not any(counts):
+            return lat(window)
+        top = self.maxes.get(key, 0)
+        return [ns(quantile(counts, q, top)) for q in (0.5, 0.9, 0.99)] + [ns(top)]

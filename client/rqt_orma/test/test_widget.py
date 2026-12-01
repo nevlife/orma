@@ -513,3 +513,24 @@ def test_columns_grow_but_do_not_shrink_and_the_tree_sorts_by_value(app):
         tree.addTopLevelItem(SortTreeItem([name, hz]))
     tree.sortByColumn(1, Qt.DescendingOrder)
     assert [tree.topLevelItem(i).text(0) for i in range(3)] == ["b", "a", "c"]
+
+
+def test_latency_columns_sum_the_windows_since_the_start(app):
+    from rqt_orma.common import Since
+
+    since = Since()
+    one = [0] * 40
+    one[10] = 1  # one sample in [1024, 2048) ns
+    for _ in range(99):
+        since.add({"hists": {"c:1": {"duration": {"scheme": "log2", "counts": one}}}})
+        since.lat(
+            "c:1", "duration", {"p50_ns": 1500, "p90_ns": 1500, "p99_ns": 1500, "max_ns": 1500}
+        )
+    slow = [0] * 40
+    slow[20] = 1  # one sample near 1 ms
+    since.add({"hists": {"c:1": {"duration": {"scheme": "log2", "counts": slow}}}})
+    window = {"p50_ns": 1_500_000, "p90_ns": 1_500_000, "p99_ns": 1_500_000, "max_ns": 1_500_000}
+    p50, p90, p99, top = since.lat("c:1", "duration", window)
+    assert (p50, p90, p99, top) == ("1.5us", "2.0us", "2.0us", "1.5ms")
+    since.reset()
+    assert since.lat("c:1", "duration", window) == ["1.5ms"] * 4

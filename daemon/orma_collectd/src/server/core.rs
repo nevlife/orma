@@ -936,7 +936,7 @@ impl Core {
         }
         w.behind = sys::mono_ns() - t0 >= window_ns;
 
-        let mut line = WindowLine {
+        let line = WindowLine {
             t_mono_ns: now,
             t_real_ns: real,
             snap: w,
@@ -947,7 +947,7 @@ impl Core {
                 r.append_window(&bytes);
             }
         }
-        self.last_hists = line.snap.hists.take().unwrap_or_default();
+        self.last_hists = line.snap.hists.clone().unwrap_or_default();
         let message = ServerMessage::Window(Box::new(line.snap));
         self.broadcast(&message, |c| c.window);
         let ServerMessage::Window(w) = message else {
