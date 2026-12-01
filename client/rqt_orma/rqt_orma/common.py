@@ -11,6 +11,7 @@ from python_qt_binding.QtWidgets import (
     QStyle,
     QTableWidget,
     QTableWidgetItem,
+    QTreeWidgetItem,
 )
 
 KEY = Qt.UserRole
@@ -58,6 +59,21 @@ class SortItem(QTableWidgetItem):
         return self.data(SORT) < other.data(SORT)
 
 
+class SortTreeItem(QTreeWidgetItem):
+    def __lt__(self, other):
+        column = self.treeWidget().sortColumn()
+        return sort_key(self.text(column)) < sort_key(other.text(column))
+
+
+def grow_columns(header, hint, first=0):
+    """Widens columns to their contents but never narrows them, so changing values do not move
+    the columns under the reader."""
+    for c in range(first, header.count()):
+        wanted = max(hint(c), header.sectionSizeHint(c))
+        if wanted > header.sectionSize(c):
+            header.resizeSection(c, wanted)
+
+
 def make_sortable(table):
     """Unsorted until a header is clicked; the order then holds across `set_rows`."""
     table.horizontalHeader().setSortIndicator(-1, Qt.AscendingOrder)
@@ -71,16 +87,14 @@ def make_table(headers):
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
     table.setSelectionMode(QAbstractItemView.SingleSelection)
     table.verticalHeader().setVisible(False)
-    table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+    table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
     table.horizontalHeader().setStretchLastSection(True)
     return table
 
 
 def set_rows(table, rows):
     """`rows` are (key, cells); a cell is text or (text, status). The key goes on every item."""
-    # ResizeToContents measures the column again on every setItem of a visible table.
     header = table.horizontalHeader()
-    header.setSectionResizeMode(QHeaderView.Interactive)
     # Sorting while filling moves rows under the indices being written.
     sortable = table.isSortingEnabled()
     table.setSortingEnabled(False)
@@ -96,7 +110,7 @@ def set_rows(table, rows):
                 item.setIcon(icon(status))
             table.setItem(r, c, item)
     table.setSortingEnabled(sortable)
-    header.setSectionResizeMode(QHeaderView.ResizeToContents)
+    grow_columns(header, table.sizeHintForColumn)
 
 
 def row_key(table, row):
