@@ -51,7 +51,10 @@ def test_report_finds_the_dip_and_its_publisher(tmp_path):
     cmd = next(t for t in data["topics"] if t["name"] == "/cmd")
     assert cmd["periodic"] and cmd["dips"] == [2] and cmd["states"][2] == 3
     pub = cmd["publishers"][0]
-    assert pub["node"] == "/planner" and data["processes"][pub["proc"]]["name"] == "planner (41)"
+    assert (
+        pub["node"] == "/planner"
+        and data["processes"][pub["proc"]]["name"] == "planner (41) planner"
+    )
     assert pub["callbacks"][0]["name"] == "/planner / sub(/scan)"
     assert pub["upstream"][0]["name"] == "/scan"
     sub = cmd["subscribers"][0]

@@ -13,6 +13,8 @@ from orma_client import view
 START = re.compile(r"\b([pncte]):(\d+):(\d+):")
 DIP = 0.5  # a window under this share of the topic's usual rate is a dip
 PERIODIC = 0.5  # a topic published in this share of the windows has a rate to keep
+# Nodes a library makes inside a process (tf2's listener, rqt's own); they name no program.
+HELPER_NODE = re.compile(r".*/(transform_listener_impl_[0-9a-f]+|rqt_gui_py_node_\d+)$")
 BURST = 1.5  # a subscriber taking this many times the published rate takes a backlog
 # Subscriber verdicts per window, in the page's legend order.
 NONE, NORMAL, FEWER, BEHIND, BURSTING, DROPPED = -1, 0, 1, 2, 3, 4
@@ -117,7 +119,15 @@ class Recording:
         self.put("orma:collectd", w["agent"]["collectd"]["cpu_pct"])
 
     def process(self, pid):
-        return f"{self.comm.get(pid, '?')} ({pid})"
+        """`comm (pid)`, then its first node: an interpreter's comm (python3) names no program."""
+        nodes = sorted(self.node[n] for n, p in self.node_pid.items() if p == pid)
+        nodes = [n for n in nodes if not HELPER_NODE.match(n)] or nodes
+        node = (
+            f" {nodes[0].lstrip('/')}" + (f" +{len(nodes) - 1}" if len(nodes) > 1 else "")
+            if nodes
+            else ""
+        )
+        return f"{self.comm.get(pid, '?')} ({pid}){node}"
 
     def owner(self, entity):
         if entity in self.node:
@@ -243,7 +253,6 @@ def subscriber(rec, tid, node, index, rates, usual):
 
 def page_data(rec, meta):
     """The JSON the page script draws. Processes are referred to by their index."""
-    cpus = meta["host"]["cpus"]
     pids = sorted(rec.comm, key=lambda p: -sum(v or 0 for v in rec.get(f"cpu:{p}")))
     index = {p: i for i, p in enumerate(pids)}
     processes = [
@@ -280,9 +289,8 @@ def page_data(rec, meta):
             }
         )
     topics.sort(key=lambda t: (not t["periodic"], -len(t["dips"]), t["name"]))
-    machine = [None if v is None else round(v / cpus, 1) for v in rec.get("host:cpu_sum")]
     system = [
-        {"key": "cpu", "values": machine},
+        {"key": "cpu", "values": rec.get("host:cpu_sum")},
         {"key": "clock", "values": rec.get("host:cpu_mhz")},
         {"key": "temp", "values": rec.get("host:temp")},
     ]
