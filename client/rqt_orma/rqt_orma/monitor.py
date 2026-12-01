@@ -4,14 +4,18 @@ threads, GPUs, the host, spans, chains, and orma's own cost."""
 from orma_cli import cli
 from orma_client import view
 from python_qt_binding.QtCore import Qt, Signal
+from python_qt_binding.QtGui import QKeySequence
 from python_qt_binding.QtWidgets import (
     QCheckBox,
     QDialog,
+    QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
     QPushButton,
+    QShortcut,
     QSplitter,
+    QTableWidget,
     QTabWidget,
     QTreeWidget,
     QVBoxLayout,
@@ -25,6 +29,7 @@ from .common import (
     grow_columns,
     KEY,
     icon,
+    lat,
     lat_heads,
     make_sortable,
     make_table,
@@ -38,7 +43,7 @@ from .common import (
 )
 
 TREE_HEADS = ["entity", "kind", "Hz", "expected"] + lat_heads() + ["CPU %"]
-TREE_HEADS += ["CUDA api", "CUDA sync", "futex"]
+TREE_HEADS += ["RSS", "CUDA api", "CUDA sync", "futex"]
 TOPIC_HEADS = ["topic", "transport", "pub Hz", "expected", "bandwidth", "drops", "record drops"]
 TOPIC_HEADS += ["ambiguous"] + lat_heads("hop ") + ["age p99", "pub to DDS p99", "DDS write p99"]
 SUB_HEADS = ["topic", "node", "recv Hz", "loss %", "lost", "intra %"] + lat_heads("hop ")
@@ -46,9 +51,9 @@ SUB_HEADS += lat_heads("wake ")
 EXECUTOR_HEADS = ["process", "kind", "nodes", "callbacks", "busy %", "on-CPU %"]
 EXECUTOR_HEADS += lat_heads("wait ") + lat_heads("dispatch ")
 THREAD_HEADS = ["tid", "process", "name", "policy", "CPU %", "in callback %"] + lat_heads(
-    "CPU wait "
+    "sched delay "
 )
-THREAD_HEADS += ["futex p99", "bucket", "cpus"]
+THREAD_HEADS += lat_heads("futex ") + ["bucket", "cpus"]
 BPF_HEADS = ["program", "pid", "run time", "runs"]
 MAP_HEADS = ["map", "used", "max", "memlock"]
 MISSING_HEADS = ["pid", "method", "point", "reason"]
@@ -67,18 +72,19 @@ def process_cells(p):
     )
     flags = [f for f in ("exited", "cold") if p[f]]
     kind = ", ".join(([p["method"]] if p["method"] else []) + flags) or "-"
-    return [comm, kind, "-", "-"] + ["-"] * 4 + [num(p["cpu_pct"])] + ["-"] * 3
+    rss = size(p["rss_bytes"]) if p["pss_bytes"] is None else f"{size(p['pss_bytes'])} PSS"
+    return [comm, kind, "-", "-"] + ["-"] * 4 + [num(p["cpu_pct"]), rss] + ["-"] * 3
 
 
 def node_cells(n):
-    return [n["fqn"], "node", num(n["cb_hz"]), "-"] + ["-"] * 4 + [num(n["cpu_pct"])] + ["-"] * 3
+    return [n["fqn"], "node", num(n["cb_hz"]), "-"] + ["-"] * 4 + [num(n["cpu_pct"])] + ["-"] * 4
 
 
 def callback_cells(c, label, since):
     return (
         [label, c["kind"], num(c["hz"]), num(c["expected_hz"])]
         + since.lat(c["id"], "duration", c["duration"])
-        + ["-"]
+        + ["-", "-"]
         + cli.cuda_cells(c.get("cuda"))
         + [ns(c.get("futex_mean_ns"))]
     )
@@ -137,17 +143,6 @@ class MonitorView(QTabWidget):
         self.executors = make_table(EXECUTOR_HEADS, stretch=(0, 2))
         self.threads = make_table(THREAD_HEADS, stretch=(1, 2))
         make_sortable(self.threads)
-        self.thread_search = QLineEdit()
-        self.thread_search.setPlaceholderText("Search tid, process or thread name")
-        self.thread_search.setClearButtonEnabled(True)
-        self.thread_search.textChanged.connect(
-            lambda _: self._last and self.show_window(self._last)
-        )
-        threads_tab = QWidget()
-        threads_layout = QVBoxLayout(threads_tab)
-        threads_layout.setContentsMargins(0, 0, 0, 0)
-        threads_layout.addWidget(self.thread_search)
-        threads_layout.addWidget(self.threads)
         self.gpus = make_table(cli.GPU_HEADS)
         self.engines = make_table(cli.ENGINE_HEADS)
         self.cuda = make_table(cli.CUDA_HEADS)
@@ -176,7 +171,7 @@ class MonitorView(QTabWidget):
         self.addTab(self.topics, "Topics")
         self.addTab(self.subscriptions, "Subscriptions")
         self.addTab(self.executors, "Executors")
-        self.addTab(threads_tab, "Threads")
+        self.addTab(self.threads, "Threads")
         self.addTab(gpu_tab, "GPU")
         self.addTab(self.host, "Host")
         self.addTab(self.spans, "Spans")
@@ -188,7 +183,13 @@ class MonitorView(QTabWidget):
         self.addTab(cost, "orma cost")
         self.infra = QCheckBox("Internal topics and services")
         self.infra.toggled.connect(lambda _: self._last and self.show_window(self._last))
-        self.setCornerWidget(self.infra)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("search")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(lambda _: self._last and self.show_window(self._last))
+        # Esc, or a click on a header, lets go of the selected row.
+        QShortcut(QKeySequence(Qt.Key_Escape), self, self.clear_selection)
+        self.tree.header().sectionClicked.connect(lambda _: self.clear_selection())
         self.selection = None
         self.collapsed = set()
         self._items = {}
@@ -197,7 +198,19 @@ class MonitorView(QTabWidget):
         reset = QPushButton("Reset p50-max")
         reset.setToolTip("Latency columns sum every window since the start; start over from now.")
         reset.clicked.connect(self.since.reset)
-        self.setCornerWidget(reset)
+        corner = QWidget()
+        row = QHBoxLayout(corner)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.search)
+        row.addWidget(self.infra)
+        row.addWidget(reset)
+        self.setCornerWidget(corner)
+
+    def clear_selection(self):
+        self.tree.setCurrentItem(None)
+        self.tree.clearSelection()
+        for table in self.findChildren(QTableWidget):
+            table.clearSelection()
 
     def show_window(self, raw):
         if raw is not self._last:
@@ -252,11 +265,7 @@ class MonitorView(QTabWidget):
                 for e in w["executors"]
             ],
         )
-        search = self.thread_search.text().strip().lower()
         threads = [(t, comms.get(view.pid_of(t["id"]), "-")) for t in w["threads"]]
-        threads = [
-            (t, comm) for t, comm in threads if search in f"{t['tid']} {comm} {t['name']}".lower()
-        ]
         set_rows(
             self.threads,
             [
@@ -265,7 +274,7 @@ class MonitorView(QTabWidget):
                     [t["tid"], comm, t["name"], f"{t['policy']} {t['prio']}", num(t["cpu_pct"])]
                     + [num(t["in_callback_cpu_pct"])]
                     + self.since.lat(t["id"], "cpu_wait", t["cpu_wait"])
-                    + [p99(t.get("futex"))]
+                    + lat(t.get("futex"))
                     + [t["bucket"], ",".join(str(c) for c in t["cpus"])],
                 )
                 for t, comm in threads
@@ -300,6 +309,26 @@ class MonitorView(QTabWidget):
                 for m in a["probes_missing"]
             ],
         )
+        self._apply_search()
+
+    def _apply_search(self):
+        """Rows of every tab that contain the search text; a tree row shows with its match."""
+        text = self.search.text().strip().lower()
+        for table in self.findChildren(QTableWidget):
+            for r in range(table.rowCount()):
+                cells = (table.item(r, c) for c in range(table.columnCount()))
+                hit = not text or any(c is not None and text in c.text().lower() for c in cells)
+                table.setRowHidden(r, not hit)
+
+        def show(item, shown_above):
+            hit = shown_above or not text
+            hit = hit or any(text in item.text(c).lower() for c in range(item.columnCount()))
+            below = [show(item.child(i), hit) for i in range(item.childCount())]
+            item.setHidden(not (hit or any(below)))
+            return hit or any(below)
+
+        for i in range(self.tree.topLevelItemCount()):
+            show(self.tree.topLevelItem(i), False)
 
     def _fit_value_columns(self):
         grow_columns(self.tree.header(), self.tree.sizeHintForColumn, first=1)

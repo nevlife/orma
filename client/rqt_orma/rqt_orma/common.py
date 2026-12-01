@@ -96,6 +96,7 @@ def make_table(headers, stretch=(0,)):
     header = table.horizontalHeader()
     header.setSectionResizeMode(QHeaderView.Interactive)
     header.setStretchLastSection(False)
+    header.sectionClicked.connect(lambda _: table.clearSelection())
     table.stretch = stretch
     # The header of a selected row's columns would turn bold, every column for a row selection.
     table.horizontalHeader().setHighlightSections(False)
