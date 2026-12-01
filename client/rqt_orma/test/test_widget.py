@@ -534,3 +534,14 @@ def test_latency_columns_sum_the_windows_since_the_start(app):
     assert (p50, p90, p99, top) == ("1.5us", "2.0us", "2.0us", "1.5ms")
     since.reset()
     assert since.lat("c:1", "duration", window) == ["1.5ms"] * 4
+
+
+def test_zero_rate_has_no_sign_and_numbers_align_right(app):
+    from rqt_orma.common import RIGHT, make_table, num, set_rows
+
+    assert num(-0.0) == "0.0" and num(-0.04) == "0.0" and num(-1.0) == "-1.0"
+    table = make_table(["topic", "Hz"])
+    set_rows(table, [("t", ["/a", num(-0.0)])])
+    assert table.item(0, 1).text() == "0.0"
+    assert table.item(0, 1).textAlignment() == RIGHT
+    assert table.item(0, 0).textAlignment() != RIGHT
