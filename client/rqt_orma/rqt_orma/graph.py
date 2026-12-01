@@ -1,9 +1,12 @@
 """The message flow graph: Graphviz `dot` layout through qt_dotgraph like
 rqt_graph, and a walk that picks one chain node by node with the cost of each hop."""
 
+import re
+
 from orma_client import view
 from python_qt_binding.QtGui import QPainter, QPalette
 from python_qt_binding.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QGraphicsScene,
     QHBoxLayout,
@@ -20,6 +23,8 @@ from rqt_graph.interactive_graphics_view import InteractiveGraphicsView
 
 from .common import lat, lat_heads, make_table, ns, num, p99, set_rows
 
+COMMON = re.compile(r"/clock|/tf|/tf_static|/diagnostics")
+TF_LISTENER = re.compile(r".*/transform_listener_impl_[0-9a-f]+$")
 HOP_HEADS = ["step", "hop", "where"] + lat_heads() + ["mean", "share"]
 WORK = {"sync": "callback (sync)", "stamp": "dwell (stamp)"}
 
@@ -70,6 +75,9 @@ class GraphView(QWidget):
         self.view.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
         self.dot_to_qt = DotToQtGenerator()
         self.factory = PydotFactory()
+        self.infra = QCheckBox("/clock, /tf and internal topics")
+        self.infra.toggled.connect(lambda _: self.raw is not None and self.show_window(self.raw))
+        self.raw = None
         fit = QPushButton("Fit")
         fit.clicked.connect(self.fit)
         self.start = QComboBox()
@@ -85,9 +93,9 @@ class GraphView(QWidget):
         for label, widget in (("Walk from", self.start), ("next", self.next)):
             controls.addWidget(QLabel(label))
             controls.addWidget(widget, 1)
-        for widget in (self.add_button, self.back_button, self.clear_button, fit):
+        for widget in (self.add_button, self.back_button, self.clear_button, self.infra, fit):
             controls.addWidget(widget)
-        self.hops = make_table(HOP_HEADS)
+        self.hops = make_table(HOP_HEADS, stretch=(2,))
         self.e2e = QLabel()
         bottom = QWidget()
         bottom_layout = QVBoxLayout(bottom)
@@ -106,6 +114,23 @@ class GraphView(QWidget):
             button.setEnabled(False)
 
     def show_window(self, w):
+        self.raw = w
+        w = view.visible(w, None, self.infra.isChecked())
+        if not self.infra.isChecked():
+            # Topics nearly every node uses, and the listener node tf adds to each process,
+            # would hide the rest of the graph.
+            hidden = {n["id"] for n in w["nodes"] if TF_LISTENER.match(n["fqn"])}
+            topics = [
+                dict(
+                    t,
+                    publishers=[n for n in t["publishers"] if n not in hidden],
+                    subscribers=[n for n in t["subscribers"] if n not in hidden],
+                )
+                for t in w["topics"]
+                if not COMMON.fullmatch(t["name"])
+            ]
+            nodes = [n for n in w["nodes"] if n["id"] not in hidden]
+            w = dict(w, topics=topics, nodes=nodes)
         self.window_msg = w
         names = self.names()
         topics = {t["id"] for t in w["topics"]}
@@ -136,15 +161,18 @@ class GraphView(QWidget):
                     out[n] = f"{comms.get(pid, '?')} ({pid}) {view.owner_label(w, n)}"
         return out
 
-    def candidates(self):
-        """(topic, node) pairs one hop on from the end of the path."""
-        last = self.path[-1][1]
+    def candidates(self, last=None):
+        """(topic, node) pairs one hop on from `last`, by default the end of the path. A node
+        whose process orma attached to late publishes as its process (`p:<pid>:<start>`): those
+        topics are offered too, and the hop rows show that no link joins them."""
+        last = last or self.path[-1][1]
+        process = "p:" + ":".join(last.split(":")[1:3])
         return [
             (t["id"], n)
             for t in self.window_msg["topics"]
-            if last in t["publishers"]
+            if last in t["publishers"] or process in t["publishers"]
             for n in t["subscribers"]
-            if n != last
+            if n not in (last, process)
         ]
 
     def _draw(self):
@@ -216,7 +244,10 @@ class GraphView(QWidget):
         names = self.names()
         current = self.start.currentData()
         self.start.clear()
-        for node, name in sorted(names.items(), key=lambda x: x[1]):
+        # Only ends that lead somewhere; the sources, which take no topic, come first.
+        takes = {n for t in self.window_msg["topics"] for n in t["subscribers"]}
+        starts = [(node, name) for node, name in names.items() if self.candidates(node)]
+        for node, name in sorted(starts, key=lambda x: (x[0] in takes, x[1])):
             self.start.addItem(name, node)
         if current in names:
             self.start.setCurrentIndex(self.start.findData(current))
