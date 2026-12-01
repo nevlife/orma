@@ -5,6 +5,7 @@ import re
 
 from orma_cli.cli import lat, ns, num, p99, size  # noqa: F401  (re-exported for the views)
 from python_qt_binding.QtCore import Qt
+from python_qt_binding.QtGui import QIcon
 from python_qt_binding.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -78,10 +79,10 @@ class SortTreeItem(QTreeWidgetItem):
         return mine < (sort_key(other.text(column)), str(other.data(0, KEY)))
 
 
-def grow_columns(header, hint, first=0):
-    """Widens columns to their contents but never narrows them, so changing values do not move
+def grow_columns(header, hint, columns):
+    """Widens `columns` to their contents but never narrows them, so changing values do not move
     the columns under the reader."""
-    for c in range(first, header.count()):
+    for c in columns:
         wanted = max(hint(c), header.sectionSizeHint(c))
         if wanted > header.sectionSize(c):
             header.resizeSection(c, wanted)
@@ -157,8 +158,23 @@ def make_table(headers, stretch=(0,)):
     return table
 
 
+STATUS = Qt.UserRole + 2
+
+
+def _fill(item, key, text, status):
+    item.setText(text)
+    item.setData(SORT, sort_key(text))
+    item.setData(KEY, key)
+    item.setData(STATUS, status)
+    item.setIcon(icon(status) if status is not None else QIcon())
+    item.setToolTip(text)
+    item.setTextAlignment(RIGHT if sort_key(text)[0] < 2 else int(Qt.AlignLeft | Qt.AlignVCenter))
+
+
 def set_rows(table, rows):
-    """`rows` are (key, cells); a cell is text or (text, status). The key goes on every item."""
+    """`rows` are (key, cells); a cell is text or (text, status). The key goes on every item.
+    A row whose key stays keeps its items, and only the cells whose text changed are written:
+    rewriting every item each window took most of the UI thread on large tables."""
     header = table.horizontalHeader()
     # The selected row and the scroll stay on the same entity across windows.
     selected = selected_key(table)
@@ -166,22 +182,38 @@ def set_rows(table, rows):
     # Sorting while filling moves rows under the indices being written.
     sortable = table.isSortingEnabled()
     table.setSortingEnabled(False)
-    table.setRowCount(len(rows))
-    for r, (key, cells) in enumerate(rows):
+    wanted = {key for key, _ in rows}
+    # An unsorted table shows the rows in the order given, and repeated keys are rows each.
+    fresh = not sortable or len(wanted) != len(rows)
+    if fresh:
+        table.setRowCount(0)
+    gone = [r for r in range(table.rowCount()) if row_key(table, r) not in wanted]
+    for r in reversed(gone):
+        table.removeRow(r)
+    at = {row_key(table, r): r for r in range(table.rowCount())}
+    widened = set()
+    for key, cells in rows:
+        r = None if fresh else at.get(key)
+        if r is None:
+            r = table.rowCount()
+            table.insertRow(r)
+            at[key] = r
         for c, cell in enumerate(cells):
             text, status = cell if isinstance(cell, tuple) else (cell, None)
-            item = SortItem(str(text)) if sortable else QTableWidgetItem(str(text))
-            if sortable:
-                item.setData(SORT, sort_key(str(text)))
-            item.setData(KEY, key)
-            if status is not None:
-                item.setIcon(icon(status))
-            item.setToolTip(str(text))
-            if sort_key(str(text))[0] < 2:
-                item.setTextAlignment(RIGHT)
-            table.setItem(r, c, item)
+            text = str(text)
+            item = table.item(r, c)
+            if item is None:
+                item = SortItem()
+                _fill(item, key, text, status)
+                table.setItem(r, c, item)
+                widened.add(c)
+            elif item.text() != text or item.data(STATUS) != status:
+                if len(text) > len(item.text()):
+                    widened.add(c)
+                _fill(item, key, text, status)
     table.setSortingEnabled(sortable)
-    grow_columns(header, table.sizeHintForColumn)
+    if widened:
+        grow_columns(header, table.sizeHintForColumn, widened)
     spare = table.viewport().width() - header.length()
     if spare > 0 and table.stretch:
         for c in table.stretch:
@@ -228,7 +260,22 @@ class Since:
         self.hists = {}
         self.maxes = {}
 
+    # Latency fields per entity list: their maxima count while their tab is not in view.
+    FIELDS = {
+        "callbacks": ("duration",),
+        "topics": ("hop",),
+        "subscriptions": ("hop", "wake"),
+        "executors": ("wait", "dispatch"),
+        "threads": ("cpu_wait",),
+    }
+
     def add(self, w):
+        for kind, fields in self.FIELDS.items():
+            for e in w.get(kind, []):
+                for field in fields:
+                    if e.get(field) is not None:
+                        key = (e["id"], field)
+                        self.maxes[key] = max(self.maxes.get(key, 0), e[field]["max_ns"])
         for entity, fields in (w.get("hists") or {}).items():
             for field, h in fields.items():
                 old = self.hists.get((entity, field))
@@ -240,8 +287,6 @@ class Since:
     def lat(self, entity, field, window):
         """p50, p90, p99 and max since the start; the window's own when it sent no histogram."""
         key = (entity, field)
-        if window is not None:
-            self.maxes[key] = max(self.maxes.get(key, 0), window["max_ns"])
         counts = self.hists.get(key)
         if not counts or not any(counts):
             return lat(window)
