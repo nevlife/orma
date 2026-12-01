@@ -68,8 +68,8 @@ td canvas.spark { width: 360px; height: 34px; display: block; }
 <div class="heatwrap" id="procwrap"><div id="procs" class="heat"></div></div></section>
 
 <h2>3. topic Hz</h2>
-<section><div class="note legend stick">한 줄 = topic 하나, 한 칸 = 1 s. 색 = 평소 topic Hz(중앙값) 대비:
-<span class="k" style="background:#bdbdbd"></span>평소
+<section><div class="note legend stick">한 줄 = topic 하나, 한 칸 = 1 s. 색 = topic Hz 중앙값 대비:
+<span class="k" style="background:#bdbdbd"></span>중앙값의 90% 이상
 <span class="k" style="background:#fdd835"></span>90% 미만
 <span class="k" style="background:#fb8c00"></span>50% 미만
 <span class="k" style="background:#d50000"></span>발행 없음
@@ -78,8 +78,8 @@ td canvas.spark { width: 360px; height: 34px; display: block; }
 <div class="heatwrap" id="topicwrap"><div id="topicheat" class="heat"></div></div></section>
 
 <h2>4. topic별 발행, 수신, 처리</h2>
-<div class="note">topic을 누르면 열린다. 그래프 위쪽의 <span class="k" style="background:#d50000;height:5px"></span>빨간 막대 = topic Hz가 평소의 50% 미만인 1 s 구간.</div>
-<table id="topics"><thead><tr><th>topic</th><th>발행 node</th><th>구독 수</th><th>평소 topic Hz</th><th>50% 미만 구간(s)</th><th>topic Hz 추이</th></tr></thead><tbody></tbody></table>
+<div class="note">topic을 누르면 열린다. <span class="k" style="background:#d50000;height:5px"></span>그래프 위쪽 빨간 막대 = 그 topic의 topic Hz가 중앙값의 50% 미만인 1 s 구간.</div>
+<table id="topics"><thead><tr><th>topic</th><th>발행 node</th><th>구독 수</th><th>topic Hz 중앙값</th><th>중앙값의 50% 미만 구간(s)</th><th>topic Hz 추이</th></tr></thead><tbody></tbody></table>
 <div id="tip"></div>
 
 <script>
@@ -227,11 +227,11 @@ function cpuColor(v) {
   return v < 5 ? "#ffffff" : v < 25 ? "#bdbdbd" : v < 50 ? "#616161" : v < 75 ? "#fdd835" : v < 100 ? "#fb8c00" : "#d50000";
 }
 const STATE = { "-1": null, 0: "#bdbdbd", 1: "#fdd835", 2: "#fb8c00", 3: "#d50000", 4: "#222222", 5: "#ffffff" };
-const STATE_NAME = { "-1": "첫 발행 전", 0: "평소", 1: "평소의 90% 미만", 2: "평소의 50% 미만", 3: "발행 없음", 4: "발행 있음 (가끔 발행하는 topic)", 5: "발행 없음 (가끔 발행하는 topic)" };
+const STATE_NAME = { "-1": "첫 발행 전", 0: "중앙값의 90% 이상", 1: "중앙값의 90% 미만", 2: "중앙값의 50% 미만", 3: "발행 없음", 4: "발행 있음 (가끔 발행하는 topic)", 5: "발행 없음 (가끔 발행하는 topic)" };
 const VERDICT = { "-1": null, 0: "#bdbdbd", 1: "#ffffff", 2: "#fb8c00", 3: "#000000", 4: "#d50000" };
-const VERDICT_NAME = { "-1": "값 없음", 0: "정상: 발행한 만큼 수신", 1: "발행이 적음", 2: "밀림: recv Hz < 발행의 50%, lost 없음",
-  3: "몰림: recv Hz > 발행의 1.5배 (쌓였다가 한꺼번에 수신)", 4: "버려짐: lost가 2 s 이상 연속" };
-const VKEY = [0, 1, 2, 3, 4].map(k => `<span class="k" style="background:${VERDICT[k]}"></span>${VERDICT_NAME[k].split(":")[0]}`).join("<br>");
+const VERDICT_NAME = { "-1": "값 없음", 0: "정상: 수신 topic Hz = 발행 topic Hz", 1: "발행이 적음: 발행 topic Hz < 중앙값의 50%",
+  2: "밀림: 수신 topic Hz < 발행의 50%, lost 0개", 3: "몰림: 수신 topic Hz > 발행의 1.5배", 4: "버려짐: lost 1개 이상인 1 s 구간이 2개 이상 연속" };
+const VKEY = [0, 1, 2, 3, 4].map(k => `<span class="k" style="background:${VERDICT[k]}"></span>${VERDICT_NAME[k]}`).join("<br>");
 function swatch(col) { return `<span class="sw" style="background:${col == null ? "repeating-linear-gradient(45deg,#fff 0 3px,#555 3px 4px)" : col}"></span>`; }
 
 // Line charts: scale on the left, time below, red bands for dips, the cursor with a dot on the value.
@@ -285,8 +285,10 @@ function charts(parent, rows, dips) {
     if (r.head) { const e = document.createElement("h3"); e.textContent = r.head; parent.append(e); return; }
     if (r.how) {
       const e = document.createElement("table"); e.className = "how";
-      r.how.split("\n").forEach(row => { const [a, b] = row.split("→>"); const tr = e.insertRow();
-        tr.insertCell().textContent = a.trim(); tr.insertCell().textContent = "→"; const c = tr.insertCell(); c.className = "to"; c.textContent = b.trim(); });
+      r.how.forEach(([cond, then, col]) => {
+        const tr = e.insertRow(); tr.insertCell().textContent = cond; tr.insertCell().textContent = "→";
+        const c = tr.insertCell(); c.className = "to"; c.innerHTML = (col ? `<span class="k" style="background:${col}"></span>` : "") + esc(then);
+      });
       parent.append(e); return;
     }
     if (r.who) { const e = document.createElement("div"); e.className = "who"; e.innerHTML = r.who; parent.append(e); return; }
@@ -321,14 +323,14 @@ heat("procwrap", "procs", D.processes.map(p => ({ label: esc(p.name), values: p.
 heat("topicwrap", "topicheat", D.topics.map(t => ({ label: esc(t.name), values: t.states, t })), v => STATE[v], (r, i) => {
   const t = r.t;
   let s = `${tag("topic", t.name)}<br><span class="dim">${when(i)}</span><br>${swatch(STATE[t.states[i]])}<b>${STATE_NAME[t.states[i]]}</b>` +
-    `<br>topic Hz <b>${fmt(t.hz[i])}</b> (평소 ${t.median})`;
+    `<br>topic Hz <b>${fmt(t.hz[i])}</b> (중앙값 ${t.median})`;
   t.publishers.forEach(p => {
     s += `<div class="sec">발행 ${tag("node", nodeName(p.node))}</div>`;
     if (p.proc != null) s += `process CPU <b>${fmt(D.processes[p.proc].cpu[i])}</b> %<br>`;
     p.callbacks.forEach(c => { s += `${tag("callback", c.label)}<br>&nbsp;&nbsp;callback max duration <b>${fmt(c.max[i])}</b> ms<br>&nbsp;&nbsp;callback Hz <b>${fmt(c.hz[i])}</b><br>`; });
   });
   if (t.subscribers.length) {
-    s += `<div class="sec">구독</div><table><tr class="dim"><td>node</td><td>recv Hz</td><td>lost</td><td>판정</td></tr>`;
+    s += `<div class="sec">구독</div><table><tr class="dim"><td>node</td><td>수신 topic Hz</td><td>lost</td><td>판정</td></tr>`;
     t.subscribers.forEach(u => {
       s += `<tr><td>${esc(nodeName(u.node))}</td><td><b>${fmt(u.recv[i])}</b></td><td>${u.lost[i] == null ? "값 없음" : u.lost[i] + "개"}</td><td>${swatch(VERDICT[u.verdict[i]])}${VERDICT_NAME[u.verdict[i]].split(":")[0]}</td></tr>`;
     });
@@ -339,9 +341,11 @@ heat("topicwrap", "topicheat", D.topics.map(t => ({ label: esc(t.name), values: 
 
 // 4. Topic table and panels.
 function panelRows(t) {
-  const rows = [{ head: "1. 평소대로 발행됐나" },
-    { how: "topic Hz ↓  +  process CPU ↑ →> 발행 쪽 바쁨\ntopic Hz ↓  +  callback max duration ↑ →> 발행 callback 느림\ntopic Hz ↓  +  입력 topic Hz ↓ (먼저) →> upstream 문제" },
-    { name: `${tag("topic", t.name)} topic Hz`, unit: "Hz", key: `<span class="k" style="background:#111;height:3px"></span>topic Hz <span class="k" style="background:repeating-linear-gradient(90deg,#888 0 5px,#fff 5px 9px);height:3px;border:0"></span>평소`,
+  const rows = [{ head: "1. 발행이 줄었나" }, { who: `<span class="k" style="background:#d50000;height:5px"></span>그래프 위쪽 빨간 막대 = topic Hz가 중앙값의 50% 미만인 1 s 구간` },
+    { how: [["topic Hz ↓, 같은 구간에 발행 process CPU ↑", "발행 process에 CPU가 모자라 발행이 늦어짐"],
+      ["topic Hz ↓, 같은 구간에 발행 callback max duration ↑", "발행 callback 1회 실행이 길어져 발행이 늦어짐"],
+      ["topic Hz ↓ 직전에 입력 topic Hz ↓", "발행 node가 구독하는 입력 topic이 먼저 줄어 발행도 줄어듦"]] },
+    { name: `${tag("topic", t.name)} topic Hz`, unit: "Hz", key: `<span class="k" style="background:#111;height:3px"></span>topic Hz <span class="k" style="background:repeating-linear-gradient(90deg,#888 0 5px,#fff 5px 9px);height:3px;border:0"></span>topic Hz 중앙값`,
       series: [{ values: t.hz }, { values: t.hz.map(() => t.median), color: "#888", dash: [5, 4] }], value: i => `${fmt(t.hz[i])} Hz` }];
   t.publishers.forEach(p => {
     rows.push({ who: `발행 ${tag("node", nodeName(p.node))}` });
@@ -354,21 +358,29 @@ function panelRows(t) {
     p.upstream.forEach(u => rows.push({ name: `입력 ${tag("topic", u.name)} topic Hz`, unit: "Hz", series: [{ values: u.hz }] }));
   });
   rows.push({ head: "2. 구독마다 제대로 받았나" },
-    { how: "recv Hz = 발행 topic Hz →> 정상\nrecv Hz ↓  +  lost 없음 →> 밀림 (주황)\nrecv Hz 0 → recv Hz > 발행  +  transport latency ↑ →> 쌓였다가 몰림 (검정)\nrecv Hz ↓  +  lost 2 s 이상 연속 →> 버려짐 (빨강)" });
+    { how: [["수신 topic Hz = 발행 topic Hz", "정상", "#bdbdbd"],
+      ["발행 topic Hz < 중앙값의 50%", "발행이 적음 (구독 쪽 문제 아님)", "#ffffff"],
+      ["수신 topic Hz < 발행의 50%, lost 0개", "밀림: 메시지가 아직 큐에 남아 있음", "#fb8c00"],
+      ["수신 topic Hz > 발행의 1.5배", "몰림: 큐에 쌓였던 메시지를 한꺼번에 수신", "#000000"],
+      ["lost 1개 이상인 1 s 구간이 2개 이상 연속", "버려짐: 큐가 넘쳐 메시지가 버려짐", "#d50000"],
+      ["발행 → 수신 max 지연 ↑", "메시지가 큐에서 기다림 (executor가 다른 callback 실행 중이거나 네트워크 지연)"]] });
   if (!t.subscribers.length) rows.push({ who: "기록된 구독 없음" });
   t.subscribers.forEach(u => {
     rows.push({ who: `구독 ${tag("node", nodeName(u.node))}` });
-    rows.push({ name: "recv Hz", unit: "Hz", key: `<span class="k" style="background:#111;height:3px"></span>recv Hz <span class="k" style="background:repeating-linear-gradient(90deg,#888 0 5px,#fff 5px 9px);height:3px;border:0"></span>발행 topic Hz`, series: [{ values: t.hz, color: "#888", dash: [5, 4] }, { values: u.recv }],
+    rows.push({ name: "수신 topic Hz", unit: "Hz", key: `<span class="k" style="background:#111;height:3px"></span>수신 topic Hz <span class="k" style="background:repeating-linear-gradient(90deg,#888 0 5px,#fff 5px 9px);height:3px;border:0"></span>발행 topic Hz`, series: [{ values: t.hz, color: "#888", dash: [5, 4] }, { values: u.recv }],
       value: i => `${fmt(u.recv[i])} / ${fmt(t.hz[i])} Hz` });
     rows.push({ name: "판정", key: VKEY, strip: u.verdict, colors: VERDICT, names: Object.fromEntries(Object.entries(VERDICT_NAME).map(([k, v]) => [k, v.split(":")[0]])) });
-    rows.push({ name: "transport max latency (발행 → take, 1 s 구간)", unit: "ms", series: [{ values: u.hop }] });
+    rows.push({ name: "발행 → 수신 max 지연 (1 s 구간)", unit: "ms", series: [{ values: u.hop }] });
   });
   rows.push({ head: "3. 받은 뒤 제때 처리했나" },
-    { how: "lost > 0 (2 s 이상 연속) →> 큐 넘침\ntake → callback max wait ↑ →> callback 시작이 늦음\ncallback max duration ↑ →> 다음 take가 늦어짐\nlost 1 s에만 있음 →> window 경계 오차일 가능성" });
+    { how: [["lost 1개 이상인 1 s 구간이 2개 이상 연속", "큐가 넘쳐 메시지가 버려짐"],
+      ["lost 1개 이상인 1 s 구간이 하나뿐", "window 경계 오차일 가능성 (판정에 넣지 않음)"],
+      ["수신 → callback 시작 max 대기 ↑", "수신한 메시지의 변환(Python 메시지 변환 등)이 오래 걸림"],
+      ["구독 callback max duration ↑", "callback 1회 실행이 길어 다음 메시지 수신이 늦어짐"]] });
   t.subscribers.forEach(u => {
     rows.push({ who: `구독 ${tag("node", nodeName(u.node))}` + (u.proc != null ? ` ${tag("process", D.processes[u.proc].name)}` : "") });
     rows.push({ name: "lost (1 s 구간)", unit: "개", series: [{ values: u.lost }] });
-    rows.push({ name: "take → callback max wait (1 s 구간)", unit: "ms", series: [{ values: u.take }] });
+    rows.push({ name: "수신 → callback 시작 max 대기 (1 s 구간)", unit: "ms", series: [{ values: u.take }] });
     if (u.cbmax) rows.push({ name: "구독 callback max duration (1 s 구간)", unit: "ms", series: [{ values: u.cbmax }] });
     if (u.proc != null) rows.push({ name: "process CPU", unit: "%", series: [{ values: D.processes[u.proc].cpu }] });
   });
