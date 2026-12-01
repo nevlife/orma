@@ -226,6 +226,7 @@ class HostView(QWidget):
 
 class MonitorView(QTabWidget):
     detail_requested = Signal(str)
+    RENDER_HIDDEN = False
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -301,6 +302,19 @@ class MonitorView(QTabWidget):
         cost.addTab(self.maps, "Maps")
         cost.addTab(self.missing, "Probes missing")
         self.addTab(cost, "orma cost")
+        self._fills = {
+            self.tree: self._fill_tree,
+            self.topics: self._fill_topics,
+            self.subscriptions: self._fill_subscriptions,
+            self.executors: self._fill_executors,
+            self.threads: self._fill_threads,
+            gpu_tab: self._fill_gpu,
+            self.host: self.host.show_window,
+            self.spans: self._fill_spans,
+            self.chains: self._fill_chains,
+            cost: self._fill_cost,
+        }
+        self.currentChanged.connect(lambda _: self._last and self.show_window(self._last))
         self.infra = QCheckBox("Internal topics and services")
         self.infra.toggled.connect(lambda _: self._last and self.show_window(self._last))
         self.search = QLineEdit()
@@ -333,12 +347,19 @@ class MonitorView(QTabWidget):
             table.clearSelection()
 
     def show_window(self, raw):
+        """Only the tab in view is filled: the others are filled from the last window when they
+        are shown. Filling every table each window took most of the UI thread."""
         if raw is not self._last:
             self.since.add(raw)
         self._last = raw
         w = view.visible(raw, self.selection, self.infra.isChecked())
-        topics = {t["id"]: t["name"] for t in w["topics"]}
-        self._fill_tree(w)
+        current = self.currentWidget()
+        for tab, fill in self._fills.items():
+            if self.RENDER_HIDDEN or tab is current:
+                fill(w)
+        self._apply_search()
+
+    def _fill_topics(self, w):
         set_rows(
             self.topics,
             [
@@ -355,6 +376,11 @@ class MonitorView(QTabWidget):
                 for t in w["topics"]
             ],
         )
+        n = len(TOPIC_HEADS)
+        hide_empty(self.topics, [4] + list(range(n - 2, n)))
+
+    def _fill_subscriptions(self, w):
+        topics = {t["id"]: t["name"] for t in w["topics"]}
         set_rows(
             self.subscriptions,
             [
@@ -369,6 +395,8 @@ class MonitorView(QTabWidget):
                 for s in w["subscriptions"]
             ],
         )
+
+    def _fill_executors(self, w):
         comms = {p["pid"]: f"{p['comm']} ({p['pid']})" for p in w["processes"]}
         names = {n["id"]: n["fqn"] for n in w["nodes"]}
         set_rows(
@@ -385,6 +413,9 @@ class MonitorView(QTabWidget):
                 for e in w["executors"]
             ],
         )
+
+    def _fill_threads(self, w):
+        comms = {p["pid"]: f"{p['comm']} ({p['pid']})" for p in w["processes"]}
         threads = [(t, comms.get(view.pid_of(t["id"]), "-")) for t in w["threads"]]
         set_rows(
             self.threads,
@@ -406,13 +437,22 @@ class MonitorView(QTabWidget):
                 for t, comm in threads
             ],
         )
+        n = len(THREAD_HEADS)
+        hide_empty(self.threads, range(n - 6, n - 2))
+
+    def _fill_gpu(self, w):
         self.gpus.set_rows(gpu_rows(w))
         self.engines.set_rows(engine_rows(w))
         set_rows(self.cuda, keyed(cli.cuda_rows(w)))
         set_rows(self.copies, [(f"{r[0]}:{r[2]}", r) for r in cli.copy_rows(w)])
-        self.host.show_window(w)
+
+    def _fill_spans(self, w):
         set_rows(self.spans, [(s["id"], row) for s, row in zip(w["spans"], cli.span_rows(w))])
+
+    def _fill_chains(self, w):
         set_rows(self.chains, keyed(cli.chain_rows(w)))
+
+    def _fill_cost(self, w):
         a = w["agent"]
         set_rows(
             self.bpf,
@@ -435,11 +475,6 @@ class MonitorView(QTabWidget):
                 for m in a["probes_missing"]
             ],
         )
-        n = len(THREAD_HEADS)
-        hide_empty(self.threads, range(n - 6, n - 2))
-        n = len(TOPIC_HEADS)
-        hide_empty(self.topics, [4] + list(range(n - 2, n)))
-        self._apply_search()
 
     def _apply_search(self):
         """Rows of every tab that contain the search text; a tree row shows with its match."""
@@ -461,7 +496,9 @@ class MonitorView(QTabWidget):
             show(self.tree.topLevelItem(i), False)
 
     def _fit_value_columns(self):
-        grow_columns(self.tree.header(), self.tree.sizeHintForColumn, first=1)
+        grow_columns(
+            self.tree.header(), self.tree.sizeHintForColumn, range(1, self.tree.columnCount())
+        )
 
     def _fill_tree(self, w):
         """Rebuilt every window; expansion, selection and scroll carry over by entity id."""

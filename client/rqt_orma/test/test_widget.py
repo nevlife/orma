@@ -10,6 +10,9 @@ import pytest
 from conftest import HERE, PACKAGE, Fake, golden, wait_for, without_id
 from python_qt_binding.QtCore import Qt
 from rqt_orma.graph import hops
+from rqt_orma.monitor import MonitorView
+
+MonitorView.RENDER_HIDDEN = True
 
 STATE_RECORD = "r-20261008-153012-1"
 CALLBACK = "c:4021:771234:ros:55a0c1d0"
@@ -530,20 +533,24 @@ def test_latency_columns_sum_the_windows_since_the_start(app):
     from rqt_orma.common import Since
 
     since = Since()
+
+    def window(counts, max_ns):
+        lat = {"p50_ns": max_ns, "p90_ns": max_ns, "p99_ns": max_ns, "max_ns": max_ns}
+        hists = {"c:1": {"duration": {"scheme": "log2", "counts": counts}}}
+        return {"callbacks": [{"id": "c:1", "duration": lat}], "hists": hists}, lat
+
     one = [0] * 40
     one[10] = 1  # one sample in [1024, 2048) ns
     for _ in range(99):
-        since.add({"hists": {"c:1": {"duration": {"scheme": "log2", "counts": one}}}})
-        since.lat(
-            "c:1", "duration", {"p50_ns": 1500, "p90_ns": 1500, "p99_ns": 1500, "max_ns": 1500}
-        )
+        since.add(window(one, 1500)[0])
     slow = [0] * 40
     slow[20] = 1  # one sample near 1 ms
-    since.add({"hists": {"c:1": {"duration": {"scheme": "log2", "counts": slow}}}})
-    window = {"p50_ns": 1_500_000, "p90_ns": 1_500_000, "p99_ns": 1_500_000, "max_ns": 1_500_000}
-    p50, p90, p99, top = since.lat("c:1", "duration", window)
+    w, last = window(slow, 1_500_000)
+    since.add(w)
+    p50, p90, p99, top = since.lat("c:1", "duration", last)
     assert (p50, p90, p99, top) == ("1.5us", "2.0us", "2.0us", "1.5ms")
     since.reset()
+    window = last
     assert since.lat("c:1", "duration", window) == ["1.5ms"] * 4
 
 
@@ -589,3 +596,13 @@ def test_a_repeated_event_counts_on_one_row(gui):
     gui.add_event("warn", "other", "different")
     assert gui.events.rowCount() == before + 2
     assert gui.events.item(1, 3).text() == "bad batch (x5)"
+
+
+def test_only_the_tab_in_view_is_filled(app):
+    w = golden("server", "window")
+    monitor = MonitorView()
+    monitor.RENDER_HIDDEN = False
+    monitor.show_window(w)
+    assert monitor.tree.topLevelItemCount() and monitor.topics.rowCount() == 0
+    monitor.setCurrentWidget(monitor.topics)
+    assert monitor.topics.rowCount() == len(w["topics"])
