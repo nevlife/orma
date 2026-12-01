@@ -366,7 +366,7 @@ orma report <directory> [-o report.html]
   - 요약 끝의 `tail context`는 표마다 가장 나쁜 entity의 max를 같은 정보와 함께 한 줄로 출력한다.
   - 장비 상태는 window 단위 값이다.
 - `analyze --chain`은 이벤트 기록에서 그 chain을 다시 재어 `analysis/chains.csv`에 기록한다. 형식은 7절과 같고, 기록 시 chain을 지정하지 않았어도 된다.
-- `report`는 기록 하나를 HTML 파일 한 개로 출력한다. 기본 위치는 `<directory>/report.html`이다. `analysis/`가 없으면 `analyze`를 먼저 실행한다. 내용은 기록 정보, 프로세스별 이벤트 수와 CPU, RSS, 구간별 p99가 큰 entity 15개, 가장 나쁜 사례 30개, 1초 window로 그린 시간축 그림이다. entity는 ID 대신 노드와 콜백 이름으로 표시한다. 외부 파일 없이 브라우저로 열린다.
+- `report`는 기록 하나를 HTML 파일 한 개로 출력한다. 기본 위치는 `<directory>/report.html`이다. 위에서부터 시스템 리소스(CPU, 클럭, 온도, GPU)의 시계열, 프로세스별 CPU 히트맵, 토픽별 발행 빈도 히트맵(평소 빈도 대비 떨어진 구간 표시), 토픽 표 순서다. 토픽을 누르면 그 토픽의 빈도와 발행 노드의 프로세스 CPU, 발행 콜백의 실행 시간과 빈도, 그 노드의 입력 토픽 빈도를 같은 시간축에 보인다. 외부 파일 없이 브라우저로 열린다.
 - `export`는 `windows.jsonl`을 CSV로 변환하고 `meta.json`을 복사한다. `--metric`으로 `processes`, `threads`, `nodes`, `executors`, `callbacks`, `topics`, `subscriptions`, `flows`, `spans`, `chains`, `host`, `agent` 중에서 고르고, 생략하면 전부 내보낸다.
 
 ## 7. chain과 반응 시간

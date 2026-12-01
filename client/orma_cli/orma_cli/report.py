@@ -1,71 +1,94 @@
-"""`orma report`: one self-contained HTML page of a recording. It reads meta.json, the windows
-and the analysis CSVs (running orma-analyze first when they are missing) and names every entity
-from the windows, since the analysis writes ids only."""
+"""`orma report`: one self-contained HTML page of a recording, laid out in the order of
+a basic diagnosis: resources, topic rates, then for a chosen topic its publishers.
+The page draws from data embedded as JSON; nothing is fetched."""
 
-import csv
 import html
 import json
 import os
 import re
-import subprocess
 import sys
 
 from orma_client import view
 
-# Ids carry `<pid>:<process start>`; the analysis writes 0 for the start.
+# Ids carry `<pid>:<process start>`; drop the start so ids of different sources meet.
 START = re.compile(r"\b([pncte]):(\d+):(\d+):")
-TABLES = (
-    "transport hop (publish -> take)",
-    "take -> callback start",
-    "dispatch wait (wake -> callback start)",
-    "callback duration",
-    "executor wait (wait -> wake)",
-    "flow dwell (take -> publish)",
-)
-TOP = 15
-COLORS = ("#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#8c564b", "#e377c2", "#17becf")
-
-CSS = """
-body { font: 14px system-ui, sans-serif; margin: 24px; color: #222; background: #fff; }
-h1 { font-size: 22px; } h2 { font-size: 18px; margin-top: 32px; border-bottom: 1px solid #ccc; }
-h3 { font-size: 15px; margin-top: 20px; }
-table { border-collapse: collapse; margin: 8px 0; }
-th, td { border: 1px solid #ddd; padding: 3px 8px; }
-th { background: #f3f3f3; text-align: left; }
-td.n { text-align: right; font-variant-numeric: tabular-nums; }
-td.hot { background: #fde2e2; } td.warm { background: #fff3d6; }
-.kv td:first-child { color: #555; }
-.note { color: #666; }
-svg text { font: 11px system-ui, sans-serif; fill: #444; }
-"""
+DIP = 0.5  # a window under this share of the topic's median rate is drawn as a dip
+PERIODIC = 0.5  # a topic published in this share of the windows has a rate to keep
 
 
 def norm(entity):
     return START.sub(lambda m: f"{m.group(1)}:{m.group(2)}:0:", entity)
 
 
-class Names:
-    """Entity names collected over the windows, keyed by the id without the process start."""
+def windows(path):
+    with open(path) as f:
+        for line in f:
+            yield json.loads(line)["snap"]
+
+
+def r1(value):
+    return None if value is None else round(value, 1)
+
+
+class Recording:
+    """Per window, the values the page draws, and the names and links between entities."""
 
     def __init__(self):
+        self.t = []
+        self.series = {}
         self.comm = {}
         self.node = {}
-        self.callback = {}
+        self.node_pid = {}
         self.topic = {}
-        self.executor_nodes = {}
+        self.publishers = {}
+        self.callbacks = {}
+        self.flows = set()
 
-    def add(self, w):
+    def put(self, key, value):
+        values = self.series.setdefault(key, [])
+        values.extend([None] * (len(self.t) - 1 - len(values)))
+        values.append(r1(value))
+
+    def get(self, key):
+        values = self.series.get(key, [])
+        return values + [None] * (len(self.t) - len(values))
+
+    def add(self, w, t0):
+        self.t.append(round((w["t_mono_ns"] - t0) / 1e9, 1))
+        host = w.get("host") or {}
+        mhz = [m for m in host.get("cpu_mhz", []) if m is not None]
+        self.put("host:cpu_mhz", sum(mhz) / len(mhz) if mhz else None)
+        temps = [z["temp_c"] for z in host.get("thermal", [])]
+        self.put("host:temp", max(temps) if temps else None)
+        for g in host.get("gpus", []):
+            self.put(f"gpu:{g['index']}:util", g["util_pct"])
+            if g.get("mem_total_bytes"):
+                self.put(f"gpu:{g['index']}:mem", g["mem_used_bytes"] * 100 / g["mem_total_bytes"])
+        self.put("host:cpu_sum", sum(p["cpu_pct"] or 0 for p in w["processes"]))
+        self.put("orma:collectd", w["agent"]["collectd"]["cpu_pct"])
         for p in w["processes"]:
             self.comm[p["pid"]] = p["comm"]
+            self.put(f"cpu:{p['pid']}", p["cpu_pct"])
+            self.put(f"rss:{p['pid']}", (p["rss_bytes"] or 0) / 2**20)
         for n in w["nodes"]:
             self.node[norm(n["id"])] = n["fqn"]
+            self.node_pid[norm(n["id"])] = n["pid"]
         for t in w["topics"]:
+            if view.INFRA_TOPICS.fullmatch(t["name"]):
+                continue
             self.topic[t["id"]] = t["name"]
+            self.publishers.setdefault(t["id"], set()).update(norm(p) for p in t["publishers"])
+            self.put(f"hz:{t['id']}", t["pub_hz"])
         labels = view.callback_labels(w)
         for c in w["callbacks"]:
-            self.callback[norm(c["id"])] = (norm(c["node"]) if c["node"] else None, labels[c["id"]])
-        for e in w["executors"]:
-            self.executor_nodes[norm(e["id"])] = [norm(n) for n in e["nodes"]]
+            cid = norm(c["id"])
+            node = norm(c["node"]) if c["node"] else None
+            self.callbacks[cid] = (node, c["kind"], c["topic"], labels[c["id"]])
+            self.put(f"cbhz:{cid}", c["hz"])
+            d = c["duration"]
+            self.put(f"cbms:{cid}", d and d["mean_ns"] / 1e6)
+        for f in w["flows"]:
+            self.flows.add((norm(f["node"]), f["input"], f["output"]))
 
     def process(self, pid):
         return f"{self.comm.get(pid, '?')} ({pid})"
@@ -75,246 +98,136 @@ class Names:
             return self.node[entity]
         return f"{self.process(view.pid_of(entity))} unlinked"
 
-    def name(self, entity):
-        """A readable name for an id of the windows or of the analysis."""
-        e = norm(entity)
-        kind = e.split(":")[0]
-        if kind == "topic":
-            return self.topic.get(e, e.split(":", 2)[-1])
-        if kind == "c":
-            node, label = self.callback.get(e, (None, e))
-            return f"{self.owner(node) if node else self.process(view.pid_of(e))} / {label}"
-        if kind == "s":
-            topic, node = e[2:].split("#", 1)
-            return f"{self.name(topic)} -> {self.owner(node)}"
-        if kind == "f":
-            _, rest = e[2:].split(":", 1)
-            node, inp, out = rest.split("#")
-            return f"{self.owner(node)}: {self.name(inp)} -> {self.name(out)}"
-        if kind == "e":
-            nodes = ", ".join(self.owner(n) for n in self.executor_nodes.get(e, [])) or "-"
-            return f"{self.process(view.pid_of(e))} executor [{nodes}]"
-        if kind == "p":
-            return self.process(view.pid_of(e))
-        return entity
+    def callback_name(self, cid):
+        node, _, _, label = self.callbacks[cid]
+        return f"{self.owner(node) if node else self.process(view.pid_of(cid))} / {label}"
+
+    def publishing(self, topic, node):
+        """The callbacks of `node` that publish `topic`: the subscriptions whose input flows to
+        it, else, without a flow, the node's timers."""
+        inputs = {i for n, i, o in self.flows if n == node and o == topic}
+        cbs = [c for c, (n, _, _, _) in self.callbacks.items() if n == node]
+        subs = [c for c in cbs if self.callbacks[c][2] in inputs]
+        return subs or [c for c in cbs if self.callbacks[c][1] == "timer"]
+
+    def upstream(self, topic, node):
+        return sorted({i for n, i, o in self.flows if n == node and o == topic})
 
 
-def windows(path):
-    with open(path) as f:
-        for line in f:
-            yield json.loads(line)["snap"]
+def topic_states(rates):
+    """Per window: -1 before the first publish, 0 normal, 1 under 90%, 2 under half, 3 none of
+    the topic's median rate; 4 published for an event topic. A topic slower than a few per second
+    is judged on the mean over several windows, as one second holds one message or none.
+    Returns the median rate, whether the topic is periodic, the states and the dip windows."""
+    known = sorted(v for v in rates if v)
+    if not known:
+        return None, False, [], []
+    first = next(i for i, v in enumerate(rates) if v)
+    live = rates[first:]
+    periodic = len(known) >= PERIODIC * len(live)
+    median = known[len(known) // 2]
+    if not periodic:
+        states = [-1] * first + [4 if v else -1 for v in live]
+        return median, False, states, []
+    mean = sum(v or 0 for v in live) / len(live)
+    span = max(1, min(30, int(3 / mean) + 1)) if mean else 1
+    smooth = [
+        sum(v or 0 for v in live[max(0, i - span + 1) : i + 1]) / min(span, i + 1)
+        for i in range(len(live))
+    ]
+    level = sorted(smooth)[len(smooth) // 2]
+    states = [-1] * first
+    for v in smooth:
+        states.append(3 if v == 0 else 2 if v < DIP * level else 1 if v < 0.9 * level else 0)
+    return median, True, states, [i for i, st in enumerate(states) if st >= 2]
 
 
-def collect(directory, names):
-    """Per window: time and the values the timeline draws; per process: CPU and RSS."""
-    series = {"t": [], "cpu_mhz": [], "temp_max": [], "collectd": [], "ormad": []}
-    process_cpu = {}
-    rss_max = {}
-    t0 = None
+def build(directory):
+    rec = Recording()
     lines = windows(os.path.join(directory, "windows.jsonl"))
-    # The first window carries what piled up before the recording, rates many times too high.
-    names.add(
-        next(lines, None)
-        or {"processes": [], "nodes": [], "topics": [], "callbacks": [], "executors": []}
-    )
+    next(lines, None)  # the first window holds what piled up before the recording
+    t0 = None
     for i, w in enumerate(lines):
-        names.add(w)
-        t0 = t0 if t0 is not None else w["t_mono_ns"]
-        series["t"].append((w["t_mono_ns"] - t0) / 1e9)
-        host = w.get("host") or {}
-        mhz = [m for m in host.get("cpu_mhz", []) if m is not None]
-        series["cpu_mhz"].append(sum(mhz) / len(mhz) if mhz else None)
-        temps = [z["temp_c"] for z in host.get("thermal", [])]
-        series["temp_max"].append(max(temps) if temps else None)
-        agent = w["agent"]
-        series["collectd"].append(agent["collectd"]["cpu_pct"])
-        series["ormad"].append((agent.get("ormad") or {}).get("cpu_pct"))
-        for p in w["processes"]:
-            process_cpu.setdefault(p["pid"], [None] * i).append(p["cpu_pct"])
-            rss_max[p["pid"]] = max(rss_max.get(p["pid"], 0), p["rss_bytes"] or 0)
-        for cpu in process_cpu.values():
-            cpu.extend([None] * (i + 1 - len(cpu)))
+        t0 = w["t_mono_ns"] if t0 is None else t0
+        rec.add(w, t0)
         if i % 100 == 0:
             print(f"windows {i}", file=sys.stderr, flush=True)
-    return series, process_cpu, rss_max, t0
+    return rec
 
 
-def analysis(directory):
-    out = os.path.join(directory, "analysis")
-    if not os.path.exists(os.path.join(out, "summary.csv")):
-        print("running orma-analyze (minutes for a long recording)", file=sys.stderr, flush=True)
-        subprocess.run(["orma-analyze", directory], check=True, stdout=subprocess.DEVNULL)
-    with open(os.path.join(out, "summary.csv")) as f:
-        summary = list(csv.DictReader(f))
-    with open(os.path.join(out, "tails.csv")) as f:
-        tails = list(csv.DictReader(f))
-    return summary, tails
+def publisher(rec, topic, node):
+    pid = rec.node_pid.get(node, view.pid_of(node))
+    callbacks = [
+        {"name": rec.callback_name(c), "hz": rec.get(f"cbhz:{c}"), "ms": rec.get(f"cbms:{c}")}
+        for c in rec.publishing(topic, node)
+    ]
+    upstream = [
+        {"name": rec.topic[u], "hz": rec.get(f"hz:{u}")}
+        for u in rec.upstream(topic, node)
+        if u in rec.topic
+    ]
+    return {
+        "node": rec.owner(node),
+        "process": rec.process(pid),
+        "cpu": rec.get(f"cpu:{pid}"),
+        "callbacks": callbacks,
+        "upstream": upstream,
+    }
 
 
-def ms(ns):
-    return "-" if ns in (None, "") else f"{int(ns) / 1e6:.2f}"
-
-
-def heat(ns):
-    if ns in (None, ""):
-        return "n"
-    value = int(ns)
-    return "n hot" if value > 100_000_000 else "n warm" if value > 10_000_000 else "n"
-
-
-def table(heads, rows, classes=None):
-    out = ["<table><tr>" + "".join(f"<th>{html.escape(h)}</th>" for h in heads) + "</tr>"]
-    for r, row in enumerate(rows):
-        cells = []
-        for c, cell in enumerate(row):
-            cls = classes[r][c] if classes else ""
-            cells.append(f'<td class="{cls}">{html.escape(str(cell))}</td>')
-        out.append("<tr>" + "".join(cells) + "</tr>")
-    return "\n".join(out) + "</table>"
-
-
-def chart(title, t, lines, unit, marks=()):
-    """An SVG line chart of `lines` [(label, values)] over `t` seconds; `marks` are times."""
-    width, height, left, bottom = 960, 180, 50, 20
-    values = [v for _, vs in lines for v in vs if v is not None]
-    if not values or len(t) < 2:
-        return f"<h3>{html.escape(title)}</h3><p class='note'>no data</p>"
-    top = max(values) * 1.1 or 1
-    span = t[-1] - t[0] or 1
-
-    def x(s):
-        return left + (s - t[0]) / span * (width - left - 10)
-
-    def y(v):
-        return height - bottom - v / top * (height - bottom - 10)
-
-    parts = [f'<svg width="{width}" height="{height}" role="img">']
-    parts.append(f'<line x1="{left}" y1="{y(0)}" x2="{width - 10}" y2="{y(0)}" stroke="#999"/>')
-    for frac in (0.5, 1.0):
-        parts.append(f'<text x="2" y="{y(top / 1.1 * frac) + 4}">{top / 1.1 * frac:.0f}</text>')
-    for s in marks:
-        parts.append(
-            f'<line x1="{x(s)}" y1="10" x2="{x(s)}" y2="{y(0)}" stroke="#d62728" '
-            'stroke-opacity="0.25"/>'
+def page_data(rec, meta):
+    """The JSON the page script draws."""
+    cpus = meta["host"]["cpus"]
+    procs = sorted(rec.comm, key=lambda p: -sum(v or 0 for v in rec.get(f"cpu:{p}")))
+    processes = [{"name": rec.process(p), "cpu": rec.get(f"cpu:{p}")} for p in procs]
+    topics = []
+    for tid, name in rec.topic.items():
+        rates = rec.get(f"hz:{tid}")
+        median, periodic, states, dipped = topic_states(rates)
+        if median:
+            pubs = [publisher(rec, tid, n) for n in sorted(rec.publishers.get(tid, []))]
+            topics.append(
+                {
+                    "name": name,
+                    "median": round(median, 1),
+                    "hz": rates,
+                    "dips": dipped,
+                    "states": states,
+                    "periodic": periodic,
+                    "publishers": pubs,
+                }
+            )
+    topics.sort(key=lambda t: (not t["periodic"], -len(t["dips"]), t["name"]))
+    machine = [None if v is None else round(v / cpus, 1) for v in rec.get("host:cpu_sum")]
+    system = [
+        {"name": f"observed CPU, % of {cpus} CPUs", "values": machine},
+        {"name": "orma-collectd CPU, % of one", "values": rec.get("orma:collectd")},
+        {"name": "CPU clock mean, MHz", "values": rec.get("host:cpu_mhz")},
+        {"name": "hottest zone, C", "values": rec.get("host:temp")},
+    ]
+    for key in sorted(k for k in rec.series if k.startswith("gpu:")):
+        _, index, what = key.split(":")
+        system.append(
+            {
+                "name": f"GPU {index} {'util' if what == 'util' else 'memory'}, %",
+                "values": rec.get(key),
+            }
         )
-    for k, (label, vs) in enumerate(lines):
-        points = " ".join(f"{x(s):.1f},{y(v):.1f}" for s, v in zip(t, vs) if v is not None)
-        color = COLORS[k % len(COLORS)]
-        parts.append(
-            f'<polyline fill="none" stroke="{color}" stroke-width="1.2" points="{points}"/>'
-        )
-        parts.append(
-            f'<text x="{left + 8 + 180 * k}" y="12" style="fill:{color}">{html.escape(label)}</text>'
-        )
-    parts.append(f'<text x="{width - 60}" y="{height - 4}">{t[-1]:.0f} s</text></svg>')
-    return f"<h3>{html.escape(title)} ({unit})</h3>" + "".join(parts)
+    return {"t": rec.t, "system": system, "processes": processes, "topics": topics, "dip": DIP}
 
 
-def summary_section(meta, process_cpu, rss_max, names):
+def info(meta):
     started, ended = meta["started"], meta.get("ended") or meta["started"]
     seconds = (ended["mono_ns"] - started["mono_ns"]) / 1e9
     events = sum(c["events"] for c in meta["counts"].values())
     lost = sum(c["lost"] for c in meta["counts"].values())
-    opts = meta["options"]
-    extras = [k for k in ("bandwidth", "sched", "malloc", "gpu", "dds", "futex") if opts.get(k)]
     host = meta["host"]
-    rows = [
-        (
-            "host",
-            f"{host['hostname']}, {host['arch']}, {host['cpus']} CPUs, kernel {host['kernel']}",
-        ),
-        ("length", f"{seconds:.0f} s, end: {meta.get('end_reason') or '-'}"),
-        ("method", f"{opts['method']}, kind {opts['kind']}, extras {', '.join(extras) or 'none'}"),
-        ("events", f"{events}, lost {lost}"),
-        ("drops", ", ".join(f"{k} {v}" for k, v in meta["drops"].items())),
-        ("size", f"{meta['bytes'] / 2**20:.0f} MiB"),
-        ("probes missing", ", ".join(m["point"] for m in meta["probes_missing"]) or "none"),
-        ("gaps", len(meta["gaps"])),
-    ]
-    out = ["<h2>Recording</h2>", table(["", ""], rows).replace("<table>", '<table class="kv">')]
-    procs = []
-    for key, count in sorted(meta["counts"].items(), key=lambda kv: -kv[1]["events"]):
-        pid = int(key.split(":")[1])
-        cpu = [v for v in process_cpu.get(pid, []) if v is not None]
-        procs.append(
-            [names.process(pid), meta["methods_by_pid"].get(str(pid), "-"), count["events"]]
-            + [f"{count['events'] / seconds:.0f}", count["lost"]]
-            + [f"{sum(cpu) / len(cpu):.1f}" if cpu else "-", f"{max(cpu):.1f}" if cpu else "-"]
-            + [f"{rss_max.get(pid, 0) / 2**20:.0f}"]
-        )
-    heads = [
-        "process",
-        "method",
-        "events",
-        "events/s",
-        "lost",
-        "CPU % mean",
-        "CPU % max",
-        "RSS MiB max",
-    ]
-    out += [
-        "<h3>Processes</h3>",
-        table(heads, procs, [["", "", "n", "n", "n", "n", "n", "n"]] * len(procs)),
-    ]
-    return "\n".join(out)
-
-
-def tails_section(summary, tails, names, t0):
-    out = [
-        "<h2>Latency tails</h2>",
-        "<p class='note'>Per interval, the entities with the largest p99, in ms. "
-        "Red: over 100 ms, yellow: over 10 ms; executor wait is idle time and is not colored.</p>",
-    ]
-    for name in TABLES:
-        rows = sorted((r for r in summary if r["table"] == name), key=lambda r: -int(r["p99_ns"]))
-        if not rows:
-            continue
-        cells, classes = [], []
-        for r in rows[:TOP]:
-            stats = [r["p50_ns"], r["p90_ns"], r["p99_ns"], r["p999_ns"], r["max_ns"]]
-            cells.append([names.name(r["entity"]), r["n"]] + [ms(v) for v in stats])
-            # A long executor wait is an idle executor, not a delay.
-            classes.append(["", "n"] + [heat(v) if "executor" not in name else "n" for v in stats])
-        heads = ["entity", "n", "p50", "p90", "p99", "p99.9", "max"]
-        out += [f"<h3>{html.escape(name)}</h3>", table(heads, cells, classes)]
-    worst = sorted(tails, key=lambda r: -int(r["ns"]))[:30]
-    cells = [
-        [f"{(int(r['t_ns']) - t0) / 1e9:.1f}", r["table"], names.name(r["entity"]), ms(r["ns"])]
-        + [r["cpu_mhz"], r["thermal_max_c"], r["throttle"] or "-"]
-        for r in worst
-    ]
-    heads = ["t s", "interval", "entity", "ms", "CPU MHz", "max temp C", "throttle"]
-    out += [
-        "<h3>The 30 worst single cases</h3>",
-        table(heads, cells, [["n", "", "", "n", "n", "n", ""]] * len(cells)),
-    ]
-    return "\n".join(out)
-
-
-def timeline_section(series, process_cpu, tails, t0, names):
-    t = series["t"]
-    marks = sorted({(int(r["t_ns"]) - t0) / 1e9 for r in tails if int(r["ns"]) > 100_000_000})
-    busiest = sorted(
-        process_cpu.items(),
-        key=lambda kv: -sum(v for v in kv[1] if v is not None),
-    )[:6]
-    return "\n".join(
-        [
-            "<h2>Timeline</h2>",
-            "<p class='note'>One point per window. Red lines: cases over 100 ms.</p>",
-            chart(
-                "Busiest processes CPU", t, [(names.process(p), v) for p, v in busiest], "%", marks
-            ),
-            chart(
-                "orma itself",
-                t,
-                [("orma-collectd", series["collectd"]), ("ormad", series["ormad"])],
-                "% CPU",
-                marks,
-            ),
-            chart("CPU clock, mean", t, [("MHz", series["cpu_mhz"])], "MHz", marks),
-            chart("Hottest thermal zone", t, [("C", series["temp_max"])], "C", marks),
-        ]
+    opts = meta["options"]
+    missing = ", ".join(sorted({m["point"] for m in meta["probes_missing"]})) or "none"
+    return (
+        f"{host['hostname']}, {host['cpus']} CPUs, kernel {host['kernel']} | {seconds:.0f} s, "
+        f"end {meta.get('end_reason') or '-'} | method {opts['method']}, kind {opts['kind']} | "
+        f"{events} events, lost {lost} | probes missing: {missing}"
     )
 
 
@@ -322,20 +235,15 @@ def write(directory, output):
     directory = os.path.abspath(directory)
     with open(os.path.join(directory, "meta.json")) as f:
         meta = json.load(f)
-    names = Names()
-    series, process_cpu, rss_max, t0 = collect(directory, names)
-    summary, tails = analysis(directory)
-    t0 = meta["started"]["mono_ns"] if t0 is None else t0
+    rec = build(directory)
+    data = json.dumps(page_data(rec, meta), separators=(",", ":"))
     title = html.escape(meta["options"].get("name") or os.path.basename(directory))
-    body = [
-        f"<h1>orma report: {title}</h1>",
-        summary_section(meta, process_cpu, rss_max, names),
-        tails_section(summary, tails, names, t0),
-        timeline_section(series, process_cpu, tails, t0, names),
-    ]
+    with open(os.path.join(os.path.dirname(__file__), "report.html")) as f:
+        template = f.read()
     page = (
-        f"<!doctype html><html><head><meta charset='utf-8'><title>{title}</title>"
-        f"<style>{CSS}</style></head><body>" + "\n".join(body) + "</body></html>"
+        template.replace("{{title}}", title)
+        .replace("{{info}}", html.escape(info(meta)))
+        .replace("{{data}}", data.replace("</", "<\\/"))
     )
     with open(output, "w") as f:
         f.write(page)
