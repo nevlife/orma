@@ -179,7 +179,7 @@ class OrmaWidget(QWidget):
         self.monitor.show_window(w)
         self.graph.show_window(w)
         self.recordings.processes = w["processes"]
-        self.selection.show_processes(w["processes"])
+        self.selection.show_window(w)
         a = w["agent"]
         bpf_ns = sum(b["run_time_ns"] for b in a["bpf"])
         ormad = a["ormad"]

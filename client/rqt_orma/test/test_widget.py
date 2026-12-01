@@ -1,4 +1,5 @@
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -345,13 +346,24 @@ def test_rqt_loads_plugin(app, fake, tmp_path):
 def test_select_new_options_and_chains(gui, fake):
     selection = gui.selection
     assert selection.extras["gpu"].isChecked() and not selection.extras["dds"].isChecked()
-    assert selection.chains.text() == "perception=/camera/image,/detections,/tracks"
+    chains = selection.chains
+    assert chains.specs() == ["perception=/camera/image,/detections,/tracks"]
     selection.extras["dds"].setChecked(True)
-    selection.chains.setText("x=/a")
-    selection.apply_button.click()
-    assert selection.status.text().startswith("chain 'x=/a'")
-    assert "configure" not in fake.ops()
-    selection.chains.setText("r=/obstacle,/trajectory:first")
+    chains.name.setText("x")
+    chains.topic.setEditText("/a")
+    chains._add_topic()
+    chains._add_chain()
+    assert chains.status.text().startswith("chain 'x=/a'")
+    assert chains.specs() == ["perception=/camera/image,/detections,/tracks"]
+    chains._clear()
+    chains.list.setCurrentRow(0)
+    chains._remove()
+    chains.name.setText("r")
+    for topic in ("/obstacle", "/trajectory"):
+        chains.topic.setEditText(topic)
+        chains._add_topic()
+    chains.first.setChecked(True)
+    chains._add_chain()
     selection.apply_button.click()
     wait_for(lambda: "configure" in fake.ops())
     assert last(fake, "configure") == {
@@ -468,3 +480,17 @@ def test_new_tabs(app):
     ]  # fmt: skip
     tabs = [monitor.tabText(i) for i in range(monitor.count())]
     assert tabs[5:9] == ["GPU", "Host", "Spans", "Chains"]
+
+
+def test_select_picked_nodes_and_topics(gui, fake):
+    selection = gui.selection
+    nodes, topics = selection.names["node"], selection.names["topic"]
+    wait_for(lambda: nodes.names() and topics.names())
+    nodes.list.item(0).setCheckState(Qt.Checked)
+    topics.list.item(0).setCheckState(Qt.Checked)
+    assert selection.edited
+    selection.apply_button.click()
+    wait_for(lambda: "select" in fake.ops())
+    sent = last(fake, "select")
+    assert sent["node"] == re.escape(nodes.names()[0]) and not sent["all"]
+    assert sent["topic"] == re.escape(topics.names()[0])
