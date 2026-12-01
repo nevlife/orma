@@ -91,7 +91,6 @@ def test_initial_state(gui, fake):
 
 
 FORMS = {
-    "record_start_default": {},
     "record_start_windows": {"kind": "windows", "max_duration_s": "86400"},
     "record_start_all": {
         "method": "preload",
@@ -115,15 +114,16 @@ FORMS = {
 def fill(form, values):
     for key, value in values.items():
         if key == "pids":
+            form.all.setChecked(False)
             for i in range(form.pids.count()):
                 item = form.pids.item(i)
                 item.setCheckState(Qt.Checked if item.data(Qt.UserRole) in value else Qt.Unchecked)
-        elif key in form.integers:
-            form.integers[key].setText(value)
+        elif key in form.limits:
+            form.limits[key].setText(value)
         elif key in ("node", "topic", "exclude", "dir", "name"):
             getattr(form, key).setText(value)
-        elif key in ("bandwidth", "malloc"):
-            getattr(form, key).setChecked(value)
+        elif key in form.switches:
+            form.switches[key].setChecked(value)
         else:
             box = getattr(form, key)
             box.setCurrentIndex(box.findData(value))
@@ -138,32 +138,39 @@ def start_from_form(gui, values):
 
 @pytest.mark.parametrize("name", FORMS)
 def test_form_matches_cli_golden(gui, fake, name):
-    """The form and `orma record` send the same record_start."""
+    """What `orma record` sends with these options, the form sends too; the form also sends
+    the values it shows for the options left alone."""
     start_from_form(gui, FORMS[name])
     wait_for(lambda: "r-fake-1" in column(gui.recordings.table, 0))
     want = without_id(golden("client", name))
     if "targets" in want:
         # The golden's node, topic and exclude, which orma refuses until they are applied.
         want["targets"] = {k: want["targets"][k] for k in ("all", "pids")}
-    assert last(fake, "record_start") == want
+    sent = last(fake, "record_start")
+    assert {k: sent[k] for k in want} == want
 
 
-def test_stop_then_validation(gui, fake):
+def test_an_untouched_form_sends_the_values_it_shows(gui, fake):
+    start_from_form(gui, {})
+    wait_for(lambda: "record_start" in fake.ops())
+    sent = last(fake, "record_start")
+    assert sent["method"] == "auto" and sent["targets"]["all"] and sent["kind"] == "events"
+    assert sent["dir"] == os.path.expanduser("~") and sent["name"].startswith("orma_")
+    assert (sent["max_duration_s"], sent["max_bytes"], sent["cache_bytes"]) == (
+        86400, 8 << 30, 16 << 20,
+    )  # fmt: skip
+    assert "split_bytes" not in sent and "split_duration_s" not in sent
+    assert [sent[k] for k in ("bandwidth", "gpu", "dds", "sched", "futex", "malloc")] == [
+        True, True, True, False, False, False,
+    ]  # fmt: skip
+
+
+def test_stop(gui, fake):
     gui.recordings.table.selectRow(0)
     assert gui.recordings.stop_button.isEnabled()
     gui.recordings.stop_button.click()
-    wait_for(lambda: gui.recordings.validation.title() == f"Validation: {STATE_RECORD}")
+    wait_for(lambda: table_texts(gui.recordings.table)[0][1] == "finalized")
     assert last(fake, "record_stop") == without_id(golden("client", "record_stop"))
-    assert last(fake, "record_show") == without_id(golden("client", "record_show_id"))
-    v = gui.recordings.validation
-    assert table_texts(v.entities) == [
-        ["p:4021:8812345", "4200", "3", "10.0"],
-        ["p:4022:8812399", "0", "0", "-"],
-    ]
-    assert column(v.warnings, 0) == ["empty_target", "probe_missing"]
-    assert v.totals.text() == "Total: 1200000 events, 3 lost, 61.5 s, 150.0MiB"
-    assert v.end.text() == "End: user_stop"
-    assert table_texts(gui.recordings.table)[0][1] == "finalized"
     assert not gui.recordings.stop_button.isEnabled()
 
 
@@ -390,16 +397,13 @@ def test_form_sends_new_options(gui, fake):
     form.latest_nodes.setText("/fusion /planner")
     gui.recordings.dialog.accept()
     wait_for(lambda: "record_start" in fake.ops())
-    assert last(fake, "record_start") == {
-        "op": "record_start",
-        "gpu": True,
-        "futex": True,
-        "chains": [
-            {"name": "a", "topics": ["/x", "/y"], "mode": "lineage"},
-            {"name": "b", "topics": ["/p", "/q"], "mode": "first"},
-        ],
-        "latest_nodes": ["/fusion", "/planner"],
-    }
+    sent = last(fake, "record_start")
+    assert sent["gpu"] and sent["futex"]
+    assert sent["chains"] == [
+        {"name": "a", "topics": ["/x", "/y"], "mode": "lineage"},
+        {"name": "b", "topics": ["/p", "/q"], "mode": "first"},
+    ]
+    assert sent["latest_nodes"] == ["/fusion", "/planner"]
 
 
 def lat_ns(p50, p99):

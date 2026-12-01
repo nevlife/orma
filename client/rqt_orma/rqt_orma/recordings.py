@@ -1,9 +1,12 @@
-"""Recordings: the list, the start form, stop, and the validation table."""
+"""Recordings: the list, the start form and stop."""
+
+import os
+import re
+import time
 
 import orma_client
 from orma_client import OrmaError
-from python_qt_binding.QtCore import QRegularExpression, Qt
-from python_qt_binding.QtGui import QRegularExpressionValidator
+from python_qt_binding.QtCore import Qt
 from python_qt_binding.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -11,32 +14,43 @@ from python_qt_binding.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
-    QGroupBox,
+    QGridLayout,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
     QPushButton,
-    QSplitter,
     QVBoxLayout,
     QWidget,
 )
 
-from .common import make_table, num, selected_key, set_rows, size
+from .common import make_table, selected_key, set_rows, size
 
 LIST_HEADS = ["id", "state", "kind", "methods", "targets", "elapsed", "size", "time left"]
 LIST_HEADS += ["size left", "events", "lost", "owner", "end", "dir"]
 ENDED_OK = ("user_stop", "max_duration", "max_size")
-DEFAULT = "default"
-INTEGERS = (
-    ("max_duration_s", "Max duration, s (--max-duration)"),
-    ("max_bytes", "Max size, bytes (--max-size)"),
-    ("split_bytes", "Split size, bytes (--split-size)"),
-    ("split_duration_s", "Split duration, s (--split-duration)"),
-    ("cache_bytes", "Cache, bytes (--cache)"),
+# Limits and sizes take a unit: 24h, 30m, 90s, 8GiB, 512MiB, or a plain number (s, bytes).
+DURATIONS = {"d": 86400, "h": 3600, "m": 60, "s": 1, "": 1}
+SIZES = {"gib": 1 << 30, "mib": 1 << 20, "kib": 1 << 10, "b": 1, "": 1}
+LIMITS = (
+    ("max_duration_s", "Max duration (--max-duration)", "24h", DURATIONS),
+    ("max_bytes", "Max size (--max-size)", "8GiB", SIZES),
+    ("split_bytes", "Split size (--split-size)", "", SIZES),
+    ("split_duration_s", "Split duration (--split-duration)", "", DURATIONS),
+    ("cache_bytes", "Write buffer (--cache)", "16MiB", SIZES),
 )
+UNIT = re.compile(r"\s*(\d+)\s*([A-Za-z]*)\s*")
+
+
+def parse_unit(text, units):
+    """The number of `text` in seconds or bytes; None when empty."""
+    if not text.strip():
+        return None
+    m = UNIT.fullmatch(text)
+    if m is None or m.group(2).lower() not in units:
+        raise OrmaError(f"{text!r}: give a number with one of {', '.join(u for u in units if u)}")
+    return int(m.group(1)) * units[m.group(2).lower()]
 
 
 def duration(seconds):
@@ -59,16 +73,16 @@ def state_status(r):
 
 
 def choice(values):
+    """The first value is the default and shows as chosen."""
     box = QComboBox()
-    box.addItem(DEFAULT, None)
     for value in values:
         box.addItem(value, value)
     return box
 
 
 class RecordForm(QWidget):
-    """The options of `orma record`, one widget each. An untouched widget sends nothing,
-    like an option not given on the command line, so equal input makes an equal record_start."""
+    """The options of `orma record`, one widget each, filled with the values a recording takes
+    when left alone; every one shown is sent."""
 
     def __init__(self, processes, parent=None):
         super().__init__(parent)
@@ -76,6 +90,7 @@ class RecordForm(QWidget):
         self.method = choice(("auto", "uprobe", "preload", "lttng"))
         form.addRow("Method (--method)", self.method)
         self.all = QCheckBox("All processes (--all)")
+        self.all.setChecked(True)
         form.addRow("Targets", self.all)
         self.filter = QLineEdit()
         self.filter.setPlaceholderText("filter processes")
@@ -98,38 +113,35 @@ class RecordForm(QWidget):
         form.addRow("Exclude regex (--exclude)", self.exclude)
         self.kind = choice(("events", "windows"))
         form.addRow("Kind (--kind)", self.kind)
-        self.dir = QLineEdit()
+        self.dir = QLineEdit(os.path.expanduser("~"))
         browse = QPushButton("Browse...")
         browse.clicked.connect(self._browse)
         row = QHBoxLayout()
         row.addWidget(self.dir)
         row.addWidget(browse)
         form.addRow("Directory (-o)", row)
-        self.name = QLineEdit()
+        self.name = QLineEdit(time.strftime("orma_%Y%m%d_%H%M%S"))
         form.addRow("Name (--name)", self.name)
-        digits = QRegularExpressionValidator(QRegularExpression("[0-9]*"), self)
-        self.integers = {}
-        for field, label in INTEGERS:
-            edit = QLineEdit()
-            edit.setValidator(digits)
-            edit.setPlaceholderText(DEFAULT)
-            self.integers[field] = edit
+        self.limits = {}
+        for field, label, default, _ in LIMITS:
+            edit = QLineEdit(default)
+            if not default:
+                edit.setPlaceholderText("none")
+            self.limits[field] = edit
             form.addRow(label, edit)
         self.compression = choice(("none", "zstd"))
         form.addRow("Compression (--compression)", self.compression)
-        self.bandwidth = QCheckBox("--bandwidth")
-        self.sched = QComboBox()
-        self.sched.addItem(DEFAULT, None)
-        self.sched.addItem("on (--sched)", True)
-        self.sched.addItem("off (--no-sched)", False)
-        self.malloc = QCheckBox("--malloc")
-        form.addRow("Bandwidth", self.bandwidth)
-        form.addRow("Sched", self.sched)
-        form.addRow("Malloc", self.malloc)
+        # The opt-in collections, as the checkboxes show them; each is sent either way.
         self.switches = {}
-        for name, label in (("gpu", "GPU"), ("dds", "DDS"), ("futex", "Futex")):
-            self.switches[name] = QCheckBox(f"--{name}")
-            form.addRow(label, self.switches[name])
+        extras = QGridLayout()
+        defaults = (("bandwidth", True), ("gpu", True), ("dds", True), ("sched", False))
+        defaults += (("futex", False), ("malloc", False))
+        for i, (name, on) in enumerate(defaults):
+            box = QCheckBox(name)
+            box.setChecked(on)
+            self.switches[name] = box
+            extras.addWidget(box, i // 3, i % 3)
+        form.addRow("Extra collection", extras)
         self.chains = QLineEdit()
         self.chains.setPlaceholderText("NAME=TOPIC,TOPIC,...[:first], space-separated")
         form.addRow("Chains (--chain)", self.chains)
@@ -158,19 +170,18 @@ class RecordForm(QWidget):
         targets = None
         if self.all.isChecked() or pids or any(regex.values()):
             targets = orma_client.targets(self.all.isChecked(), pids, **regex)
-        options = {k: int(e.text()) if e.text() else None for k, e in self.integers.items()}
+        options = {
+            field: parse_unit(self.limits[field].text(), units) for field, _, _, units in LIMITS
+        }
         options.update(
             kind=self.kind.currentData(),
             dir=self.dir.text() or None,
             name=self.name.text() or None,
             compression=self.compression.currentData(),
-            bandwidth=True if self.bandwidth.isChecked() else None,
-            sched=self.sched.currentData(),
-            malloc=True if self.malloc.isChecked() else None,
             chains=[orma_client.parse_chain(c) for c in self.chains.text().split()] or None,
             latest_nodes=self.latest_nodes.text().split() or None,
         )
-        options.update((k, True) for k, box in self.switches.items() if box.isChecked())
+        options.update((k, box.isChecked()) for k, box in self.switches.items())
         return orma_client.record_start(self.method.currentData(), targets, **options)
 
 
@@ -197,53 +208,6 @@ class RecordDialog(QDialog):
         super().accept()
 
 
-class ValidationView(QGroupBox):
-    """The record_show table."""
-
-    def __init__(self, parent=None):
-        super().__init__("Validation", parent)
-        layout = QVBoxLayout(self)
-        self.entities = make_table(["entity", "events", "lost", "Hz"])
-        self.warnings = make_table(["warning", "text", "entities"])
-        self.totals = QLabel()
-        self.end = QLabel()
-        layout.addWidget(self.entities)
-        layout.addWidget(self.warnings)
-        layout.addWidget(self.totals)
-        layout.addWidget(self.end)
-
-    def show_table(self, title, t):
-        self.setTitle(f"Validation: {title}")
-        set_rows(
-            self.entities,
-            [
-                (
-                    e["id"],
-                    [
-                        (e["id"], "warn") if e["events"] == 0 or e["lost"] else e["id"],
-                        e["events"],
-                        e["lost"],
-                        num(e["hz"]),
-                    ],
-                )
-                for e in t["entities"]
-            ],
-        )
-        set_rows(
-            self.warnings,
-            [
-                (w["kind"], [(w["kind"], "warn"), w["text"], ", ".join(w["ids"])])
-                for w in t["warnings"]
-            ],
-        )
-        s = t["totals"]
-        self.totals.setText(
-            f"Total: {s['events']} events, {s['lost']} lost, {s['duration_s']:.1f} s, {size(s['bytes'])}"
-        )
-        detail = f" ({t['end_detail']})" if t["end_detail"] else ""
-        self.end.setText(f"End: {t['end_reason'] or '-'}{detail}")
-
-
 class RecordingsView(QWidget):
     def __init__(self, conn, parent=None):
         super().__init__(parent)
@@ -255,49 +219,26 @@ class RecordingsView(QWidget):
         self.table.itemSelectionChanged.connect(self._selection)
         self.start_button = QPushButton("New recording...")
         self.stop_button = QPushButton("Stop")
-        self.show_button = QPushButton("Validation")
-        self.open_button = QPushButton("Open directory...")
         self.start_button.clicked.connect(self.open_form)
         self.stop_button.clicked.connect(self.stop_selected)
-        self.show_button.clicked.connect(
-            lambda: self.request_show(selected_key(self.table), record_id=selected_key(self.table))
-        )
-        self.open_button.clicked.connect(self._open_dir)
         buttons = QHBoxLayout()
-        for b in (self.start_button, self.stop_button, self.show_button, self.open_button):
+        for b in (self.start_button, self.stop_button):
             buttons.addWidget(b)
         buttons.addStretch()
-        self.validation = ValidationView()
-        top = QWidget()
-        top_layout = QVBoxLayout(top)
-        top_layout.setContentsMargins(0, 0, 0, 0)
-        top_layout.addLayout(buttons)
-        top_layout.addWidget(self.table)
-        split = QSplitter(Qt.Vertical)
-        split.addWidget(top)
-        split.addWidget(self.validation)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(split)
+        layout.addLayout(buttons)
+        layout.addWidget(self.table)
         self.set_connected(False)
 
     def set_connected(self, connected):
-        for b in (self.start_button, self.open_button):
-            b.setEnabled(connected)
+        self.start_button.setEnabled(connected)
         self._selection()
 
     def show_state(self, state):
         """`state.recordings` holds the recordings in progress and the recent ended ones,
         and arrives each window while one is in progress."""
-        current = {r["id"]: r for r in state["recordings"]}
-        ended = [
-            i
-            for i, r in self.recordings.items()
-            if r["state"] == "recording" and current.get(i, {"state": None})["state"] != "recording"
-        ]
-        self.recordings = current
-        for record_id in ended:
-            self.request_show(record_id, record_id=record_id)
+        self.recordings = {r["id"]: r for r in state["recordings"]}
         self.refresh()
 
     def refresh(self):
@@ -334,7 +275,6 @@ class RecordingsView(QWidget):
         connected = self.conn.client is not None
         r = self.recordings.get(key)
         self.stop_button.setEnabled(connected and r is not None and r["state"] == "recording")
-        self.show_button.setEnabled(connected and r is not None and r["state"] != "recording")
 
     def open_form(self):
         self.dialog = RecordDialog(self.processes, self)
@@ -346,15 +286,3 @@ class RecordingsView(QWidget):
 
     def stop_selected(self):
         self.conn.send("record_stop", record_id=selected_key(self.table))
-
-    def _open_dir(self):
-        path = QFileDialog.getExistingDirectory(self, "Recording directory")
-        if path:
-            self.request_show(path, dir=path)
-
-    def request_show(self, title, **target):
-        self.conn.send(
-            "record_show",
-            on_reply=lambda m: self.validation.show_table(title, m["table"]),
-            **target,
-        )
