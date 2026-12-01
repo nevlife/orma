@@ -4,99 +4,102 @@
 <meta charset="utf-8">
 <title>{{title}}</title>
 <style>
-body { font: 13px system-ui, sans-serif; margin: 20px; color: #222; background: #fff; }
-h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 16px; margin: 30px 0 6px; }
-h3 { font-size: 14px; margin: 16px 0 2px; }
-.info, .note { color: #555; max-width: 1100px; }
-.heat { display: grid; grid-template-columns: 240px 1fr; align-items: center; row-gap: 1px; }
+body { font: 14px system-ui, sans-serif; margin: 20px; color: #111; background: #fff; }
+h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 18px; margin: 30px 0 6px; }
+h3 { font-size: 16px; margin: 18px 0 2px; }
+.info, .note { color: #444; max-width: 1200px; }
+.bar { position: sticky; top: 0; background: #fff; z-index: 5; padding: 6px 0; border-bottom: 1px solid #ccc; font-size: 15px; }
+.bar button { font-size: 14px; margin-left: 10px; }
+.heatwrap { position: relative; }
+.heat { display: grid; grid-template-columns: 280px 1fr; align-items: center; row-gap: 2px; }
 .heat .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }
-.heat canvas { width: 100%; height: 13px; display: block; }
-.heat canvas.axis { height: 28px; }
+.heat .label.on { background: #111; color: #fff; }
+.heat canvas { width: 100%; height: 16px; display: block; cursor: crosshair; }
+.heat canvas.axis { height: 32px; cursor: default; }
+.vline { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid #000; pointer-events: none; display: none; }
+.cellbox { position: absolute; border: 2px solid #000; pointer-events: none; display: none; }
+.brush { position: absolute; top: 0; bottom: 0; background: rgba(0,0,0,0.15); pointer-events: none; display: none; }
 table { border-collapse: collapse; width: 100%; }
-th, td { border-bottom: 1px solid #eee; padding: 3px 6px; text-align: left; vertical-align: middle; }
+th, td { border-bottom: 1px solid #ddd; padding: 4px 6px; text-align: left; vertical-align: middle; }
 td.n { text-align: right; font-variant-numeric: tabular-nums; }
-tr.row { cursor: pointer; } tr.row:hover { background: #f6f6f6; }
-tr.row.open { background: #ececec; }
+tr.row { cursor: pointer; } tr.row:hover { background: #f2f2f2; } tr.row.open { background: #e6e6e6; }
 td canvas.spark { width: 360px; height: 34px; display: block; }
-.panel { padding: 4px 0 16px 16px; border-left: 3px solid #777; }
-.chart { display: grid; grid-template-columns: 280px 1fr 150px; align-items: center; }
-.chart canvas { width: 100%; height: 74px; display: block; }
+.panel { padding: 4px 0 16px 16px; border-left: 4px solid #555; }
+.chart { display: grid; grid-template-columns: 330px 1fr 170px; align-items: center; position: relative; }
+.chart canvas { width: 100%; height: 90px; display: block; cursor: crosshair; }
 .chart canvas.strip { height: 30px; }
-.chart .value { text-align: right; font-variant-numeric: tabular-nums; padding-left: 6px; }
+.chart .value { text-align: right; font-variant-numeric: tabular-nums; padding-left: 6px; font-size: 15px; font-weight: 600; }
 .chart .label { padding-right: 8px; overflow-wrap: anywhere; }
-.how { color: #666; margin: 0 0 4px; }
-.who { color: #333; margin: 8px 0 0; font-weight: 600; }
-.cursor { color: #333; font-variant-numeric: tabular-nums; min-height: 1.2em; margin-bottom: 2px; }
-.legend span.k { display: inline-block; width: 14px; height: 11px; margin: 0 4px 0 12px; vertical-align: middle; border: 1px solid #999; }
-#tip { position: fixed; pointer-events: none; background: #fff; border: 1px solid #999; padding: 6px 8px;
-  font-size: 12px; line-height: 1.45; box-shadow: 0 2px 8px rgba(0,0,0,.2); display: none; max-width: 560px; z-index: 9; }
-#tip b { font-weight: 600; } #tip .dim { color: #777; } #tip table td { border: 0; padding: 0 8px 0 0; }
+.how { margin: 2px 0 8px; background: #f2f2f2; border-collapse: collapse; width: auto; }
+.how td { border: 0; padding: 3px 10px; font-size: 15px; } .how td.to { font-weight: 700; }
+.who { margin: 10px 0 0; font-weight: 600; }
+.dim { color: #555; }
+.tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 0 5px; margin-right: 5px; border: 1px solid #111; border-radius: 3px; background: #fff; color: #111; vertical-align: 1px; }
+.tag.topic { background: #111; color: #fff; }
+.legend span.k { display: inline-block; width: 16px; height: 13px; margin: 0 4px 0 12px; vertical-align: middle; border: 1px solid #888; }
+#tip { position: fixed; pointer-events: none; background: #fff; border: 2px solid #111; padding: 10px 14px;
+  font-size: 20px; line-height: 1.5; box-shadow: 0 3px 12px rgba(0,0,0,.3); display: none; max-width: 760px; z-index: 9; }
+#tip .sec { margin-top: 10px; font-weight: 700; }
+#tip .dim { color: #555; }
+#tip .sw { display: inline-block; width: 20px; height: 18px; border: 1px solid #111; vertical-align: -3px; margin-right: 6px; }
+#tip table { border-collapse: collapse; } #tip td { border: 0; padding: 0 16px 0 0; font-size: 20px; }
 </style>
 </head>
 <body>
 <h1>orma 보고서: {{title}}</h1>
 <div class="info" id="info"></div>
-<div class="info" id="clock"></div>
+<div class="bar"><span id="range"></span><button id="reset">전체 보기</button>
+<span class="note"> 드래그: 구간 확대, 더블클릭: 전체 보기</span></div>
 
 <h2>1. 시스템 리소스</h2>
-<div class="note">그래프의 점 하나가 1초 window 하나다. 왼쪽은 눈금, 오른쪽은 커서 위치의 값이다.</div>
 <div id="system"></div>
 
-<h2>2. 프로세스별 CPU 사용률</h2>
-<div class="note legend">한 줄이 프로세스 하나, 한 칸이 1초다. 값은 CPU 코어 하나 기준 %다:
-<span class="k" style="background:#ffffff"></span>5 미만
-<span class="k" style="background:#c8c8c8"></span>5-25
-<span class="k" style="background:#707070"></span>25-50
-<span class="k" style="background:#fdd835"></span>50-75
-<span class="k" style="background:#fb8c00"></span>75-100
-<span class="k" style="background:#d50000"></span>100 이상(코어 하나 초과)
-<span class="k" style="background:repeating-linear-gradient(45deg,#fff 0 2px,#777 2px 3px)"></span>프로세스 없음.
-CPU를 많이 쓴 프로세스가 위에 온다. 칸 위에 커서를 올리면 그 1초의 값이 나온다.</div>
-<div id="procs" class="heat"></div>
+<h2>2. process CPU</h2>
+<div class="note legend">한 줄 = process 하나, 한 칸 = 1 s. 값 = CPU %(코어 1개 기준):
+<span class="k" style="background:#ffffff"></span>0~5
+<span class="k" style="background:#c8c8c8"></span>5~25
+<span class="k" style="background:#707070"></span>25~50
+<span class="k" style="background:#fdd835"></span>50~75
+<span class="k" style="background:#fb8c00"></span>75~100
+<span class="k" style="background:#d50000"></span>100 이상
+<span class="k" style="background:repeating-linear-gradient(45deg,#fff 0 2px,#555 2px 3px)"></span>process 없음</div>
+<div class="heatwrap" id="procwrap"><div id="procs" class="heat"></div></div>
 
-<h2>3. 토픽 발행 빈도</h2>
-<div class="note legend">한 줄이 토픽 하나, 한 칸이 1초다. 색은 그 토픽의 평소 빈도(중앙값) 대비 빈도다:
+<h2>3. topic Hz</h2>
+<div class="note legend">한 줄 = topic 하나, 한 칸 = 1 s. 색 = 평소 topic Hz(중앙값) 대비:
 <span class="k" style="background:#e0e0e0"></span>평소
 <span class="k" style="background:#fdd835"></span>90% 미만
-<span class="k" style="background:#fb8c00"></span>절반 미만
+<span class="k" style="background:#fb8c00"></span>50% 미만
 <span class="k" style="background:#d50000"></span>발행 없음
-<span class="k" style="background:repeating-linear-gradient(45deg,#fff 0 2px,#777 2px 3px)"></span>첫 발행 전.
-이벤트성 토픽(발행한 초가 절반 미만인 토픽): <span class="k" style="background:#222"></span>발행 <span class="k" style="background:#fff"></span>발행 없음.
-초당 몇 개 이하인 느린 토픽은 몇 초 동안의 평균으로 판정한다.
-빈도가 떨어진 시간이 긴 토픽이 위에 온다. 칸 위에 커서를 올리면 그 1초의 시스템, 발행자, 구독자별 수신 상태가 나온다.</div>
-<div id="topicheat" class="heat"></div>
+<span class="k" style="background:repeating-linear-gradient(45deg,#fff 0 2px,#555 2px 3px)"></span>첫 발행 전
+| 가끔 발행하는 topic: <span class="k" style="background:#222"></span>발행 있음 <span class="k" style="background:#fff"></span>발행 없음</div>
+<div class="heatwrap" id="topicwrap"><div id="topicheat" class="heat"></div></div>
 
-<h2>4. 토픽별 발행, 수신, 처리</h2>
-<div class="note">토픽을 누르면 세 질문이 순서대로 같은 시간축에 나온다. 빨간 띠는 그 토픽의 빈도가 절반 미만으로 떨어진 초다.</div>
-<table id="topics"><thead><tr><th>토픽</th><th>발행자</th><th>구독 수</th><th>평소 빈도(Hz)</th><th>떨어진 시간(s)</th><th>빈도 추이</th></tr></thead><tbody></tbody></table>
+<h2>4. topic별 발행, 수신, 처리</h2>
+<div class="note">topic을 누르면 열린다. 빨간 띠 = topic Hz가 평소의 50% 미만인 1 s 구간.</div>
+<table id="topics"><thead><tr><th>topic</th><th>발행 node</th><th>구독 수</th><th>평소 topic Hz</th><th>50% 미만 구간(s)</th><th>topic Hz 추이</th></tr></thead><tbody></tbody></table>
 <div id="tip"></div>
 
 <script>
 const D = {{data}};
-const T = D.t, N = T.length, END = T[N - 1] || 1;
-const HATCH = (() => {
-  const c = document.createElement("canvas"); c.width = c.height = 6;
-  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, 6, 6);
-  g.strokeStyle = "#777"; g.beginPath(); g.moveTo(0, 6); g.lineTo(6, 0); g.stroke();
-  return c;
-})();
+const T = D.t, N = T.length, I = D.info;
+const R = { a: 0, b: N };  // the shown windows [a, b)
+let hover = null;          // the window under the cursor
+const redraws = [];        // every view redraws itself on a range or cursor change
+
 const pad2 = n => String(n).padStart(2, "0");
 function wall(i) { const d = new Date((D.start + T[i]) * 1000); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; }
-function when(i) { return `시작 후 ${T[i].toFixed(0)} s, ${wall(i)}`; }
-const I = D.info;
-document.getElementById("info").textContent = `${I.host}, CPU ${I.cpus}개, 커널 ${I.kernel} | 기록 ${I.seconds} s, 종료 사유 ${I.end} | 수집 방식 ${I.method}, 종류 ${I.kind} | 이벤트 ${I.events}개, 유실 ${I.lost}개 | 찾지 못한 수집 지점: ${I.missing.join(", ") || "없음"}`;
-document.getElementById("clock").textContent = `${wall(0)}부터 ${wall(N - 1)}까지, 1초 window ${N}개.`;
-// System series names and units by the key report.py gives.
-const SYS = { cpu: [`관측 프로세스 CPU 합(CPU ${I.cpus}개 대비)`, "%"], clock: ["CPU 클럭 평균", "MHz"], temp: ["최고 온도", "C"],
-  "host:rx": ["네트워크 수신", "Mbit/s"], "host:tx": ["네트워크 송신", "Mbit/s"], collectd: ["orma-collectd CPU(코어 하나 대비)", "%"] };
-const GPU = { util: ["사용률", "%"], mem: ["메모리 사용", "%"], clock: ["클럭", "MHz"], power: ["전력", "W"] };
-D.system.forEach(s => {
-  const g = s.key.split(":");
-  [s.name, s.unit] = g[0] === "gpu" ? [`GPU ${g[1]} ${GPU[g[2]][0]}`, GPU[g[2]][1]] : SYS[s.key];
-});
-function fmt(v) { return v == null ? "-" : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2); }
-function at(a, i) { return a ? a[i] : null; }
+function when(i) { return `${wall(i)} (시작 후 ${T[i].toFixed(0)} s)`; }
+function fmt(v) { return v == null ? "값 없음" : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2); }
 function esc(s) { return String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]); }
+function tag(kind, name) { return `<span class="tag ${kind}">${kind}</span>${esc(name)}`; }
+function nodeName(n) { return n.startsWith("/") ? n.slice(1) : n; }
+
+document.getElementById("info").textContent = `${I.host}, CPU ${I.cpus}개, 커널 ${I.kernel} | 기록 ${I.seconds} s (${wall(0)} ~ ${wall(N - 1)}), 종료 사유 ${I.end} | 수집 방식 ${I.method}, 종류 ${I.kind} | 이벤트 ${I.events}개, 유실 ${I.lost}개 | 찾지 못한 수집 지점: ${I.missing.join(", ") || "없음"}`;
+const SYS = { cpu: [`관측 process CPU 합 (CPU ${I.cpus}개 대비)`, "%"], clock: ["CPU 클럭 평균", "MHz"], temp: ["최고 온도", "C"],
+  "host:rx": ["네트워크 수신", "Mbit/s"], "host:tx": ["네트워크 송신", "Mbit/s"], collectd: ["orma-collectd CPU (코어 1개 기준)", "%"] };
+const GPU = { util: ["사용률", "%"], mem: ["메모리 사용", "%"], clock: ["클럭", "MHz"], power: ["전력", "W"] };
+D.system.forEach(s => { const g = s.key.split(":"); [s.name, s.unit] = g[0] === "gpu" ? [`GPU ${g[1]} ${GPU[g[2]][0]}`, GPU[g[2]][1]] : SYS[s.key]; });
 
 function canvas(cls) { const c = document.createElement("canvas"); if (cls) c.className = cls; return c; }
 function fit(c) {
@@ -105,243 +108,293 @@ function fit(c) {
   const g = c.getContext("2d"); g.setTransform(s, 0, 0, s, 0, 0);
   return [g, r.width, r.height];
 }
-function step() { for (const s of [10, 30, 60, 120, 300, 600, 1800, 3600]) if (END / s <= 10) return s; return 7200; }
-function ticks() { const s = step(), out = []; for (let t = 0; t <= END; t += s) out.push(t); return out; }
-function xOf(t, x0, w) { return x0 + t / END * w; }
-function index(e, c, x0) {
-  const b = c.getBoundingClientRect(), w = b.width - x0;
-  return Math.min(N - 1, Math.max(0, Math.floor((e.clientX - b.left - x0) / w * N)));
+const HATCH = (() => {
+  const c = document.createElement("canvas"); c.width = c.height = 6;
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, 6, 6);
+  g.strokeStyle = "#555"; g.beginPath(); g.moveTo(0, 6); g.lineTo(6, 0); g.stroke();
+  return c;
+})();
+function ticks() {
+  const t0 = T[R.a], t1 = T[R.b - 1], span = Math.max(1, t1 - t0);
+  let s = 1; for (const c of [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600]) { s = c; if (span / c <= 10) break; }
+  const out = []; for (let t = Math.ceil(t0 / s) * s; t <= t1; t += s) out.push(t);
+  return out;
 }
+function xOfT(t, x0, w) { return x0 + (t - T[R.a] + 0.5) / (R.b - R.a) * w; }
+function xOfI(i, x0, w) { return x0 + (i - R.a + 0.5) / (R.b - R.a) * w; }
+function idxAt(e, c, x0) {
+  const b = c.getBoundingClientRect(), w = b.width - x0;
+  return Math.min(R.b - 1, Math.max(R.a, R.a + Math.floor((e.clientX - b.left - x0) / w * (R.b - R.a))));
+}
+function redraw() {
+  document.getElementById("range").textContent = `보이는 구간: ${wall(R.a)} ~ ${wall(R.b - 1)} (${R.b - R.a} s)` + (hover == null ? "" : ` | 커서: ${when(hover)}`);
+  redraws.forEach(f => f());
+}
+function setRange(a, b) { R.a = Math.max(0, a); R.b = Math.min(N, b); redraw(); }
+document.getElementById("reset").onclick = () => setRange(0, N);
 
 // Tooltip.
 const tip = document.getElementById("tip");
 function show(e, html) {
   tip.innerHTML = html; tip.style.display = "block";
   const w = tip.offsetWidth, h = tip.offsetHeight;
-  tip.style.left = Math.min(e.clientX + 14, innerWidth - w - 8) + "px";
-  tip.style.top = (e.clientY + 14 + h > innerHeight ? e.clientY - h - 10 : e.clientY + 14) + "px";
+  tip.style.left = (e.clientX + 24 + w > innerWidth ? Math.max(4, e.clientX - w - 24) : e.clientX + 24) + "px";
+  tip.style.top = Math.max(4, Math.min(e.clientY + 18, innerHeight - h - 8)) + "px";
 }
 function hide() { tip.style.display = "none"; }
-function sysLine(i) {
-  return D.system.filter(s => s.key !== "collectd").map(s => `${esc(s.name)} <b>${fmt(s.values[i])}</b> ${esc(s.unit)}`).join(", ");
-}
-function procLine(p, i) {
-  if (p == null) return "프로세스 기록 없음";
-  const q = D.processes[p];
-  return `${esc(q.name)}: CPU <b>${fmt(q.cpu[i])}</b> %, RSS ${fmt(q.rss[i])} MiB`;
+function sysRows(i) {
+  return D.system.filter(s => s.key !== "collectd").map(s => `<tr><td>${esc(s.name)}</td><td><b>${fmt(s.values[i])}</b> ${esc(s.unit)}</td></tr>`).join("");
 }
 
-// Heatmaps: one row per entity, a time axis above and below.
-function axisRow(parent) {
-  parent.append(document.createElement("div"));
-  const c = canvas("axis"); parent.append(c);
-  requestAnimationFrame(() => {
-    const [g, w, h] = fit(c);
-    g.fillStyle = "#666"; g.font = "11px system-ui"; g.strokeStyle = "#999";
-    ticks().forEach(t => {
-      const x = xOf(t, 0, w); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 5); g.stroke();
-      const i = Math.min(N - 1, T.findIndex(v => v >= t));
-      g.textAlign = t === 0 ? "left" : x > w - 30 ? "right" : "center";
-      g.fillText(`${t} s`, x, 15); g.fillStyle = "#999"; g.fillText(wall(Math.max(0, i)), x, 26); g.fillStyle = "#666";
-    });
+// Mouse on a time view: cursor, drag to zoom, double click for the whole recording.
+function timeMouse(c, x0, onHover, onLeave) {
+  let down = null;
+  const brush = document.createElement("div"); brush.className = "brush";
+  const host = c.closest(".heatwrap") || c.parentElement; host.append(brush);
+  c.addEventListener("mousedown", e => { down = idxAt(e, c, x0); e.preventDefault(); });
+  c.addEventListener("mousemove", e => {
+    const i = idxAt(e, c, x0);
+    if (down != null && i !== down) {
+      const hb = host.getBoundingClientRect(), cb = c.getBoundingClientRect(), w = cb.width - x0;
+      const l = Math.min(i, down), r = Math.max(i, down) + 1;
+      brush.style.left = (cb.left - hb.left + x0 + (l - R.a) / (R.b - R.a) * w) + "px";
+      brush.style.width = ((r - l) / (R.b - R.a) * w) + "px"; brush.style.display = "block";
+    }
+    hover = i; redraw(); onHover(e, i);
   });
+  c.addEventListener("mouseup", e => {
+    const i = idxAt(e, c, x0); brush.style.display = "none";
+    if (down != null && Math.abs(i - down) >= 2) setRange(Math.min(i, down), Math.max(i, down) + 1);
+    down = null;
+  });
+  c.addEventListener("mouseleave", () => { brush.style.display = "none"; down = null; hover = null; redraw(); onLeave(); });
+  c.addEventListener("dblclick", () => setRange(0, N));
 }
-function heatRow(parent, label, values, color, tipOf) {
-  const l = document.createElement("div"); l.className = "label"; l.textContent = label; l.title = label;
-  const c = canvas(); parent.append(l, c);
-  requestAnimationFrame(() => {
-    const [g, w, h] = fit(c), cw = w / N, hatch = g.createPattern(HATCH, "repeat");
-    values.forEach((v, i) => { const col = color(v); g.fillStyle = col === null ? hatch : col; g.fillRect(i * cw, 0, Math.ceil(cw), h); });
-    g.strokeStyle = "rgba(0,0,0,0.12)";
-    ticks().forEach(t => { const x = xOf(t, 0, w); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); });
+
+// Heatmaps.
+function heat(wrapId, gridId, rows, color, tipOf) {
+  const wrap = document.getElementById(wrapId), grid = document.getElementById(gridId);
+  const vline = document.createElement("div"); vline.className = "vline";
+  const box = document.createElement("div"); box.className = "cellbox";
+  wrap.append(vline, box);
+  const axes = [];
+  const axis = () => { grid.append(document.createElement("div")); const c = canvas("axis"); grid.append(c); axes.push(c); };
+  axis();
+  const cells = rows.map(r => {
+    const l = document.createElement("div"); l.className = "label"; l.innerHTML = r.label; l.title = l.textContent;
+    const c = canvas(); grid.append(l, c);
+    timeMouse(c, 0, (e, i) => {
+      l.classList.add("on");
+      const cb = c.getBoundingClientRect(), wb = wrap.getBoundingClientRect(), cw = cb.width / (R.b - R.a);
+      box.style.left = (cb.left - wb.left + (i - R.a) * cw - 2) + "px"; box.style.top = (cb.top - wb.top - 2) + "px";
+      box.style.width = Math.max(cw, 2) + "px"; box.style.height = cb.height + "px"; box.style.display = "block";
+      show(e, tipOf(r, i));
+    }, () => { l.classList.remove("on"); box.style.display = "none"; hide(); });
+    return { c, r };
   });
-  c.addEventListener("mousemove", e => show(e, tipOf(index(e, c, 0))));
-  c.addEventListener("mouseleave", hide);
+  axis();
+  const drawAxis = c => {
+    const [g, w] = fit(c);
+    g.font = "12px system-ui"; g.strokeStyle = "#555";
+    ticks().forEach(t => {
+      const x = xOfT(t, 0, w), i = T.findIndex(v => v >= t);
+      g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 6); g.stroke();
+      g.textAlign = x < 30 ? "left" : x > w - 30 ? "right" : "center";
+      g.fillStyle = "#111"; g.fillText(wall(i), x, 18); g.fillStyle = "#666"; g.fillText(`${t} s`, x, 30);
+    });
+  };
+  let shown = null;
+  redraws.push(() => {
+    const key = R.a + ":" + R.b;
+    if (shown !== key) {
+      shown = key; axes.forEach(drawAxis);
+      cells.forEach(({ c, r }) => {
+        const [g, w, h] = fit(c), cw = w / (R.b - R.a), hatch = g.createPattern(HATCH, "repeat");
+        for (let i = R.a; i < R.b; i++) { const col = color(r.values[i]); g.fillStyle = col === null ? hatch : col; g.fillRect((i - R.a) * cw, 0, Math.ceil(cw), h); }
+        g.strokeStyle = "rgba(0,0,0,0.15)";
+        ticks().forEach(t => { const x = xOfT(t, 0, w); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); });
+      });
+    }
+    if (hover == null || !cells.length) { vline.style.display = "none"; return; }
+    const cb = cells[0].c.getBoundingClientRect(), wb = wrap.getBoundingClientRect();
+    vline.style.left = (cb.left - wb.left + xOfI(hover, 0, cb.width)) + "px"; vline.style.display = "block";
+  });
 }
 function cpuColor(v) {
   if (v == null) return null;
   return v < 5 ? "#ffffff" : v < 25 ? "#c8c8c8" : v < 50 ? "#707070" : v < 75 ? "#fdd835" : v < 100 ? "#fb8c00" : "#d50000";
 }
 const STATE = { "-1": null, 0: "#e0e0e0", 1: "#fdd835", 2: "#fb8c00", 3: "#d50000", 4: "#222222", 5: "#ffffff" };
-const STATE_NAME = { "-1": "첫 발행 전", 0: "평소", 1: "평소의 90% 미만", 2: "평소의 절반 미만", 3: "발행 없음", 4: "발행(이벤트성 토픽)", 5: "이 1초에 발행 없음(이벤트성 토픽)" };
-// Subscriber verdicts, as report.py `verdicts` names them.
+const STATE_NAME = { "-1": "첫 발행 전", 0: "평소", 1: "평소의 90% 미만", 2: "평소의 50% 미만", 3: "발행 없음", 4: "발행 있음 (가끔 발행하는 topic)", 5: "발행 없음 (가끔 발행하는 topic)" };
 const VERDICT = { "-1": null, 0: "#e0e0e0", 1: "#9e9e9e", 2: "#fb8c00", 3: "#000000", 4: "#d50000" };
-const VERDICT_NAME = { "-1": "값 없음", 0: "발행된 만큼 수신", 1: "발행 자체가 적음", 2: "밀림: 발행의 절반 미만 수신, 손실 없음",
-  3: "몰림: 발행의 1.5배 넘게 수신(쌓인 메시지를 한꺼번에 수신)", 4: "버려짐: 2초 이상 연속 손실" };
+const VERDICT_NAME = { "-1": "값 없음", 0: "정상: 발행한 만큼 수신", 1: "발행이 적음", 2: "밀림: recv Hz < 발행의 50%, lost 없음",
+  3: "몰림: recv Hz > 발행의 1.5배 (쌓였다가 한꺼번에 수신)", 4: "버려짐: lost가 2 s 이상 연속" };
+function swatch(col) { return `<span class="sw" style="background:${col == null ? "repeating-linear-gradient(45deg,#fff 0 3px,#555 3px 4px)" : col}"></span>`; }
 
-// Line charts with a scale on the left, a time axis below, dip bands and a cursor.
-const X0 = 46;
-function line(c, series, dips, cursor, unit, bare) {
-  const x0 = bare ? 0 : X0, [g, w0, h0] = fit(c), w = w0 - x0, h = h0 - (bare ? 0 : 14);
-  g.clearRect(0, 0, w0, h0);
-  const cw = w / N;
-  g.fillStyle = "rgba(213,0,0,0.13)";
-  (dips || []).forEach(i => g.fillRect(x0 + i * cw, 0, Math.ceil(cw), h));
+// Line charts: scale on the left, time below, red bands for dips, the cursor with a dot on the value.
+const X0 = 54;
+function line(c, series, dips, unit, bare) {
+  const x0 = bare ? 0 : X0, [g, w0, h0] = fit(c), w = w0 - x0, h = h0 - (bare ? 0 : 16);
+  const n = R.b - R.a, cw = w / n;
+  g.fillStyle = "rgba(213,0,0,0.15)";
+  (dips || []).forEach(i => { if (i >= R.a && i < R.b) g.fillRect(x0 + (i - R.a) * cw, 0, Math.max(1, cw), h); });
   let top = 0;
-  series.forEach(s => (s.values || []).forEach(v => { if (v != null && v > top) top = v; }));
+  series.forEach(s => { if (s.values) for (let i = R.a; i < R.b; i++) { const v = s.values[i]; if (v != null && v > top) top = v; } });
   top = top || 1;
-  g.font = "10px system-ui"; g.fillStyle = "#777"; g.strokeStyle = "#e4e4e4"; g.textAlign = "right";
+  const y = v => h - 3 - v / top * (h - 10);
   if (!bare) {
-    [0, 0.5, 1].forEach(f => {
-      const y = h - 2 - f * (h - 8);
-      g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + w, y); g.stroke();
-      g.fillText(fmt(top * f), x0 - 4, y + 3);
-    });
-    g.save(); g.translate(9, h / 2); g.rotate(-Math.PI / 2); g.textAlign = "center"; g.fillText(unit || "", 0, 0); g.restore();
-    g.textAlign = "center"; g.strokeStyle = "#bbb";
+    g.font = "12px system-ui"; g.fillStyle = "#333"; g.strokeStyle = "#e0e0e0"; g.textAlign = "right";
+    [0, 0.5, 1].forEach(f => { const yy = y(top * f); g.beginPath(); g.moveTo(x0, yy); g.lineTo(x0 + w, yy); g.stroke(); g.fillText(fmt(top * f), x0 - 4, yy + 4); });
+    g.strokeStyle = "#888";
     ticks().forEach(t => {
-      const x = xOf(t, x0, w); g.beginPath(); g.moveTo(x, h); g.lineTo(x, h + 3); g.stroke();
-      g.textAlign = t === 0 ? "left" : x > x0 + w - 20 ? "right" : "center"; g.fillText(`${t} s`, x, h0 - 1);
+      const x = xOfT(t, x0, w); g.beginPath(); g.moveTo(x, h); g.lineTo(x, h + 4); g.stroke();
+      g.textAlign = x < x0 + 30 ? "left" : x > x0 + w - 30 ? "right" : "center"; g.fillText(wall(T.findIndex(v => v >= t)), x, h0 - 2);
     });
   }
   series.forEach(s => {
     if (!s.values) return;
-    g.strokeStyle = s.color || "#111"; g.lineWidth = s.width || 1.2; g.setLineDash(s.dash || []); g.beginPath();
+    g.strokeStyle = s.color || "#111"; g.lineWidth = n < 120 ? 2 : 1.2; g.setLineDash(s.dash || []); g.beginPath();
     let pen = false;
-    s.values.forEach((v, i) => {
-      if (v == null) { pen = false; return; }
-      const x = x0 + (i + 0.5) * cw, y = h - 2 - v / top * (h - 8);
-      pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true;
-    });
+    for (let i = R.a; i < R.b; i++) {
+      const v = s.values[i]; if (v == null) { pen = false; continue; }
+      const x = x0 + (i - R.a + 0.5) * cw; pen ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); pen = true;
+      if (n < 120 && !s.dash) g.fillRect(x - 1.5, y(v) - 1.5, 3, 3);
+    }
     g.stroke(); g.setLineDash([]);
   });
-  if (cursor != null) { g.strokeStyle = "#222"; g.lineWidth = 1; g.beginPath(); g.moveTo(x0 + (cursor + 0.5) * cw, 0); g.lineTo(x0 + (cursor + 0.5) * cw, h); g.stroke(); }
+  if (hover != null && hover >= R.a && hover < R.b && !bare) {
+    const x = x0 + (hover - R.a + 0.5) * cw;
+    g.strokeStyle = "#000"; g.lineWidth = 1; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke();
+    series.forEach(s => { const v = s.values && s.values[hover]; if (v == null || s.dash) return;
+      g.fillStyle = "#000"; g.beginPath(); g.arc(x, y(v), 4.5, 0, 7); g.fill(); g.fillStyle = "#fff"; g.beginPath(); g.arc(x, y(v), 2, 0, 7); g.fill(); });
+  }
 }
-function strip(c, values, colors, cursor) {
-  const [g, w0, h0] = fit(c), w = w0 - X0, h = h0 - 4, cw = w / N, hatch = g.createPattern(HATCH, "repeat");
-  values.forEach((v, i) => { const col = colors[v]; g.fillStyle = col == null ? hatch : col; g.fillRect(X0 + i * cw, 2, Math.ceil(cw), h); });
-  if (cursor != null) { g.strokeStyle = "#222"; g.beginPath(); g.moveTo(X0 + (cursor + 0.5) * cw, 0); g.lineTo(X0 + (cursor + 0.5) * cw, h0); g.stroke(); }
+function strip(c, values, colors) {
+  const [g, w0, h0] = fit(c), w = w0 - X0, n = R.b - R.a, cw = w / n, hatch = g.createPattern(HATCH, "repeat");
+  for (let i = R.a; i < R.b; i++) { const col = colors[values[i]]; g.fillStyle = col == null ? hatch : col; g.fillRect(X0 + (i - R.a) * cw, 2, Math.ceil(cw), h0 - 4); }
+  if (hover != null && hover >= R.a && hover < R.b) { const x = X0 + (hover - R.a + 0.5) * cw; g.strokeStyle = "#000"; g.lineWidth = 2; g.strokeRect(x - cw / 2 - 1, 0, Math.max(cw, 2) + 2, h0); }
 }
 
-// A group of charts sharing one cursor. A row is {head}, {how}, {who}, or a chart:
-// {name, unit, series: [{values, color, dash}], value(i)} or {name, strip, colors, names}.
-function chartGroup(parent, rows, dips) {
-  const head = document.createElement("div"); head.className = "cursor"; parent.append(head);
-  const charts = [];
+// Chart rows: {head}, {how}, {who (html)}, a line {name (html), unit, series, value(i)} or a strip {name, strip, colors, names}.
+function charts(parent, rows, dips) {
+  const list = [];
   rows.forEach(r => {
-    for (const k of ["head", "how", "who"]) if (r[k]) {
-      const e = document.createElement(k === "head" ? "h3" : "div"); if (k !== "head") e.className = k;
-      e.textContent = r[k]; parent.append(e); return;
+    if (r.head) { const e = document.createElement("h3"); e.textContent = r.head; parent.append(e); return; }
+    if (r.how) {
+      const e = document.createElement("table"); e.className = "how";
+      r.how.split("\n").forEach(row => { const [a, b] = row.split("→>"); const tr = e.insertRow();
+        tr.insertCell().textContent = a.trim(); tr.insertCell().textContent = "→"; const c = tr.insertCell(); c.className = "to"; c.textContent = b.trim(); });
+      parent.append(e); return;
     }
+    if (r.who) { const e = document.createElement("div"); e.className = "who"; e.innerHTML = r.who; parent.append(e); return; }
     const box = document.createElement("div"); box.className = "chart";
-    const l = document.createElement("div"); l.className = "label"; l.textContent = r.name;
+    const l = document.createElement("div"); l.className = "label"; l.innerHTML = r.name + (r.unit ? ` <span class="dim">(${esc(r.unit)})</span>` : "");
     const c = canvas(r.strip ? "strip" : ""); const v = document.createElement("div"); v.className = "value";
-    box.append(l, c, v); parent.append(box); charts.push({ c, v, r });
+    box.append(l, c, v); parent.append(box); list.push({ c, v, r });
+    timeMouse(c, X0, () => {}, () => {});
   });
-  const draw = cursor => {
-    head.textContent = cursor == null ? "그래프 위에 커서를 올리면 모든 줄의 같은 시점 값이 나온다." : when(cursor);
-    charts.forEach(({ c, v, r }) => {
-      if (r.strip) { strip(c, r.strip, r.colors, cursor); v.textContent = cursor == null ? "" : r.names[r.strip[cursor]]; return; }
-      line(c, r.series, dips, cursor, r.unit);
-      v.textContent = cursor == null ? "" : r.value ? r.value(cursor) : `${fmt(at(r.series[0].values, cursor))} ${r.unit}`;
-    });
-  };
-  charts.forEach(({ c, r }) => {
-    c.addEventListener("mousemove", e => draw(index(e, c, X0)));
-    c.addEventListener("mouseleave", () => draw(null));
-  });
-  requestAnimationFrame(() => draw(null));
+  redraws.push(() => list.forEach(({ c, v, r }) => {
+    if (!c.isConnected || c.offsetParent === null) return;
+    if (r.strip) { strip(c, r.strip, r.colors); v.textContent = hover == null ? "" : r.names[r.strip[hover]]; return; }
+    line(c, r.series, dips, r.unit);
+    v.textContent = hover == null ? "" : r.value ? r.value(hover) : `${fmt(r.series[0].values[hover])} ${r.unit}`;
+  }));
 }
 
 // 1. System.
-chartGroup(document.getElementById("system"), D.system.map(s => ({ name: s.name, unit: s.unit, series: [{ values: s.values }] })), []);
+charts(document.getElementById("system"), D.system.map(s => ({ name: esc(s.name), unit: s.unit, series: [{ values: s.values }] })), []);
 
 // 2. Processes.
-const procs = document.getElementById("procs");
-axisRow(procs);
-D.processes.forEach((p, k) => heatRow(procs, p.name, p.cpu, cpuColor, i => {
-  const others = D.processes.map((q, j) => [j, q.cpu[i] || 0]).filter(([j]) => j !== k).sort((a, b) => b[1] - a[1]).slice(0, 3);
-  return `<b>${esc(p.name)}</b> <span class="dim">${when(i)}</span><br>` +
-    (p.cpu[i] == null ? "이 1초에 프로세스 없음" : `CPU <b>${fmt(p.cpu[i])}</b> %(코어 하나 대비), RSS ${fmt(p.rss[i])} MiB`) +
-    (p.nodes.length ? `<br><span class="dim">노드:</span> ${esc(p.nodes.join(", "))}` : "") +
-    `<br><span class="dim">CPU를 많이 쓴 다른 프로세스:</span> ${others.map(([j, v]) => `${esc(D.processes[j].name)} ${fmt(v)} %`).join(", ")}` +
-    `<br><span class="dim">시스템:</span> ${sysLine(i)}`;
-}));
-axisRow(procs);
+heat("procwrap", "procs", D.processes.map(p => ({ label: esc(p.name), values: p.cpu, p })), cpuColor, (r, i) => {
+  const p = r.p, others = D.processes.filter(q => q !== p).map(q => [q, q.cpu[i] || 0]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  return `${tag("process", p.name)}<br><span class="dim">${when(i)}</span><br>${swatch(cpuColor(p.cpu[i]))}` +
+    (p.cpu[i] == null ? "process 없음" : `CPU <b>${fmt(p.cpu[i])}</b> % (코어 1개 기준)<br>RSS ${fmt(p.rss[i])} MiB`) +
+    (p.nodes.length ? `<div class="sec">node</div>${p.nodes.map(n => esc(nodeName(n))).join("<br>")}` : "") +
+    `<div class="sec">CPU를 많이 쓴 다른 process</div><table>${others.map(([q, v]) => `<tr><td>${esc(q.name)}</td><td><b>${fmt(v)}</b> %</td></tr>`).join("")}</table>` +
+    `<div class="sec">시스템</div><table>${sysRows(i)}</table>`;
+});
 
 // 3. Topic rates.
-function topicTip(t, i) {
-  let s = `<b>${esc(t.name)}</b> <span class="dim">${when(i)}</span><br>` +
-    `빈도 <b>${fmt(t.hz[i])}</b> Hz, 평소 ${t.median} Hz: ${STATE_NAME[t.states[i]]}` +
-    `<br><span class="dim">시스템:</span> ${sysLine(i)}`;
+heat("topicwrap", "topicheat", D.topics.map(t => ({ label: esc(t.name), values: t.states, t })), v => STATE[v], (r, i) => {
+  const t = r.t;
+  let s = `${tag("topic", t.name)}<br><span class="dim">${when(i)}</span><br>${swatch(STATE[t.states[i]])}<b>${STATE_NAME[t.states[i]]}</b>` +
+    `<br>topic Hz <b>${fmt(t.hz[i])}</b> (평소 ${t.median})`;
   t.publishers.forEach(p => {
-    s += `<br><span class="dim">발행자</span> ${esc(p.node)}: ${procLine(p.proc, i)}`;
-    p.callbacks.forEach(c => { s += `<br>&nbsp;&nbsp;${esc(c.name)}: 최장 실행 <b>${fmt(c.max[i])}</b> ms, ${fmt(c.hz[i])} Hz`; });
+    s += `<div class="sec">발행 ${tag("node", nodeName(p.node))}</div>`;
+    if (p.proc != null) s += `process CPU <b>${fmt(D.processes[p.proc].cpu[i])}</b> %<br>`;
+    p.callbacks.forEach(c => { s += `${tag("callback", c.label)}<br>&nbsp;&nbsp;callback max duration <b>${fmt(c.max[i])}</b> ms<br>&nbsp;&nbsp;callback Hz <b>${fmt(c.hz[i])}</b><br>`; });
   });
   if (t.subscribers.length) {
-    s += `<br><span class="dim">구독(수신 빈도와 발행 대비 비율, 손실, 발행부터 take까지 최장 시간, 판정):</span><table>`;
+    s += `<div class="sec">구독</div><table><tr class="dim"><td>node</td><td>recv Hz</td><td>lost</td><td>판정</td></tr>`;
     t.subscribers.forEach(u => {
-      const share = t.hz[i] ? ` (${(100 * (u.recv[i] || 0) / t.hz[i]).toFixed(0)}%)` : "";
-      s += `<tr><td>${esc(u.node)}</td><td>${fmt(u.recv[i])} Hz${share}</td><td>손실 ${u.lost[i] == null ? "-" : u.lost[i]}</td>` +
-        `<td>${fmt(u.hop[i])} ms</td><td>${VERDICT_NAME[u.verdict[i]]}</td></tr>`;
+      s += `<tr><td>${esc(nodeName(u.node))}</td><td><b>${fmt(u.recv[i])}</b></td><td>${u.lost[i] == null ? "값 없음" : u.lost[i] + "개"}</td><td>${swatch(VERDICT[u.verdict[i]])}${VERDICT_NAME[u.verdict[i]].split(":")[0]}</td></tr>`;
     });
     s += "</table>";
-  }
-  return s;
-}
-const theat = document.getElementById("topicheat");
-axisRow(theat);
-D.topics.forEach(t => heatRow(theat, t.name, t.states, v => STATE[v], i => topicTip(t, i)));
-axisRow(theat);
+  } else s += `<div class="sec">구독</div>기록된 구독 없음`;
+  return s + `<div class="sec">시스템</div><table>${sysRows(i)}</table>`;
+});
 
 // 4. Topic table and panels.
 function panelRows(t) {
-  const rows = [];
-  rows.push({ head: "1. 평소대로 발행됐나" });
-  rows.push({ how: "빈도가 떨어진 시점에 발행 프로세스의 CPU나 발행 콜백의 실행 시간이 커졌으면 발행 쪽이 바빴던 것이다. 입력 토픽의 빈도가 먼저 떨어졌으면 upstream을 본다. 점선은 평소 빈도다." });
-  rows.push({ name: `${t.name} 발행 빈도`, unit: "Hz",
-    series: [{ values: t.hz }, { values: t.hz.map(() => t.median), color: "#888", dash: [4, 3] }],
-    value: i => `${fmt(t.hz[i])} Hz(평소 ${t.median})` });
+  const rows = [{ head: "1. 평소대로 발행됐나" },
+    { how: "topic Hz ↓  +  process CPU ↑ →> 발행 쪽 바쁨\ntopic Hz ↓  +  callback max duration ↑ →> 발행 callback 느림\ntopic Hz ↓  +  입력 topic Hz ↓ (먼저) →> upstream 문제" },
+    { name: `${tag("topic", t.name)} topic Hz<br><span class="dim">점선 = 평소</span>`, unit: "Hz",
+      series: [{ values: t.hz }, { values: t.hz.map(() => t.median), color: "#888", dash: [5, 4] }], value: i => `${fmt(t.hz[i])} Hz` }];
   t.publishers.forEach(p => {
-    rows.push({ who: `발행자 ${p.node}` });
-    if (p.proc != null) rows.push({ name: `프로세스 ${D.processes[p.proc].name} CPU`, unit: "코어 %", series: [{ values: D.processes[p.proc].cpu, color: "#d50000" }] });
+    rows.push({ who: `발행 ${tag("node", nodeName(p.node))}` });
+    if (p.proc != null) rows.push({ name: `${tag("process", D.processes[p.proc].name)} CPU`, unit: "%", series: [{ values: D.processes[p.proc].cpu, color: "#d50000" }] });
     p.callbacks.forEach(c => {
-      rows.push({ name: `${c.name}: 1초 안 최장 실행 시간`, unit: "ms", series: [{ values: c.max }] });
-      rows.push({ name: `${c.name}: 초당 실행 횟수`, unit: "Hz", series: [{ values: c.hz }] });
+      rows.push({ name: `${tag("callback", c.label)} max duration (1 s 구간)`, unit: "ms", series: [{ values: c.max }] });
+      rows.push({ name: `${tag("callback", c.label)} callback Hz`, unit: "Hz", series: [{ values: c.hz }] });
     });
-    if (!p.callbacks.length) rows.push({ how: "이 토픽을 발행하는 콜백은 기록에 없다." });
-    p.upstream.forEach(u => rows.push({ name: `입력 ${u.name} 빈도`, unit: "Hz", series: [{ values: u.hz }] }));
+    if (!p.callbacks.length) rows.push({ who: "발행 callback: 기록 없음" });
+    p.upstream.forEach(u => rows.push({ name: `입력 ${tag("topic", u.name)} topic Hz`, unit: "Hz", series: [{ values: u.hz }] }));
   });
-  rows.push({ head: "2. 구독마다 고르게 받았나" });
-  rows.push({ how: "회색 점선은 발행 빈도, 검정 선은 수신 빈도다. 그 아래 판정 띠의 색: 연회색 발행된 만큼 수신, 진회색 발행 자체가 적음, 주황 밀림, 검정 몰림(쌓인 메시지를 한꺼번에 수신), 빨강 버려짐. 발행부터 take까지의 시간이 몇 초에 걸쳐 커지면 메시지가 큐에서 기다린 것이다." });
-  if (!t.subscribers.length) rows.push({ how: "기록된 구독이 없다." });
+  rows.push({ head: "2. 구독마다 제대로 받았나" },
+    { how: "recv Hz = 발행 topic Hz →> 정상\nrecv Hz ↓  +  lost 없음 →> 밀림 (주황)\nrecv Hz 0 → recv Hz > 발행  +  transport latency ↑ →> 쌓였다가 몰림 (검정)\nrecv Hz ↓  +  lost 2 s 이상 연속 →> 버려짐 (빨강)" });
+  if (!t.subscribers.length) rows.push({ who: "기록된 구독 없음" });
   t.subscribers.forEach(u => {
-    rows.push({ who: `구독 노드 ${u.node}` });
-    rows.push({ name: "수신 빈도와 발행 빈도", unit: "Hz", series: [{ values: t.hz, color: "#888", dash: [4, 3] }, { values: u.recv }],
+    rows.push({ who: `구독 ${tag("node", nodeName(u.node))}` });
+    rows.push({ name: "recv Hz<br><span class=\"dim\">점선 = 발행 topic Hz</span>", unit: "Hz", series: [{ values: t.hz, color: "#888", dash: [5, 4] }, { values: u.recv }],
       value: i => `${fmt(u.recv[i])} / ${fmt(t.hz[i])} Hz` });
-    rows.push({ name: "판정", strip: u.verdict, colors: VERDICT, names: VERDICT_NAME });
-    rows.push({ name: "발행부터 take까지 최장 시간", unit: "ms", series: [{ values: u.hop }] });
+    rows.push({ name: "판정", strip: u.verdict, colors: VERDICT, names: Object.fromEntries(Object.entries(VERDICT_NAME).map(([k, v]) => [k, v.split(":")[0]])) });
+    rows.push({ name: "transport max latency (발행 → take, 1 s 구간)", unit: "ms", series: [{ values: u.hop }] });
   });
-  rows.push({ head: "3. 도착한 뒤 제때 처리했나" });
-  rows.push({ how: "손실은 발행됐지만 take되지 않은 메시지 수다(큐가 넘친 경우). take부터 콜백까지는 take한 메시지가 콜백 시작을 기다린 시간이다. 콜백 실행이 길면 다음 take가 늦어진다. 1초에만 있는 손실은 window 경계 오차일 가능성이 있어 판정에 넣지 않는다." });
+  rows.push({ head: "3. 받은 뒤 제때 처리했나" },
+    { how: "lost > 0 (2 s 이상 연속) →> 큐 넘침\ntake → callback max wait ↑ →> callback 시작이 늦음\ncallback max duration ↑ →> 다음 take가 늦어짐\nlost 1 s에만 있음 →> window 경계 오차일 가능성" });
   t.subscribers.forEach(u => {
-    rows.push({ who: `구독 노드 ${u.node}` + (u.proc != null ? `, 프로세스 ${D.processes[u.proc].name}` : "") });
-    rows.push({ name: "손실 메시지", unit: "개", series: [{ values: u.lost, color: "#d50000" }] });
-    rows.push({ name: "take부터 콜백 시작까지 최장 시간", unit: "ms", series: [{ values: u.take }] });
-    if (u.cbmax) rows.push({ name: "구독 콜백 최장 실행 시간", unit: "ms", series: [{ values: u.cbmax }] });
-    if (u.proc != null) rows.push({ name: "프로세스 CPU", unit: "코어 %", series: [{ values: D.processes[u.proc].cpu, color: "#d50000" }] });
+    rows.push({ who: `구독 ${tag("node", nodeName(u.node))}` + (u.proc != null ? ` ${tag("process", D.processes[u.proc].name)}` : "") });
+    rows.push({ name: "lost (1 s 구간)", unit: "개", series: [{ values: u.lost, color: "#d50000" }] });
+    rows.push({ name: "take → callback max wait (1 s 구간)", unit: "ms", series: [{ values: u.take }] });
+    if (u.cbmax) rows.push({ name: "구독 callback max duration (1 s 구간)", unit: "ms", series: [{ values: u.cbmax }] });
+    if (u.proc != null) rows.push({ name: "process CPU", unit: "%", series: [{ values: D.processes[u.proc].cpu, color: "#d50000" }] });
   });
   return rows;
 }
 const body = document.querySelector("#topics tbody");
 D.topics.forEach(t => {
+  t.publishers.forEach(p => p.callbacks.forEach(c => { c.label = c.name.split(" / ").pop(); }));
   const tr = document.createElement("tr"); tr.className = "row";
-  tr.innerHTML = `<td></td><td></td><td class="n"></td><td class="n">${t.median}</td><td class="n">${t.periodic ? t.dips.length : "이벤트성"}</td><td></td>`;
-  tr.children[0].textContent = t.name; tr.children[1].textContent = t.publishers.map(p => p.node).join(", ") || "-";
+  tr.innerHTML = `<td></td><td></td><td class="n"></td><td class="n">${t.median}</td><td class="n">${t.periodic ? t.dips.length : "가끔 발행"}</td><td></td>`;
+  tr.children[0].textContent = t.name; tr.children[1].textContent = t.publishers.map(p => nodeName(p.node)).join(", ") || "기록 없음";
   tr.children[2].textContent = t.subscribers.length;
   const sp = canvas("spark"); tr.children[5].append(sp);
-  requestAnimationFrame(() => line(sp, [{ values: t.hz }], t.dips, null, "Hz", true));
+  let spShown = null;
+  redraws.push(() => { const k = R.a + ":" + R.b; if (k !== spShown) { spShown = k; line(sp, [{ values: t.hz }], t.dips, "Hz", true); } });
   const panelRow = document.createElement("tr"); panelRow.hidden = true;
   const cell = document.createElement("td"); cell.colSpan = 6; panelRow.append(cell);
   tr.addEventListener("click", () => {
     panelRow.hidden = !panelRow.hidden; tr.classList.toggle("open", !panelRow.hidden);
     if (!panelRow.hidden && !cell.firstChild) {
       const panel = document.createElement("div"); panel.className = "panel"; cell.append(panel);
-      chartGroup(panel, panelRows(t), t.dips);
+      charts(panel, panelRows(t), t.dips);
     }
+    redraw();
   });
   body.append(tr, panelRow);
 });
+requestAnimationFrame(redraw);
+addEventListener("resize", () => { setRange(R.a, R.b); });
 </script>
 </body>
 </html>
