@@ -474,12 +474,17 @@ def test_new_tabs(app):
     assert table_texts(monitor.copies) == [
         ["4021", "camera_node", "pageable", "30.0", "1.0MiB/s", "2.5", "-"]
     ]
-    assert readout_texts(monitor.host.system) == [
+    assert readout_texts(monitor.host.system)[-3:] == [
         ["CPU clock (2)", "1200 / 1700 / 2200 MHz"],
         ["memory bus (3199 MHz)", "53.0%"],
         ["throttle counts", "none"],
     ]
+    assert "load" in monitor.host.system.rows
     assert readout_texts(monitor.host.thermal) == [["cpu", "61.5 C"]]
+    # A zone that stops reporting keeps its row with "-", so the rows below do not move.
+    w["host"]["thermal"] = []
+    monitor.show_window(w)
+    assert readout_texts(monitor.host.thermal) == [["cpu", "-"]]
     assert table_texts(monitor.spans)[0][:4] == ["preprocess", "-", "sub(/scan)", "/camera/driver"]
     assert table_texts(monitor.chains) == [
         ["perception", "lineage", "10", "20.0ms", "20.0ms", "31.0ms", "31.0ms", "/tracks:31.0ms", "0"]
