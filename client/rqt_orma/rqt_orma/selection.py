@@ -10,10 +10,13 @@ from python_qt_binding.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
+    QSplitter,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
@@ -22,8 +25,42 @@ from python_qt_binding.QtWidgets import (
 from .common import make_table
 
 HEADS = ["pid", "comm", "distro", "methods available", "method"]
-EXTRAS = ("bandwidth", "sched", "malloc", "pss", "gpu", "dds", "futex")
+EXTRAS = {
+    "bandwidth": "DDS serialized size per topic (uprobe)",
+    "sched": "CPU time inside callbacks and scheduling latency (ormad)",
+    "malloc": "allocations per callback (preload only)",
+    "pss": "proportional memory per process, read every 5 s",
+    "gpu": "CUDA driver API calls: GPU tab, CUDA columns",
+    "dds": "DDS write calls: DDS column of the topic delay",
+    "futex": "futex waits per thread (ormad): Threads tab",
+}
 NAMES = ("node", "topic", "exclude")
+ALL_HELP = (
+    "Checked: every process is listed, but no uprobe is attached, so values come only from "
+    "processes started with preload or lttng. To see the others, uncheck it and tick them."
+)
+METHOD_HELP = (
+    "uprobe attaches to a running process. preload and lttng are offered only for a process "
+    "started with them (orma run), as their library loads at process start."
+)
+HELP = {
+    "node": "Processes with a node whose full name matches, e.g. /planning/.*|/fast_lio. "
+    "Replaces the table. Only nodes orma saw start match: open this UI before the nodes.",
+    "topic": "Publishers and subscribers of the matching topics, e.g. /cmd_vel.*. "
+    "With a node regex, a process matching either is taken.",
+    "exclude": "Leaves out processes whose nodes all match, e.g. /rqt_.*|/transform_listener_.*",
+    "window": "Span of one window: every value in the other tabs covers this length.",
+    "chains": "Topic sequences timed stage by stage (Chains tab), e.g. "
+    "plan=/velodyne_points,/cmd_vel_planned:first. Without :first a message is followed by its "
+    "stamp; with it, each first-topic message waits for the next publish of every topic.",
+}
+
+
+def help_label(text):
+    label = QLabel(text)
+    label.setWordWrap(True)
+    label.setEnabled(False)
+    return label
 
 
 class SelectionView(QWidget):
@@ -39,6 +76,8 @@ class SelectionView(QWidget):
         self.window_s.setRange(0.1, 60.0)
         self.window_s.setSingleStep(0.5)
         self.window_s.setSuffix(" s")
+        self.all.setToolTip(ALL_HELP)
+        self.table.horizontalHeaderItem(4).setToolTip(METHOD_HELP)
         self.extras = {name: QCheckBox(name) for name in EXTRAS}
         self.names = {name: QLineEdit() for name in NAMES}
         self.chains = QLineEdit()
@@ -56,26 +95,49 @@ class SelectionView(QWidget):
         for edit in [*self.names.values(), self.chains]:
             edit.textEdited.connect(self._edit)
         options = QFormLayout()
-        options.addRow("Node regex (--node)", self.names["node"])
-        options.addRow("Topic regex (--topic)", self.names["topic"])
-        options.addRow("Exclude regex (--exclude)", self.names["exclude"])
-        options.addRow("Window", self.window_s)
-        options.addRow("Chains (--chain)", self.chains)
-        extras = QHBoxLayout()
-        for box in self.extras.values():
-            extras.addWidget(box)
-        extras.addStretch()
+        fields = [
+            ("Node regex", self.names["node"], "node"),
+            ("Topic regex", self.names["topic"], "topic"),
+            ("Exclude regex", self.names["exclude"], "exclude"),
+            ("Window", self.window_s, "window"),
+            ("Chains", self.chains, "chains"),
+        ]
+        for label, field, key in fields:
+            options.addRow(label, field)
+            options.addRow("", help_label(HELP[key]))
+        extras = QGridLayout()
+        for row, (name, box) in enumerate(self.extras.items()):
+            extras.addWidget(box, row, 0)
+            note = help_label(EXTRAS[name])
+            note.setWordWrap(False)
+            extras.addWidget(note, row, 1)
         options.addRow("Extra collection", extras)
         buttons = QHBoxLayout()
         self.status = QLabel()
         buttons.addWidget(self.status, 1)
         buttons.addWidget(self.revert_button)
         buttons.addWidget(self.apply_button)
+        left = QWidget()
+        targets = QVBoxLayout(left)
+        targets.addWidget(self.all)
+        targets.addWidget(help_label(ALL_HELP))
+        targets.addWidget(self.table)
+        form = QWidget()
+        form.setLayout(options)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(form)
+        right = QWidget()
+        settings = QVBoxLayout(right)
+        settings.addWidget(scroll)
+        settings.addLayout(buttons)
+        split = QSplitter(Qt.Horizontal)
+        split.addWidget(left)
+        split.addWidget(right)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
         layout = QVBoxLayout(self)
-        layout.addWidget(self.all)
-        layout.addWidget(self.table)
-        layout.addLayout(options)
-        layout.addLayout(buttons)
+        layout.addWidget(split)
         self._loading = False
         self._set_edited(False)
 
