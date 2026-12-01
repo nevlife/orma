@@ -172,10 +172,10 @@ window마다 임계값 규칙(YAML)을 검사해 `/diagnostics`를 발행한다.
 ### rqt
 
 ```bash
-rqt --standalone rqt_orma.plugin.Orma
+orma-ui
 ```
 
-CLI와 같은 orma-collectd에 연결되므로 선택 대상, 기록, 상태를 공유한다.
+`rqt --standalone rqt_orma.plugin.Orma`와 같다. rqt 메뉴의 Introspection에서도 실행 가능하다. CLI와 같은 orma-collectd에 연결되므로 선택 대상, 기록, 상태를 공유한다.
 
 ### ormad 단독
 
