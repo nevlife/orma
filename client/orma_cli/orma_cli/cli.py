@@ -810,6 +810,15 @@ def cmd_analyze(args):
     os.execvp("orma-analyze", ["orma-analyze", os.path.abspath(args.dir)] + chains)
 
 
+def cmd_report(args):
+    from orma_cli import report
+
+    output = args.output or os.path.join(os.path.abspath(args.dir), "report.html")
+    report.write(args.dir, output)
+    print(f"wrote {output}")
+    return 0
+
+
 def cmd_export(args):
     with orma_client.connect() as c:
         c.request(
@@ -1186,6 +1195,11 @@ def parser():
     a.add_argument("dir")
     a.add_argument("--chain", action="append", default=[], metavar="NAME=T1,T2,...[:first]")
     a.set_defaults(run=cmd_analyze)
+
+    x = sub.add_parser("report", help="one HTML page of a recording: summary, tails, timeline")
+    x.add_argument("dir")
+    x.add_argument("-o", dest="output", metavar="FILE", help="default DIR/report.html")
+    x.set_defaults(run=cmd_report)
 
     e = sub.add_parser("export", help="CSV of a recording")
     e.add_argument("dir")
