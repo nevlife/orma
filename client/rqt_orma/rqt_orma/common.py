@@ -19,9 +19,11 @@ KEY = Qt.UserRole
 SORT = Qt.UserRole + 1
 UNITS = {"": 1, "ns": 1, "us": 1e3, "ms": 1e6, "s": 1e9, "B": 1}
 UNITS.update({"KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30})
-NUMBER = re.compile(r"(-?\d+(?:\.\d+)?)([A-Za-z]*)")
+NUMBER = re.compile(r"(-?\d+(?:\.\d+)?)([A-Za-z]*)(?:/s)?")
 # The order of orma_cli.cli.lat.
 LAT_HEADS = ["p50", "p90", "p99", "max"]
+# Numbers align right, so a value growing a digit does not move the others.
+RIGHT = int(Qt.AlignRight | Qt.AlignVCenter)
 STATUS_ICONS = {
     "ok": QStyle.SP_DialogApplyButton,
     "info": QStyle.SP_MessageBoxInformation,
@@ -109,6 +111,8 @@ def set_rows(table, rows):
             item.setData(KEY, key)
             if status is not None:
                 item.setIcon(icon(status))
+            if sort_key(str(text))[0] < 2:
+                item.setTextAlignment(RIGHT)
             table.setItem(r, c, item)
     table.setSortingEnabled(sortable)
     grow_columns(header, table.sizeHintForColumn)

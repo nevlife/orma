@@ -45,7 +45,11 @@ def size(value):
 
 
 def num(value, fmt="{:.1f}"):
-    return "-" if value is None else fmt.format(value)
+    if value is None:
+        return "-"
+    text = fmt.format(value)
+    # A rate of -0.0, or a tiny negative that rounds to zero, reads as 0.
+    return text[1:] if text.startswith("-") and float(text) == 0 else text
 
 
 def lat(value):

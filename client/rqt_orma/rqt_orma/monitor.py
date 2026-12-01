@@ -19,6 +19,7 @@ from python_qt_binding.QtWidgets import (
 )
 
 from .common import (
+    RIGHT,
     Since,
     SortTreeItem,
     grow_columns,
@@ -161,6 +162,11 @@ class MonitorView(QTabWidget):
         self.bpf = make_table(BPF_HEADS)
         self.maps = make_table(MAP_HEADS)
         self.missing = make_table(MISSING_HEADS)
+        for table in (self.topics, self.subscriptions, self.executors, self.gpus, self.engines):
+            make_sortable(table)
+        for table in (self.cuda, self.copies, self.spans, self.chains, self.bpf, self.maps):
+            make_sortable(table)
+        make_sortable(self.missing)
         for table in (self.topics, self.subscriptions, self.executors, self.threads):
             table.cellDoubleClicked.connect(
                 lambda row, _, t=table: self.detail_requested.emit(row_key(t, row))
@@ -313,6 +319,8 @@ class MonitorView(QTabWidget):
             item = SortTreeItem(tree if parent is None else items[parent], [str(c) for c in cells])
             item.setData(0, KEY, key)
             item.setToolTip(0, str(cells[0]))
+            for column in range(2, len(cells)):
+                item.setTextAlignment(column, RIGHT)
             if status:
                 item.setIcon(0, icon(status))
             items[key] = item
