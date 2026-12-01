@@ -23,6 +23,8 @@ from python_qt_binding.QtWidgets import (
 )
 
 from .common import (
+    HEAD_TIPS,
+    hide_empty,
     RIGHT,
     Since,
     SortTreeItem,
@@ -44,15 +46,13 @@ from .common import (
 
 TREE_HEADS = ["entity", "kind", "Hz", "expected"] + lat_heads() + ["CPU %"]
 TREE_HEADS += ["RSS", "CUDA api", "CUDA sync", "futex"]
-TOPIC_HEADS = ["topic", "transport", "pub Hz", "expected", "bandwidth", "drops", "record drops"]
-TOPIC_HEADS += ["ambiguous"] + lat_heads("hop ") + ["age p99", "pub to DDS p99", "DDS write p99"]
+TOPIC_HEADS = ["topic", "transport", "pub Hz", "expected", "bandwidth", "drops", "record\ndrops"]
+TOPIC_HEADS += ["ambiguous"] + lat_heads("hop ") + ["age\np99", "pub to DDS\np99", "DDS write\np99"]
 SUB_HEADS = ["topic", "node", "recv Hz", "loss %", "lost", "intra %"] + lat_heads("hop ")
 SUB_HEADS += lat_heads("wake ")
 EXECUTOR_HEADS = ["process", "kind", "nodes", "callbacks", "busy %", "on-CPU %"]
 EXECUTOR_HEADS += lat_heads("wait ") + lat_heads("dispatch ")
-THREAD_HEADS = ["tid", "process", "name", "policy", "CPU %", "in callback %"] + lat_heads(
-    "sched delay "
-)
+THREAD_HEADS = ["tid", "process", "name", "policy", "CPU %", "in cb\n%"] + lat_heads("sched ")
 THREAD_HEADS += lat_heads("futex ") + ["bucket", "cpus"]
 BPF_HEADS = ["program", "pid", "run time", "runs"]
 MAP_HEADS = ["map", "used", "max", "memlock"]
@@ -128,6 +128,8 @@ class MonitorView(QTabWidget):
         super().__init__(parent)
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(TREE_HEADS)
+        for c, head in enumerate(TREE_HEADS):
+            self.tree.headerItem().setToolTip(c, HEAD_TIPS.get(head, ""))
         self.tree.header().setSectionResizeMode(QHeaderView.Interactive)
         # Callback names run to hundreds of characters of C++ type; the full name is the tooltip.
         self.tree.header().setStretchLastSection(False)
@@ -271,7 +273,13 @@ class MonitorView(QTabWidget):
             [
                 (
                     t["id"],
-                    [t["tid"], comm, t["name"], f"{t['policy']} {t['prio']}", num(t["cpu_pct"])]
+                    [
+                        t["tid"],
+                        comm,
+                        t["name"],
+                        t["policy"] if t["policy"] == "other" else f"{t['policy']} {t['prio']}",
+                        num(t["cpu_pct"]),
+                    ]
                     + [num(t["in_callback_cpu_pct"])]
                     + self.since.lat(t["id"], "cpu_wait", t["cpu_wait"])
                     + lat(t.get("futex"))
@@ -309,6 +317,10 @@ class MonitorView(QTabWidget):
                 for m in a["probes_missing"]
             ],
         )
+        n = len(THREAD_HEADS)
+        hide_empty(self.threads, range(n - 6, n - 2))
+        n = len(TOPIC_HEADS)
+        hide_empty(self.topics, [4] + list(range(n - 2, n)))
         self._apply_search()
 
     def _apply_search(self):
@@ -349,7 +361,8 @@ class MonitorView(QTabWidget):
         def add(key, parent, cells, status=None):
             item = SortTreeItem(tree if parent is None else items[parent], [str(c) for c in cells])
             item.setData(0, KEY, key)
-            item.setToolTip(0, str(cells[0]))
+            for column, cell in enumerate(cells):
+                item.setToolTip(column, str(cell))
             for column in range(2, len(cells)):
                 item.setTextAlignment(column, RIGHT)
             if status:
@@ -375,6 +388,9 @@ class MonitorView(QTabWidget):
             item.setExpanded(key not in self.collapsed)
             if key == selected:
                 tree.setCurrentItem(item)
+        # CUDA and futex are opt-in: their columns show once a row has a value.
+        for column in range(len(TREE_HEADS) - 3, len(TREE_HEADS)):
+            tree.setColumnHidden(column, all(i.text(column) == "-" for i in items.values()))
         self._fit_value_columns()
         tree.verticalScrollBar().setValue(scroll)
         self._items = items

@@ -38,7 +38,15 @@ def icon(status):
 
 
 def lat_heads(prefix=""):
-    return [f"{prefix}{h}" for h in LAT_HEADS]
+    """A prefixed head takes two lines, so a column is as wide as its number."""
+    return [f"{prefix.strip()}\n{h}" if prefix else h for h in LAT_HEADS]
+
+
+def hide_empty(table, columns):
+    """Hides the columns of an opt-in collection while no row has a value."""
+    for c in columns:
+        items = (table.item(r, c) for r in range(table.rowCount()))
+        table.setColumnHidden(c, all(i is None or i.text() == "-" for i in items))
 
 
 def warn_if(value, text=None):
@@ -85,10 +93,42 @@ def make_sortable(table):
     table.setSortingEnabled(True)
 
 
+HEAD_TIPS = {
+    "Hz": "Runs or messages per second in the last window",
+    "expected": "Expected rate: the publishing timer's, or one set by configure",
+    "CPU %": "CPU use in the last window",
+    "RSS": "Resident memory of the process (PSS when pss is on)",
+    "bandwidth": "Bytes per second as DDS serialized them (bandwidth, uprobe)",
+    "drops": "flux: publishes refused for a full channel or an oversized message",
+    "record": "flux bag: messages the recorder dropped",
+    "ambiguous": "Takes not paired with a publish: two publishers sent the same stamp",
+    "hop": "Publish to take, since the start or Reset",
+    "age": "Header stamp to publish",
+    "pub to DDS": "publish() call to the start of the DDS write (dds)",
+    "DDS write": "Time inside the DDS write call (dds)",
+    "loss %": "Messages published but not taken by this subscription, of all",
+    "lost": "Messages published but not taken by this subscription",
+    "intra %": "Messages taken through rclcpp intra-process, not DDS",
+    "wake": "Publish to the subscriber thread's wake (rcl_wait return)",
+    "busy %": "Wall time the executor spent in callbacks",
+    "on-CPU %": "busy % less the time callbacks were off the CPU (sched)",
+    "wait": "One wait of the executor for work",
+    "dispatch": "Wake of the executor to the start of the callback",
+    "in cb": "CPU use of the thread inside callbacks",
+    "sched": "Runnable to running: time the thread waited for a CPU (sched)",
+    "futex": "Time blocked in futex: mutex and condition waits (futex, ormad)",
+    "policy": "Scheduling policy; FIFO and RR show their real-time priority",
+}
+
+
 def make_table(headers, stretch=(0,)):
     """Name columns in `stretch` share the width the number columns leave."""
     table = QTableWidget(0, len(headers))
     table.setHorizontalHeaderLabels(headers)
+    for c, head in enumerate(headers):
+        tip = HEAD_TIPS.get(head.split("\n")[0])
+        if tip:
+            table.horizontalHeaderItem(c).setToolTip(tip)
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
     table.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -122,6 +162,7 @@ def set_rows(table, rows):
             item.setData(KEY, key)
             if status is not None:
                 item.setIcon(icon(status))
+            item.setToolTip(str(text))
             if sort_key(str(text))[0] < 2:
                 item.setTextAlignment(RIGHT)
             table.setItem(r, c, item)
