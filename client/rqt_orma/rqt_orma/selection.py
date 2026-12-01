@@ -39,7 +39,7 @@ EXTRAS = {
     "futex": "futex waits per thread (ormad): Threads tab",
 }
 NAMES = ("node", "topic", "exclude")
-ALL_HELP = "Lists every process but attaches no uprobe: values come only from preload and lttng."
+ALL_HELP = "Every live process; those not started with orma run get uprobe."
 METHOD_HELP = "preload and lttng are offered only for a process started with them (orma run)."
 
 

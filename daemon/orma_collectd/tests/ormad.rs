@@ -734,9 +734,45 @@ fn a_node_name_selects_the_processes_of_its_nodes_as_they_appear() {
         method_by_pid: Default::default(),
     }))
     .unwrap();
+    // All but the excluded: every other live process gets uprobe.
     let State { monitor, .. } = c.state.clone().unwrap();
-    assert!(monitor.selection.all && monitor.selection.pids.is_empty());
+    assert!(monitor.selection.all && monitor.selection.pids == [TRACED]);
     assert_eq!(monitor.selection.exclude.as_deref(), Some("/talker"));
+}
+
+#[test]
+fn all_puts_uprobe_on_every_live_process_as_it_appears() {
+    let dir = scratch("all");
+    let server = Server::start(&dir, config(&dir));
+    let mut c = server.client("orma");
+    c.request(ClientOp::Subscribe {
+        streams: vec![Stream::Window, Stream::State],
+    })
+    .unwrap();
+    let fake = FakeOrmad::start(&dir.join("ormad.sock"));
+    c.until_state(|s| s.sources.ormad == OrmadLink::Connected);
+    c.request(ClientOp::Select(Select {
+        selection: Selection {
+            all: true,
+            ..Default::default()
+        },
+        method_by_pid: Default::default(),
+    }))
+    .unwrap();
+    {
+        let mut seen = server.seen.0.lock().unwrap();
+        let (p1, n1) = live(TRACED, "/cam/driver");
+        let (p2, n2) = live(OTHER, "/talker");
+        seen.processes = vec![p1, p2];
+        seen.nodes = vec![n1, n2];
+    }
+    fake.send(
+        Kind::Json,
+        &serde_json::to_vec(&empty_ormad_window(1)).unwrap(),
+    );
+    until(|| fake.has(|o| attached(o, ProbeSet::Hot, false, &[TRACED, OTHER])));
+    let State { monitor, .. } = c.state.clone().unwrap();
+    assert!(monitor.selection.all);
 }
 
 #[test]

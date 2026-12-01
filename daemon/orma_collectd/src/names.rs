@@ -70,6 +70,15 @@ impl Names {
         }))
     }
 
+    /// Every live process.
+    pub fn every() -> Names {
+        Names {
+            node: None,
+            topic: None,
+            exclude: None,
+        }
+    }
+
     /// Only `exclude`: what it names is left out of every process.
     pub fn only_excludes(&self) -> bool {
         self.node.is_none() && self.topic.is_none()

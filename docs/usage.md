@@ -160,8 +160,7 @@ orma node sub /listener /chatter
 
 - 이름은 정규식이 아니라 문자열 그대로 비교한다. 노드 이름은 `ros2 node list`와 같은 `/ns/name` 형식이다.
 - 노드를 지정하면 그 노드가 든 프로세스를 고른다. 비용은 프로세스 단위로 든다. 컨테이너 안의 노드 하나만 골라도 uprobe는 프로세스 전체에 부착된다.
-- 노드를 지정하지 않는 명령(`node list`, `node cpu`, `span`)은 모든 프로세스를 보이고 uprobe를 부착하지 않는다.
-  - 값은 `orma run`(`preload`, `lttng`)으로 실행한 프로세스에서만 나온다.
+- 노드를 지정하지 않는 명령(`node list`, `node cpu`, `span`)은 모든 프로세스를 보인다. `orma run`으로 실행하지 않은 프로세스에는 uprobe를 부착하므로, 그 프로세스마다 uprobe 비용이 발생한다.
   - 시작 시 `[info] select_all`을 출력하고, 보일 것이 없으면 window 줄 아래에 `none`이 나온다.
 - orma보다 먼저 실행 중이던 프로세스는 orma가 노드 이름을 알지 못해 이름으로 고르기 불가능하다. `--pid`로 고르면 콜백이 실행된 뒤 수 초 안에 이름이 채워진다(아래 `unlinked`).
 - 프로세스 단위 값(프로세스 CPU, PSS)은 CLI에 없고, rqt의 Processes tree와 기록(`orma export --metric processes`)에 있다.

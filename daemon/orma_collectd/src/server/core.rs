@@ -1173,10 +1173,17 @@ impl Core {
             Ok(names) => names,
         };
         let mut selection = select.selection;
-        // Every process but some is still every process: no uprobe on all of them (design
-        // 6.1); the clients leave the excluded ones out of view.
-        let names = names.filter(|n| !(n.only_excludes() && selection.pids.is_empty()));
-        selection.all |= names.is_none() && selection.exclude.is_some();
+        // All, or all but the excluded, takes every live process in by name, so each settles a
+        // method and the uprobe ones get probes (design 6.1).
+        let every = names.as_ref().map_or(selection.all, |n| {
+            n.only_excludes() && selection.pids.is_empty()
+        });
+        let names = if every {
+            names.or(Some(Names::every()))
+        } else {
+            names
+        };
+        selection.all |= every;
         self.names = names.map(|n| {
             let listed = selection.pids.clone();
             let mut pids = n.pids(&self.known());
@@ -1191,8 +1198,7 @@ impl Core {
         self.refresh();
         self.broadcast_state();
         if self.selection.all {
-            let text = "all processes: values come from those started with `orma run`; for \
-                        others run ormad and select them with --pid";
+            let text = "all processes: uprobe on those not started with `orma run`";
             self.event_line(Level::Info, "select_all", text.into(), Vec::new());
         }
         ok(id)
