@@ -40,11 +40,11 @@ class Readout(QGroupBox):
         return widget
 
     def set_rows(self, rows):
-        """`rows` are (key, cells) in display order; a row whose key is gone is removed."""
-        for key in [k for k in self.rows if k not in dict(rows)]:
-            for widget in self.rows.pop(key):
-                self.grid.removeWidget(widget)
-                widget.deleteLater()
+        """`rows` are (key, cells). A row once shown keeps its place, with `-` while its key is
+        missing, so a value that comes and goes does not move the others."""
+        given = dict(rows)
+        order = list(self.rows) + [key for key, _ in rows if key not in self.rows]
+        rows = [(key, given.get(key) or self._missing(key)) for key in order]
         for r, (key, cells) in enumerate(rows, 1):
             widgets = self.rows.get(key)
             if widgets is None:
@@ -58,3 +58,10 @@ class Readout(QGroupBox):
                     widget.setFormat(text)
                 else:
                     widget.setText(str(cell))
+
+    def _missing(self, key):
+        """The row's name with `-` in every value cell."""
+        name = self.rows[key][0].text()
+        return [name] + [
+            (None, "-") if isinstance(w, QProgressBar) else "-" for w in self.rows[key][1:]
+        ]

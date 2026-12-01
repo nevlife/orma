@@ -132,11 +132,26 @@ def engine_rows(w):
     ]
 
 
+def local_load():
+    """Load average and memory of this machine, which orma-collectd and this view share."""
+    try:
+        with open("/proc/loadavg") as f:
+            load = " / ".join(f.read().split()[:3])
+        with open("/proc/meminfo") as f:
+            info = {line.split(":")[0]: int(line.split()[1]) * 1024 for line in f}
+    except OSError:
+        return []
+    used = info["MemTotal"] - info["MemAvailable"]
+    pct = used * 100 / info["MemTotal"]
+    memory = pct_bar(pct, f"{size(used)} of {size(info['MemTotal'])}")
+    return [("load", ["load average 1 / 5 / 15 min", load]), ("memory", ["memory used", memory])]
+
+
 def system_rows(w):
     host = cli.host_of(w)
     mhz = [m for m in host["cpu_mhz"] if m is not None]
     cpu = f"{min(mhz)} / {sum(mhz) / len(mhz):.0f} / {max(mhz)} MHz" if mhz else "-"
-    rows = [("cpu", [f"CPU clock ({len(host['cpu_mhz'])})", cpu])]
+    rows = local_load() + [("cpu", [f"CPU clock ({len(host['cpu_mhz'])})", cpu])]
     bus = host.get("memory_bus")
     if bus is not None:
         gbps = bus.get("gbps")
