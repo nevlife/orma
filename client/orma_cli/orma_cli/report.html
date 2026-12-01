@@ -39,8 +39,7 @@ td canvas.spark { width: 360px; height: 34px; display: block; }
 <div class="info" id="clock"></div>
 
 <h2>1. 시스템 리소스</h2>
-<div class="note">그래프의 점 하나가 1초 window 하나다. 왼쪽은 눈금, 오른쪽은 커서 위치의 값이다.
-그래프 위에 커서를 올리면 모든 그래프에 같은 시점이 표시된다.</div>
+<div class="note">그래프의 점 하나가 1초 window 하나다. 왼쪽은 눈금, 오른쪽은 커서 위치의 값이다.</div>
 <div id="system"></div>
 
 <h2>2. 프로세스별 CPU 사용률</h2>
@@ -88,8 +87,8 @@ const I = D.info;
 document.getElementById("info").textContent = `${I.host}, CPU ${I.cpus}개, 커널 ${I.kernel} | 기록 ${I.seconds} s, 종료 사유 ${I.end} | 수집 방식 ${I.method}, 종류 ${I.kind} | 이벤트 ${I.events}개, 유실 ${I.lost}개 | 찾지 못한 수집 지점: ${I.missing.join(", ") || "없음"}`;
 document.getElementById("clock").textContent = `${wall(0)}부터 ${wall(N - 1)}까지, 1초 window ${N}개.`;
 // System series names and units by the key report.py gives.
-const SYS = { cpu: ["관측 프로세스 CPU 합", `${I.cpus}개 CPU 대비 %`], clock: ["CPU 클럭 평균", "MHz"], temp: ["최고 온도", "C"],
-  "host:rx": ["네트워크 수신", "Mbit/s"], "host:tx": ["네트워크 송신", "Mbit/s"], collectd: ["orma-collectd CPU", "코어 하나 대비 %"] };
+const SYS = { cpu: [`관측 프로세스 CPU 합(CPU ${I.cpus}개 대비)`, "%"], clock: ["CPU 클럭 평균", "MHz"], temp: ["최고 온도", "C"],
+  "host:rx": ["네트워크 수신", "Mbit/s"], "host:tx": ["네트워크 송신", "Mbit/s"], collectd: ["orma-collectd CPU(코어 하나 대비)", "%"] };
 const GPU = { util: ["사용률", "%"], mem: ["메모리 사용", "%"], clock: ["클럭", "MHz"], power: ["전력", "W"] };
 D.system.forEach(s => {
   const g = s.key.split(":");
