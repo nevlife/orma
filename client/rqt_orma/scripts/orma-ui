@@ -1,0 +1,4 @@
+#!/usr/bin/env python3
+from rqt_orma.plugin import main
+
+main()
