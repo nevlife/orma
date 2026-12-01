@@ -356,11 +356,7 @@ impl Model {
                 }
             }
             E::WaitEnter { wait_set } => {
-                let exec = ExecKey {
-                    pid,
-                    src: ORMA_SRC_ROS,
-                    handle: wait_set,
-                };
+                let exec = self.ros_exec(pid, tid, wait_set);
                 let th = self.thread(pid, tid);
                 th.wait_enter = Some(t);
                 th.exec = Some(exec);
@@ -660,8 +656,27 @@ impl Model {
         self.cbs.entry(key).or_default().symbol = name;
     }
 
+    /// A thread's ROS executor, named by the first wait set the thread waited on. rclpy builds a
+    /// new wait set for every wait, and so does each `rclcpp::spin_some(node)` (a temporary
+    /// executor): keyed by the wait set alone, every wait would be a new executor that is never
+    /// forgotten while the process lives. Threads that share one executor (rclcpp's
+    /// `MultiThreadedExecutor`) share its wait set, so they still name one executor; a thread
+    /// that waits on two executors in turn is shown as one.
+    fn ros_exec(&mut self, pid: u32, tid: u32, wait_set: u64) -> ExecKey {
+        let handle = *self.thread(pid, tid).ros_exec.get_or_insert(wait_set);
+        ExecKey {
+            pid,
+            src: ORMA_SRC_ROS,
+            handle,
+        }
+    }
+
     fn wake(&mut self, pid: u32, tid: u32, t: u64, src: u16, handle: u64, iv: bool) {
-        let exec = ExecKey { pid, src, handle };
+        let exec = if src == ORMA_SRC_ROS {
+            self.ros_exec(pid, tid, handle)
+        } else {
+            ExecKey { pid, src, handle }
+        };
         let th = self.thread(pid, tid);
         let enter = th.wait_enter.take();
         th.last_wake = Some(t);
@@ -1609,10 +1624,14 @@ impl Model {
                 }
             }
             ORMA_AGG_WAIT => {
-                let exec = ExecKey {
-                    pid,
-                    src: row.src,
-                    handle: row.key,
+                let exec = if row.src == ORMA_SRC_ROS && row.tid != 0 {
+                    self.ros_exec(pid, row.tid, row.key)
+                } else {
+                    ExecKey {
+                        pid,
+                        src: row.src,
+                        handle: row.key,
+                    }
                 };
                 let ew = self.win.execs.entry(exec).or_default();
                 ew.wait.merge(row.count, row.sum, row.max, &row.hist);

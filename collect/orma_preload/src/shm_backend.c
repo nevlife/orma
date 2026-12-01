@@ -238,7 +238,14 @@ static void wait_exit(
   }
   uint64_t ts = now();
   if (t->wait_start[src] != 0) {
-    table_add(t, ORMA_AGG_WAIT, src, 0, key, ts - t->wait_start[src]);
+    uint64_t row = key;
+    if (src == ORMA_SRC_ROS) {
+      if (t->ros_wait_key == 0) {
+        t->ros_wait_key = key;
+      }
+      row = t->ros_wait_key;
+    }
+    table_add(t, ORMA_AGG_WAIT, src, 0, row, ts - t->wait_start[src]);
   }
   t->wait_start[src] = 0;
   t->wake[src] = (struct orma_wake){.t = ts, .executor = executor, .depth = t->n + t->untracked};

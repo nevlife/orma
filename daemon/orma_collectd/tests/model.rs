@@ -8,7 +8,7 @@ use orma_collectd::model::{Model, Sample, procfs};
 use orma_collectd::sources::ormad::Sel;
 use orma_common::Plain;
 use orma_common::events::*;
-use orma_common::shm::{ORMA_AGG_CALLBACK, ORMA_AGG_OFFCPU, ORMA_SRC_ROS};
+use orma_common::shm::{ORMA_AGG_CALLBACK, ORMA_AGG_OFFCPU, ORMA_AGG_WAIT, ORMA_SRC_ROS};
 use orma_proto::Ingest;
 use orma_proto::msg::*;
 use orma_proto::records;
@@ -1301,6 +1301,73 @@ fn ormad_reads_the_executor_for_an_unnamed_callback_only_for_a_while() {
 
 /// The live model takes the uprobe and `LD_PRELOAD` methods' callback times from their aggregate
 /// tables and leaves the records to pairing; it reads `/proc` of a real process (this one).
+/// rclpy and `rclcpp::spin_some` build a new wait set for every wait: one thread's waits are one
+/// executor, and threads that share a wait set (`MultiThreadedExecutor`) still share it.
+#[test]
+fn fresh_wait_sets_of_one_thread_are_one_executor() {
+    let mut h = H::offline();
+    let (py, worker) = (500u32, 501u32);
+    for i in 0..100u64 {
+        let t = T0 + i * 5 * MS;
+        h.wait(py, py, t, t + MS, 0x1000 + i * 0x40);
+        h.start(py, py, t + MS + 10 * US, 0x77, false);
+        h.end(py, py, t + 2 * MS, 0x77);
+    }
+    for (tid, t) in [(py + 10, T0), (worker, T0 + MS)] {
+        h.wait(600, tid, t, t + MS, 0xabc);
+    }
+    let w = h.window(T0 + W);
+    let mine: Vec<_> = w
+        .executors
+        .iter()
+        .filter(|e| e.id.starts_with(&format!("e:{py}:")))
+        .collect();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].wait.as_ref().unwrap().n, 100);
+    assert!(mine[0].id.ends_with(":1000"));
+    assert_eq!(mine[0].callbacks, vec![cb(&w, py, 0x77).id.clone()]);
+    let shared: Vec<_> = w
+        .executors
+        .iter()
+        .filter(|e| e.id.starts_with("e:600:"))
+        .collect();
+    assert_eq!(shared.len(), 1);
+    assert_eq!(shared[0].wait.as_ref().unwrap().n, 2);
+}
+
+/// Preload and eBPF key a thread's ROS wait rows by its first wait set; rows with other keys
+/// (a reader that attached after that wait) still land on the thread's executor.
+#[test]
+fn wait_rows_of_one_thread_are_one_executor() {
+    let pid = std::process::id();
+    let mut m = Model::live();
+    let mut hist = vec![0; orma_common::BUCKETS];
+    hist[orma_common::bucket(MS)] = 1;
+    let rows: Vec<_> = (0..50u64)
+        .map(|i| Aggregate {
+            pid,
+            tid: pid,
+            kind: ORMA_AGG_WAIT,
+            src: ORMA_SRC_ROS,
+            entry: 0,
+            key: 0x2000 + i * 0x40,
+            count: 1,
+            sum: MS,
+            max: MS,
+            hist: hist.clone(),
+        })
+        .collect();
+    m.aggregates(Method::Preload, &rows);
+    let w = m.window(T0 + W, T0 + W + REAL, W, true);
+    let mine: Vec<_> = w
+        .executors
+        .iter()
+        .filter(|e| e.id.starts_with(&format!("e:{pid}:")))
+        .collect();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].wait.as_ref().unwrap().n, 50);
+}
+
 #[test]
 fn live_model_takes_callback_times_from_aggregates() {
     let pid = std::process::id();

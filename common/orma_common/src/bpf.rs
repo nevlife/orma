@@ -48,6 +48,9 @@ pub struct ThreadState {
     pub wake_src: u32,
     pub wait_ns: u64,
     pub wait_key: u64,
+    /// The first ROS wait set this thread waited on: the key of all its ROS wait rows, as rclpy
+    /// and `rclcpp::spin_some` build a new wait set per wait (one map entry each otherwise).
+    pub ros_wait_key: u64,
     pub wake_ns: u64,
     pub wake_key: u64,
     /// What `Executor::execute_any_executable` is about to run at depth `owner_depth`, for the

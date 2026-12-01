@@ -234,6 +234,8 @@ struct Thread {
     last_wake: Option<u64>,
     wait_enter: Option<u64>,
     exec: Option<ExecKey>,
+    /// The first ROS wait set this thread waited on: names all its ROS waits (`Model::ros_exec`).
+    ros_exec: Option<u64>,
     last_take: Option<Input>,
     last_take_rmw: Option<u64>,
     last_cb_end: u64,
