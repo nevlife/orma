@@ -58,14 +58,16 @@ def sort_key(text):
 
 
 class SortItem(QTableWidgetItem):
+    # Equal values keep one order by entity id, so rows do not swap between windows.
     def __lt__(self, other):
-        return self.data(SORT) < other.data(SORT)
+        return (self.data(SORT), str(self.data(KEY))) < (other.data(SORT), str(other.data(KEY)))
 
 
 class SortTreeItem(QTreeWidgetItem):
     def __lt__(self, other):
         column = self.treeWidget().sortColumn()
-        return sort_key(self.text(column)) < sort_key(other.text(column))
+        mine = (sort_key(self.text(column)), str(self.data(0, KEY)))
+        return mine < (sort_key(other.text(column)), str(other.data(0, KEY)))
 
 
 def grow_columns(header, hint, first=0):
@@ -92,12 +94,17 @@ def make_table(headers):
     table.verticalHeader().setVisible(False)
     table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
     table.horizontalHeader().setStretchLastSection(True)
+    # The header of a selected row's columns would turn bold, every column for a row selection.
+    table.horizontalHeader().setHighlightSections(False)
     return table
 
 
 def set_rows(table, rows):
     """`rows` are (key, cells); a cell is text or (text, status). The key goes on every item."""
     header = table.horizontalHeader()
+    # The selected row and the scroll stay on the same entity across windows.
+    selected = selected_key(table)
+    scroll = table.verticalScrollBar().value()
     # Sorting while filling moves rows under the indices being written.
     sortable = table.isSortingEnabled()
     table.setSortingEnabled(False)
@@ -116,6 +123,12 @@ def set_rows(table, rows):
             table.setItem(r, c, item)
     table.setSortingEnabled(sortable)
     grow_columns(header, table.sizeHintForColumn)
+    if selected is not None:
+        for r in range(table.rowCount()):
+            if row_key(table, r) == selected:
+                table.selectRow(r)
+                break
+    table.verticalScrollBar().setValue(scroll)
 
 
 def row_key(table, row):

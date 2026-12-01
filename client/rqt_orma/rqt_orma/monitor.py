@@ -43,7 +43,7 @@ ENTITY_WIDTH = 480
 TOPIC_HEADS = ["topic", "transport", "pub Hz", "expected", "bandwidth", "drops", "record drops"]
 TOPIC_HEADS += ["ambiguous"] + lat_heads("hop ") + ["age p99", "pub to DDS p99", "DDS write p99"]
 SUB_HEADS = ["topic", "node", "recv Hz", "loss %", "lost", "intra %"] + lat_heads("hop ")
-SUB_HEADS += ["wake p99", "wake max"]
+SUB_HEADS += lat_heads("wake ")
 EXECUTOR_HEADS = ["executor", "kind", "nodes", "callbacks", "busy %", "on-CPU %"]
 EXECUTOR_HEADS += lat_heads("wait ") + lat_heads("dispatch ")
 THREAD_HEADS = ["tid", "process", "name", "policy", "CPU %", "in callback %"] + lat_heads(
@@ -230,7 +230,7 @@ class MonitorView(QTabWidget):
                     + [num(s["recv_hz"]), warn_if(s["loss_pct"], num(s["loss_pct"]))]
                     + [warn_if(s["lost"]), num(s["intra_pct"])]
                     + self.since.lat(s["id"], "hop", s["hop"])
-                    + self.since.lat(s["id"], "wake", s["wake"])[2:],
+                    + self.since.lat(s["id"], "wake", s["wake"]),
                 )
                 for s in w["subscriptions"]
             ],

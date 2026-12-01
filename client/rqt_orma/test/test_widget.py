@@ -545,3 +545,19 @@ def test_zero_rate_has_no_sign_and_numbers_align_right(app):
     assert table.item(0, 1).text() == "0.0"
     assert table.item(0, 1).textAlignment() == RIGHT
     assert table.item(0, 0).textAlignment() != RIGHT
+
+
+def test_rows_keep_their_order_and_selection_across_windows(app):
+    from rqt_orma.common import make_sortable, make_table, selected_key, set_rows
+
+    table = make_table(["topic", "node"])
+    make_sortable(table)
+    table.sortItems(0, Qt.AscendingOrder)
+    a, b = ("s:1", ["/clock", "/x"]), ("s:2", ["/clock", "/y"])
+    set_rows(table, [a, b])
+    table.selectRow(1)
+    chosen = selected_key(table)
+    for rows in ([b, a], [a, b], [b, a]):
+        set_rows(table, rows)
+        assert [table.item(r, 1).text() for r in range(2)] == ["/x", "/y"]
+        assert selected_key(table) == chosen
