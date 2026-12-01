@@ -1,5 +1,6 @@
-"""`orma report`: one self-contained HTML page of a recording, in the order of a basic diagnosis: resources, processes, topic rates, and for a chosen topic whether it
-was published, received and handled. The page draws from data embedded as JSON."""
+"""`orma report`: one self-contained HTML page of a recording, in the order of a basic
+diagnosis: resources, processes, topic rates, and for a chosen topic whether it was published,
+received and handled. The page draws from data embedded as JSON."""
 
 import html
 import json
@@ -160,7 +161,8 @@ def topic_states(rates):
     """Per window: -1 before the first publish, 0 normal, 1 under 90%, 2 under half, 3 none of
     the topic's usual rate; 4 published, 5 silent for an event topic. A topic slower than a few per second
     is judged on the mean over several windows, as one second holds one message or none.
-    Returns the median rate, whether the topic is periodic, the states and the dip windows."""
+    Returns the median the states compare against, whether the topic is periodic, the states
+    and the dip windows."""
     known = sorted(v for v in rates if v)
     if not known:
         return None, False, [], []
@@ -180,7 +182,7 @@ def topic_states(rates):
     states = [-1] * first
     for v in smooth:
         states.append(3 if v == 0 else 2 if v < DIP * level else 1 if v < 0.9 * level else 0)
-    return median, True, states, [i for i, st in enumerate(states) if st >= 2]
+    return level, True, states, [i for i, st in enumerate(states) if st >= 2]
 
 
 def verdicts(published, received, lost, usual):
