@@ -1,55 +1,52 @@
-"""`orma report` on a small recording: names from the windows replace the ids of the analysis."""
+"""`orma report` on a small recording: the page data names entities and finds a topic's dips,
+its publisher, the publishing callback and the input it takes."""
 
 import json
+import re
 
 from orma_cli import report
 
 
-def window(t_ns, cpu):
+def window(t_ns, rate, cpu):
     return {
         "t_mono_ns": t_ns,
         "snap": {
             "t_mono_ns": t_ns,
             "processes": [{"pid": 41, "comm": "planner", "cpu_pct": cpu, "rss_bytes": 1 << 20}],
-            "nodes": [{"id": "n:41:777:aa", "fqn": "/planner"}],
-            "topics": [{"id": "topic:ros:/cmd", "name": "/cmd"}],
+            "nodes": [{"id": "n:41:777:aa", "fqn": "/planner", "pid": 41}],
+            "topics": [
+                {"id": "topic:ros:/cmd", "name": "/cmd", "pub_hz": rate, "publishers": ["n:41:777:aa"]},
+                {"id": "topic:ros:/scan", "name": "/scan", "pub_hz": 10.0, "publishers": []},
+            ],
             "callbacks": [
                 {"id": "c:41:777:ros:bb", "node": "n:41:777:aa", "kind": "sub",
-                 "topic": "topic:ros:/cmd", "symbol": None},
+                 "topic": "topic:ros:/scan", "symbol": None, "hz": 10.0,
+                 "duration": {"mean_ns": 5_000_000}},
             ],
-            "executors": [],
+            "flows": [{"node": "n:41:777:aa", "input": "topic:ros:/scan", "output": "topic:ros:/cmd"}],
             "host": {"cpu_mhz": [2000], "thermal": [{"name": "cpu-thermal", "temp_c": 50.0}]},
-            "agent": {"collectd": {"cpu_pct": 1.0}, "ormad": None},
+            "agent": {"collectd": {"cpu_pct": 1.0}},
         },
     }  # fmt: skip
 
 
-def test_report_names_the_analysis_ids(tmp_path):
+def test_report_finds_the_dip_and_its_publisher(tmp_path):
     meta = {
         "options": {"name": "run1", "method": "auto", "kind": "events"},
         "host": {"hostname": "h", "arch": "aarch64", "cpus": 4, "kernel": "6.8"},
-        "started": {"mono_ns": 0}, "ended": {"mono_ns": 3_000_000_000},
-        "end_reason": "user_stop", "counts": {"p:41:777": {"events": 300, "lost": 0}},
-        "methods_by_pid": {"41": "preload"}, "drops": {"shm_ring": 0}, "bytes": 1 << 20,
-        "probes_missing": [], "gaps": [],
+        "started": {"mono_ns": 0}, "ended": {"mono_ns": 6_000_000_000},
+        "end_reason": "user_stop", "counts": {}, "probes_missing": [],
     }  # fmt: skip
     (tmp_path / "meta.json").write_text(json.dumps(meta))
-    lines = [window(0, 900.0), window(1_000_000_000, 20.0), window(2_000_000_000, 30.0)]
+    rates = [99.0, 10.0, 10.0, 0.0, 10.0, 10.0]  # the first window is left out
+    lines = [window(i * 1_000_000_000, r, 20.0 + i) for i, r in enumerate(rates)]
     (tmp_path / "windows.jsonl").write_text("".join(json.dumps(w) + "\n" for w in lines))
-    analysis = tmp_path / "analysis"
-    analysis.mkdir()
-    (analysis / "summary.csv").write_text(
-        "table,entity,n,p50_ns,p90_ns,p99_ns,p999_ns,max_ns\n"
-        "callback duration,c:41:0:ros:bb,100,1000000,2000000,150000000,150000000,160000000\n"
-    )
-    (analysis / "tails.csv").write_text(
-        "table,entity,rank,ns,t_ns,cpu_mhz,thermal_max_c,throttle\n"
-        "callback duration,c:41:0:ros:bb,1,160000000,1500000000,2000,50.0,\n"
-    )
     out = tmp_path / "report.html"
     report.write(str(tmp_path), str(out))
-    page = out.read_text()
-    assert "/planner / sub(/cmd)" in page and "c:41:0:ros:bb" not in page
-    assert 'class="n hot">150.00<' in page
-    # The first window's piled-up rate is left out of the CPU maximum.
-    assert '<td class="n">30.0</td>' in page and "900.0" not in page
+    data = json.loads(re.search(r"const D = (\{.*?\});\n", out.read_text(), re.S).group(1))
+    cmd = next(t for t in data["topics"] if t["name"] == "/cmd")
+    assert cmd["periodic"] and cmd["dips"] == [2] and cmd["states"][2] == 3
+    pub = cmd["publishers"][0]
+    assert pub["node"] == "/planner" and pub["process"] == "planner (41)"
+    assert pub["callbacks"][0]["name"] == "/planner / sub(/scan)"
+    assert pub["upstream"][0]["name"] == "/scan"
