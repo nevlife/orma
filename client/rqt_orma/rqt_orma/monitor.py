@@ -39,12 +39,11 @@ from .common import (
 
 TREE_HEADS = ["entity", "kind", "Hz", "expected"] + lat_heads() + ["CPU %"]
 TREE_HEADS += ["CUDA api", "CUDA sync", "futex"]
-ENTITY_WIDTH = 480
 TOPIC_HEADS = ["topic", "transport", "pub Hz", "expected", "bandwidth", "drops", "record drops"]
 TOPIC_HEADS += ["ambiguous"] + lat_heads("hop ") + ["age p99", "pub to DDS p99", "DDS write p99"]
 SUB_HEADS = ["topic", "node", "recv Hz", "loss %", "lost", "intra %"] + lat_heads("hop ")
 SUB_HEADS += lat_heads("wake ")
-EXECUTOR_HEADS = ["executor", "kind", "nodes", "callbacks", "busy %", "on-CPU %"]
+EXECUTOR_HEADS = ["process", "kind", "nodes", "callbacks", "busy %", "on-CPU %"]
 EXECUTOR_HEADS += lat_heads("wait ") + lat_heads("dispatch ")
 THREAD_HEADS = ["tid", "process", "name", "policy", "CPU %", "in callback %"] + lat_heads(
     "CPU wait "
@@ -125,16 +124,18 @@ class MonitorView(QTabWidget):
         self.tree.setHeaderLabels(TREE_HEADS)
         self.tree.header().setSectionResizeMode(QHeaderView.Interactive)
         # Callback names run to hundreds of characters of C++ type; the full name is the tooltip.
-        self.tree.header().resizeSection(0, ENTITY_WIDTH)
+        self.tree.header().setStretchLastSection(False)
+        self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.tree.header().setMinimumSectionSize(40)
         self.tree.header().setSortIndicator(-1, Qt.AscendingOrder)
         self.tree.setSortingEnabled(True)
         self.tree.itemDoubleClicked.connect(
             lambda item, _: self.detail_requested.emit(item.data(0, KEY))
         )
         self.topics = make_table(TOPIC_HEADS)
-        self.subscriptions = make_table(SUB_HEADS)
-        self.executors = make_table(EXECUTOR_HEADS)
-        self.threads = make_table(THREAD_HEADS)
+        self.subscriptions = make_table(SUB_HEADS, stretch=(0, 1))
+        self.executors = make_table(EXECUTOR_HEADS, stretch=(0, 2))
+        self.threads = make_table(THREAD_HEADS, stretch=(1, 2))
         make_sortable(self.threads)
         self.thread_search = QLineEdit()
         self.thread_search.setPlaceholderText("Search tid, process or thread name")
@@ -235,12 +236,15 @@ class MonitorView(QTabWidget):
                 for s in w["subscriptions"]
             ],
         )
+        comms = {p["pid"]: f"{p['comm']} ({p['pid']})" for p in w["processes"]}
+        names = {n["id"]: n["fqn"] for n in w["nodes"]}
         set_rows(
             self.executors,
             [
                 (
                     e["id"],
-                    [e["id"], e["kind"], len(e["nodes"]), len(e["callbacks"])]
+                    [comms.get(view.pid_of(e["id"]), "-"), e["kind"]]
+                    + [", ".join(names.get(n, n) for n in e["nodes"]) or "-", len(e["callbacks"])]
                     + [num(e["busy_pct"]), num(e["oncpu_pct"])]
                     + self.since.lat(e["id"], "wait", e["wait"])
                     + self.since.lat(e["id"], "dispatch", e["dispatch"]),
@@ -248,7 +252,6 @@ class MonitorView(QTabWidget):
                 for e in w["executors"]
             ],
         )
-        comms = {p["pid"]: f"{p['comm']} ({p['pid']})" for p in w["processes"]}
         search = self.thread_search.text().strip().lower()
         threads = [(t, comms.get(view.pid_of(t["id"]), "-")) for t in w["threads"]]
         threads = [
@@ -311,7 +314,6 @@ class MonitorView(QTabWidget):
                 self.collapsed.discard(key)
         selected = tree.currentItem().data(0, KEY) if tree.currentItem() else None
         scroll = tree.verticalScrollBar().value()
-        tree.header().setSectionResizeMode(QHeaderView.Interactive)
         tree.clear()
         items = {}
 
