@@ -17,7 +17,7 @@ use std::time::Duration;
 use collectd::*;
 use orma_collectd::sources::ormad::{Plan, Sel, requests};
 use orma_common::events::*;
-use orma_common::shm::{ORMA_BACKEND_LTTNG, ORMA_OPTION_GPU, orma_shm_header};
+use orma_common::shm::{ORMA_BACKEND_LTTNG, ORMA_BACKEND_SHM, ORMA_OPTION_GPU, orma_shm_header};
 use orma_proto::fake::shm::{FakeShm, Geometry};
 use orma_proto::frame::{self, Kind};
 use orma_proto::msg::*;
@@ -738,6 +738,48 @@ fn a_node_name_selects_the_processes_of_its_nodes_as_they_appear() {
     let State { monitor, .. } = c.state.clone().unwrap();
     assert!(monitor.selection.all && monitor.selection.pids == [TRACED]);
     assert_eq!(monitor.selection.exclude.as_deref(), Some("/talker"));
+}
+
+#[test]
+fn a_pid_settled_on_uprobe_moves_to_preload_when_its_file_appears() {
+    let dir = scratch("settle");
+    let server = Server::start(&dir, config(&dir));
+    let mut c = server.client("orma");
+    c.request(ClientOp::Subscribe {
+        streams: vec![Stream::Window, Stream::State],
+    })
+    .unwrap();
+    let fake = FakeOrmad::start(&dir.join("ormad.sock"));
+    c.until_state(|s| s.sources.ormad == OrmadLink::Connected);
+    let pid = std::process::id();
+    c.request(ClientOp::Select(Select {
+        selection: Selection {
+            pids: vec![pid],
+            ..Default::default()
+        },
+        method_by_pid: Default::default(),
+    }))
+    .unwrap();
+    let method = |s: &State| s.monitor.method_by_pid.get(&pid.to_string()).copied();
+    c.until_state(|s| method(s) == Some(Method::Uprobe));
+    // The process reaches its first ROS event: its preload file appears.
+    std::fs::create_dir_all(dir.join("shm")).unwrap();
+    let geometry = Geometry {
+        n_threads: 4,
+        table_entries: 8,
+        ring_bytes: 4096,
+    };
+    let _shm = FakeShm::create(
+        &dir.join("shm"),
+        pid,
+        own_starttime(),
+        ORMA_BACKEND_SHM,
+        geometry,
+    )
+    .unwrap();
+    // The fake ormad's windows drive the check.
+    c.until_state(|s| method(s) == Some(Method::Preload));
+    drop(fake);
 }
 
 #[test]
