@@ -278,21 +278,17 @@ pub fn wake(src: u16, key: Option<u64>, ns: u64) -> u64 {
         if waited {
             let w = ns.saturating_sub((*t).wait_ns);
             let mut row = k;
+            let pid = tgid();
+            // The first ROS wait set of this thread names all its ROS waits (design 6.9). The
+            // entry outlives the thread, so a tid reused by another process starts over.
             if src == orma_common::shm::ORMA_SRC_ROS {
-                if (*t).ros_wait_key == 0 {
+                if (*t).ros_wait_key == 0 || (*t).ros_wait_tgid != pid {
                     (*t).ros_wait_key = k;
+                    (*t).ros_wait_tgid = pid;
                 }
                 row = (*t).ros_wait_key;
             }
-            agg(
-                orma_common::shm::ORMA_AGG_WAIT,
-                src,
-                0,
-                row,
-                tgid(),
-                tid(),
-                w,
-            );
+            agg(orma_common::shm::ORMA_AGG_WAIT, src, 0, row, pid, tid(), w);
             (*t).wait_src = 0;
         }
         (*t).wake_ns = ns;
