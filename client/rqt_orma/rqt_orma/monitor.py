@@ -8,6 +8,7 @@ from python_qt_binding.QtGui import QKeySequence
 from python_qt_binding.QtWidgets import (
     QCheckBox,
     QDialog,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -43,6 +44,7 @@ from .common import (
     size,
     warn_if,
 )
+from .readout import Readout
 
 TREE_HEADS = ["entity", "kind", "Hz", "expected"] + lat_heads() + ["CPU %"]
 TREE_HEADS += ["RSS", "CUDA api", "CUDA sync", "futex"]
@@ -98,65 +100,113 @@ def short_zone(name):
     return name[: -len("-thermal")] if name.endswith("-thermal") else name
 
 
-def gpu_lines(w):
-    lines = []
-    for g in cli.host_of(w)["gpus"]:
-        mem = (
-            "-"
-            if g["mem_total_bytes"] is None
-            else f"{size(g['mem_used_bytes'])}/{size(g['mem_total_bytes'])}"
+def pct_bar(value, text=None):
+    return (value, "-" if value is None else (text or f"{value:.1f}%"))
+
+
+def gpu_rows(w):
+    return [
+        (
+            g["index"],
+            [f"{g['index']} {g['name']}", pct_bar(g["util_pct"])]
+            + [
+                "-"
+                if g["mem_total_bytes"] is None
+                else f"{size(g['mem_used_bytes'])}/{size(g['mem_total_bytes'])}"
+            ]
+            + [
+                cli.unit(g["clock_mhz"], " MHz"),
+                cli.unit(g["temp_c"], " C"),
+                cli.unit(g["power_w"], " W", "{:.1f}"),
+            ]
+            + [",".join(g["throttle"]) or "-"],
         )
-        parts = [f"util {num(g['util_pct'])}%", f"mem {mem}", cli.unit(g["clock_mhz"], " MHz")]
-        parts += [cli.unit(g["temp_c"], " C"), cli.unit(g["power_w"], " W", "{:.1f}")]
-        if g["throttle"]:
-            parts.append("throttle " + ",".join(g["throttle"]))
-        lines.append(f"GPU {g['index']} {g['name']}: " + ", ".join(parts))
-    return "\n".join(lines) or "GPU: -"
-
-
-def engines_line(w):
-    engines = cli.host_of(w).get("engines", [])
-    cells = [
-        f"{e['name']} {cli.unit(e['clock_mhz'], ' MHz')} {num(e['active_pct'])}%" for e in engines
+        for g in cli.host_of(w)["gpus"]
     ]
-    return "engines (clock, powered): " + (", ".join(cells) or "-")
 
 
-def thermal_line(w):
-    zones = cli.host_of(w)["thermal"]
-    return "temperature C: " + (
-        ", ".join(f"{short_zone(t['name'])} {t['temp_c']:.1f}" for t in zones) or "-"
-    )
+def engine_rows(w):
+    return [
+        (e["name"], [e["name"], cli.unit(e["clock_mhz"], " MHz"), pct_bar(e["active_pct"])])
+        for e in cli.host_of(w).get("engines", [])
+    ]
 
 
-def throttle_line(w):
-    counts = cli.host_of(w)["throttle"]
-    return "throttle counts: " + (", ".join(f"{k} {v}" for k, v in counts.items()) or "none")
+def system_rows(w):
+    host = cli.host_of(w)
+    mhz = [m for m in host["cpu_mhz"] if m is not None]
+    cpu = f"{min(mhz)} / {sum(mhz) / len(mhz):.0f} / {max(mhz)} MHz" if mhz else "-"
+    rows = [("cpu", [f"CPU clock ({len(host['cpu_mhz'])})", cpu])]
+    bus = host.get("memory_bus")
+    if bus is not None:
+        gbps = bus.get("gbps")
+        text = f"{bus['util_pct']:.1f}%" + ("" if gbps is None else f", {gbps:.1f} GB/s")
+        rows.append(
+            ("bus", [f"memory bus ({bus['clock_mhz']} MHz)", pct_bar(bus["util_pct"], text)])
+        )
+    u = host.get("udp")
+    if u is not None:
+        errors = f"{u['in_errors']} / {u['rcvbuf_errors']} / {u['sndbuf_errors']} / {u['no_ports']}"
+        rows.append(("udp", ["UDP in / rcvbuf / sndbuf / no port", errors]))
+    counts = ", ".join(f"{k} {v}" for k, v in host["throttle"].items())
+    rows.append(("throttle", ["throttle counts", counts or "none"]))
+    return rows
+
+
+def thermal_rows(w):
+    return [
+        (t["name"], [short_zone(t["name"]), pct_bar(t["temp_c"], f"{t['temp_c']:.1f} C")])
+        for t in cli.host_of(w)["thermal"]
+    ]
+
+
+def net_rows(w):
+    """Interfaces that moved anything; the idle ones are one line."""
+    rows = []
+    for n in cli.host_of(w)["net"]:
+        if not (n["rx_bps"] or n["tx_bps"]):
+            continue
+        faults = n["rx_drops"] + n["tx_drops"] + n["rx_errors"] + n["tx_errors"]
+        rows.append(
+            (
+                n["name"],
+                [n["name"], cli.rate(n["rx_bps"]), cli.rate(n["tx_bps"])]
+                + [num(n["rx_pps"]), num(n["tx_pps"]), str(faults)],
+            )
+        )
+    return rows
+
+
+def idle_interfaces(w):
+    idle = [n["name"] for n in cli.host_of(w)["net"] if not (n["rx_bps"] or n["tx_bps"])]
+    return "idle: " + (", ".join(idle) or "-")
 
 
 class HostView(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.cpu = QLabel()
-        self.memory_bus = QLabel()
-        self.udp = QLabel()
-        self.thermal = QLabel()
-        self.throttle = QLabel()
-        self.thermal.setWordWrap(True)
-        self.net = make_table(cli.NET_HEADS, stretch=())
-        make_sortable(self.net)
-        layout = QVBoxLayout(self)
-        for label in (self.cpu, self.memory_bus, self.thermal, self.throttle, self.udp):
-            layout.addWidget(label)
-        layout.addWidget(self.net, 1)
+        self.system = Readout(
+            "System", [("", "UDP in / rcvbuf / sndbuf / no port"), ("", "000.0%, 00.0 GB/s")]
+        )
+        self.thermal = Readout("Temperature", [("zone", "soc0-thermal"), ("", "000.0 C")])
+        heads = [("interface", "tailscale0"), ("rx", "000.0MiB/s"), ("tx", "000.0MiB/s")]
+        heads += [("rx pps", "00000.0"), ("tx pps", "00000.0"), ("drops+errors", "000000")]
+        self.net = Readout("Network", heads)
+        self.idle = QLabel()
+        self.idle.setWordWrap(True)
+        self.net.grid.addWidget(self.idle, 100, 0, 1, len(heads))
+        layout = QGridLayout(self)
+        layout.addWidget(self.system, 0, 0)
+        layout.addWidget(self.thermal, 0, 1)
+        layout.addWidget(self.net, 1, 0, 1, 2)
+        layout.setRowStretch(2, 1)
+        layout.setColumnStretch(2, 1)
 
     def show_window(self, w):
-        self.cpu.setText(cli.cpu_line(w))
-        self.memory_bus.setText(cli.memory_bus_line(w))
-        self.udp.setText(cli.udp_line(w))
-        self.thermal.setText(thermal_line(w))
-        self.throttle.setText(throttle_line(w))
-        set_rows(self.net, keyed(cli.net_rows(w)))
+        self.system.set_rows(system_rows(w))
+        self.thermal.set_rows(thermal_rows(w))
+        self.net.set_rows(net_rows(w))
+        self.idle.setText(idle_interfaces(w))
 
 
 class MonitorView(QTabWidget):
@@ -183,9 +233,17 @@ class MonitorView(QTabWidget):
         self.executors = make_table(EXECUTOR_HEADS, stretch=(0, 2))
         self.threads = make_table(THREAD_HEADS, stretch=(1, 2))
         make_sortable(self.threads)
-        self.gpus = QLabel()
-        self.engines = QLabel()
-        self.engines.setWordWrap(True)
+        heads = [
+            ("gpu", "0 gpu"),
+            ("util", ""),
+            ("memory", "00.0GiB/00.0GiB"),
+            ("clock", "0000 MHz"),
+        ]
+        heads += [("temp", "000 C"), ("power", "00.0 W"), ("throttle", "throttle")]
+        self.gpus = Readout("GPU", heads)
+        self.engines = Readout(
+            "Engines", [("engine", "nvjpg1"), ("clock", "0000 MHz"), ("powered", "")]
+        )
         self.cuda = make_table(cli.CUDA_HEADS, stretch=(1,))
         self.copies = make_table(cli.COPY_HEADS, stretch=(1,))
         tables = QSplitter(Qt.Vertical)
@@ -193,8 +251,11 @@ class MonitorView(QTabWidget):
         tables.addWidget(self.copies)
         gpu_tab = QWidget()
         gpu_layout = QVBoxLayout(gpu_tab)
-        gpu_layout.addWidget(self.gpus)
-        gpu_layout.addWidget(self.engines)
+        top = QHBoxLayout()
+        top.addWidget(self.gpus)
+        top.addWidget(self.engines)
+        top.addStretch()
+        gpu_layout.addLayout(top)
         gpu_layout.addWidget(tables, 1)
         self.host = HostView()
         self.spans = make_table(cli.SPAN_HEADS)
@@ -330,8 +391,8 @@ class MonitorView(QTabWidget):
                 for t, comm in threads
             ],
         )
-        self.gpus.setText(gpu_lines(w))
-        self.engines.setText(engines_line(w))
+        self.gpus.set_rows(gpu_rows(w))
+        self.engines.set_rows(engine_rows(w))
         set_rows(self.cuda, keyed(cli.cuda_rows(w)))
         set_rows(self.copies, [(f"{r[0]}:{r[2]}", r) for r in cli.copy_rows(w)])
         self.host.show_window(w)
