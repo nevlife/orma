@@ -2,7 +2,7 @@
 //! recordings and the sources. Client threads, the ormad thread and the tick share it under one
 //! lock.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -76,6 +76,8 @@ pub struct Core {
     /// The selection's name targets, and the pids it named itself.
     names: Option<(Names, Vec<u32>)>,
     method_by_pid: BTreeMap<String, Method>,
+    /// The pids whose method `settle_selection` chose, not the client.
+    settled: BTreeSet<u32>,
     bandwidth: bool,
     sched: bool,
     malloc: bool,
@@ -211,6 +213,7 @@ impl Core {
             },
             names: None,
             method_by_pid: BTreeMap::new(),
+            settled: BTreeSet::new(),
             bandwidth: false,
             sched: true,
             malloc: false,
@@ -978,12 +981,31 @@ impl Core {
         }
     }
 
-    fn settle_selection(&mut self) {
+    /// A pid the client gave no method takes `auto`'s. A process seen before its first ROS
+    /// event has no preload file yet and settles on uprobe: once the file appears it moves to
+    /// preload, which then measures it instead of the probes.
+    fn settle_selection(&mut self) -> bool {
+        // Whether a pid took or changed its method.
+        let mut moved = false;
         for pid in self.selection.pids.clone() {
-            if let Some(m) = self.monitor_method(pid) {
-                self.method_by_pid.entry(pid.to_string()).or_insert(m);
+            let Some(m) = self.monitor_method(pid) else {
+                continue;
+            };
+            let key = pid.to_string();
+            match self.method_by_pid.get(&key) {
+                None => {
+                    self.method_by_pid.insert(key, m);
+                    self.settled.insert(pid);
+                    moved = true;
+                }
+                Some(Method::Uprobe) if m == Method::Preload && self.settled.contains(&pid) => {
+                    self.method_by_pid.insert(key, m);
+                    moved = true;
+                }
+                Some(_) => {}
             }
         }
+        moved
     }
 
     /// Matches the name targets of the selection and of the recordings against the last window:
@@ -997,10 +1019,10 @@ impl Core {
             let pids: Vec<u32> = pids.into_iter().collect();
             if pids != self.selection.pids {
                 self.selection.pids = pids;
-                self.settle_selection();
                 changed = true;
             }
         }
+        changed |= self.settle_selection();
         let Core {
             active, shm, lt, ..
         } = self;
@@ -1194,6 +1216,7 @@ impl Core {
         self.selection = selection;
         // A listed pid without a method settles as record_start's auto does.
         self.method_by_pid = select.method_by_pid;
+        self.settled.clear();
         self.settle_selection();
         self.refresh();
         self.broadcast_state();
