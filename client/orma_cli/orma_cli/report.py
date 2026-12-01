@@ -282,42 +282,40 @@ def page_data(rec, meta):
     topics.sort(key=lambda t: (not t["periodic"], -len(t["dips"]), t["name"]))
     machine = [None if v is None else round(v / cpus, 1) for v in rec.get("host:cpu_sum")]
     system = [
-        {"name": "observed CPU", "unit": f"% of {cpus} CPUs", "values": machine},
-        {"name": "CPU clock mean", "unit": "MHz", "values": rec.get("host:cpu_mhz")},
-        {"name": "hottest zone", "unit": "C", "values": rec.get("host:temp")},
+        {"key": "cpu", "values": machine},
+        {"key": "clock", "values": rec.get("host:cpu_mhz")},
+        {"key": "temp", "values": rec.get("host:temp")},
     ]
-    units = {"util": "%", "mem": "% used", "clock": "MHz", "power": "W"}
     for key in sorted(k for k in rec.series if k.startswith("gpu:")):
-        _, gpu, what = key.split(":")
         if any(v is not None for v in rec.get(key)):
-            system.append(
-                {"name": f"GPU {gpu} {what}", "unit": units[what], "values": rec.get(key)}
-            )
-    for key, name in (("host:rx", "network rx"), ("host:tx", "network tx")):
+            system.append({"key": key, "values": rec.get(key)})
+    for key in ("host:rx", "host:tx"):
         if key in rec.series:
-            system.append({"name": name, "unit": "Mbit/s", "values": rec.get(key)})
-    system.append(
-        {"name": "orma-collectd", "unit": "% of one CPU", "values": rec.get("orma:collectd")}
-    )
+            system.append({"key": key, "values": rec.get(key)})
+    system.append({"key": "collectd", "values": rec.get("orma:collectd")})
     started = meta["started"]
     start = (started["real_ns"] + ((rec.t0 or started["mono_ns"]) - started["mono_ns"])) / 1e9
-    return {"t": rec.t, "start": start, "system": system, "processes": processes,
-            "topics": topics, "dip": DIP}  # fmt: skip
+    return {"t": rec.t, "start": start, "info": info(meta), "system": system,
+            "processes": processes, "topics": topics, "dip": DIP}  # fmt: skip
 
 
 def info(meta):
+    """The recording's facts the page header shows."""
     started, ended = meta["started"], meta.get("ended") or meta["started"]
-    seconds = (ended["mono_ns"] - started["mono_ns"]) / 1e9
-    events = sum(c["events"] for c in meta["counts"].values())
-    lost = sum(c["lost"] for c in meta["counts"].values())
-    host = meta["host"]
-    opts = meta["options"]
-    missing = ", ".join(sorted({m["point"] for m in meta["probes_missing"]})) or "none"
-    return (
-        f"{host['hostname']}, {host['cpus']} CPUs, kernel {host['kernel']} | {seconds:.0f} s, "
-        f"end {meta.get('end_reason') or '-'} | method {opts['method']}, kind {opts['kind']} | "
-        f"{events} events, lost {lost} | probes missing: {missing}"
-    )
+    counts = meta["counts"].values()
+    host, opts = meta["host"], meta["options"]
+    return {
+        "host": host["hostname"],
+        "cpus": host["cpus"],
+        "kernel": host["kernel"],
+        "seconds": round((ended["mono_ns"] - started["mono_ns"]) / 1e9),
+        "end": meta.get("end_reason") or "-",
+        "method": opts["method"],
+        "kind": opts["kind"],
+        "events": sum(c["events"] for c in counts),
+        "lost": sum(c["lost"] for c in counts),
+        "missing": sorted({m["point"] for m in meta["probes_missing"]}),
+    }
 
 
 def write(directory, output):
@@ -329,10 +327,6 @@ def write(directory, output):
     title = html.escape(meta["options"].get("name") or os.path.basename(directory))
     with open(os.path.join(os.path.dirname(__file__), "report.html")) as f:
         template = f.read()
-    page = (
-        template.replace("{{title}}", title)
-        .replace("{{info}}", html.escape(info(meta)))
-        .replace("{{data}}", data.replace("</", "<\\/"))
-    )
+    page = template.replace("{{title}}", title).replace("{{data}}", data.replace("</", "<\\/"))
     with open(output, "w") as f:
         f.write(page)
