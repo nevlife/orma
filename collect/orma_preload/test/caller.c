@@ -232,6 +232,11 @@ static void check_fields(void)
   CHECK(count(s, ORMA_AGG_WAIT, 0) == 1);
   const orma_ev_rcl_wait_exit * exit_ev = (const void *)(last_record(s, ORMA_EV_RCL_WAIT_EXIT) + 1);
   CHECK(exit_ev->ret == 11);
+  // rclpy waits on a new wait set each time: the thread's first one keys all its wait rows.
+  static uint64_t set_a[64], set_b[64];
+  CHECK(rcl_wait((rcl_wait_set_t *)set_a, 5) == 900 && rcl_wait((rcl_wait_set_t *)set_b, 5) == 900);
+  CHECK(
+    count(s, ORMA_AGG_WAIT, (uint64_t)set_a) == 2 && count(s, ORMA_AGG_WAIT, (uint64_t)set_b) == 0);
 
 #if ORMA_TP_GATES
   CHECK(ros_trace_enabled_rclcpp_callback_register());
