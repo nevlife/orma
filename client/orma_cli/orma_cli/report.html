@@ -5,167 +5,330 @@
 <title>{{title}}</title>
 <style>
 body { font: 13px system-ui, sans-serif; margin: 20px; color: #222; background: #fff; }
-h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 16px; margin: 28px 0 6px; }
-.info, .note { color: #666; }
+h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 16px; margin: 30px 0 6px; }
+h3 { font-size: 14px; margin: 16px 0 2px; }
+.info, .note { color: #555; max-width: 1100px; }
 .heat { display: grid; grid-template-columns: 240px 1fr; align-items: center; row-gap: 1px; }
 .heat .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }
-.heat canvas { width: 100%; height: 12px; display: block; }
-.axis { display: grid; grid-template-columns: 240px 1fr; color: #888; font-size: 11px; }
-.axis div:last-child { display: flex; justify-content: space-between; }
+.heat canvas { width: 100%; height: 13px; display: block; }
+.heat canvas.axis { height: 28px; }
 table { border-collapse: collapse; width: 100%; }
-th, td { border-bottom: 1px solid #eee; padding: 3px 6px; text-align: left; }
+th, td { border-bottom: 1px solid #eee; padding: 3px 6px; text-align: left; vertical-align: middle; }
 td.n { text-align: right; font-variant-numeric: tabular-nums; }
 tr.row { cursor: pointer; } tr.row:hover { background: #f6f6f6; }
-tr.row.open { background: #eef4ff; }
-td canvas.spark { width: 320px; height: 22px; display: block; }
-.panel { padding: 8px 0 14px 18px; border-left: 3px solid #9ab; }
-.chart { display: grid; grid-template-columns: 300px 1fr 90px; align-items: center; }
-.chart canvas { width: 100%; height: 56px; display: block; }
-.chart .value { text-align: right; font-variant-numeric: tabular-nums; color: #333; }
-.chart .label { padding-right: 8px; }
-.sub { color: #888; margin: 6px 0 2px; }
-.legend span { display: inline-block; width: 12px; height: 10px; margin: 0 4px 0 12px; vertical-align: middle; }
+tr.row.open { background: #ececec; }
+td canvas.spark { width: 360px; height: 34px; display: block; }
+.panel { padding: 4px 0 16px 16px; border-left: 3px solid #777; }
+.chart { display: grid; grid-template-columns: 280px 1fr 150px; align-items: center; }
+.chart canvas { width: 100%; height: 74px; display: block; }
+.chart canvas.strip { height: 30px; }
+.chart .value { text-align: right; font-variant-numeric: tabular-nums; padding-left: 6px; }
+.chart .label { padding-right: 8px; overflow-wrap: anywhere; }
+.how { color: #666; margin: 0 0 4px; }
+.who { color: #333; margin: 8px 0 0; font-weight: 600; }
+.cursor { color: #333; font-variant-numeric: tabular-nums; min-height: 1.2em; margin-bottom: 2px; }
+.legend span.k { display: inline-block; width: 14px; height: 11px; margin: 0 4px 0 12px; vertical-align: middle; border: 1px solid #999; }
+#tip { position: fixed; pointer-events: none; background: #fff; border: 1px solid #999; padding: 6px 8px;
+  font-size: 12px; line-height: 1.45; box-shadow: 0 2px 8px rgba(0,0,0,.2); display: none; max-width: 560px; z-index: 9; }
+#tip b { font-weight: 600; } #tip .dim { color: #777; } #tip table td { border: 0; padding: 0 8px 0 0; }
 </style>
 </head>
 <body>
 <h1>orma report: {{title}}</h1>
 <div class="info">{{info}}</div>
+<div class="info" id="clock"></div>
 
-<h2>1. Resources</h2>
+<h2>1. System resources</h2>
+<div class="note">Each chart: one point per one-second window. Left: the scale, right: the value under the cursor.
+Move over a chart to see the same moment on every chart.</div>
 <div id="system"></div>
-<h2>Processes, CPU over time</h2>
-<div class="note legend">% of one CPU: <span style="background:#fff3e0"></span>low <span style="background:#ff9800"></span>50
-<span style="background:#c62828"></span>100 and over. Busiest first.</div>
-<div id="procs" class="heat"></div>
-<div class="axis"><div></div><div><span>0 s</span><span id="tmid"></span><span id="tend"></span></div></div>
 
-<h2>2. Topic rates</h2>
-<div class="note legend">Rate of each window against the topic's median: <span style="background:#e8eef2"></span>normal
-<span style="background:#ffd54f"></span>under 90% <span style="background:#e53935"></span>under half <span style="background:#5d1010"></span>nothing.
-<span style="background:#f4f4f4"></span>not started yet. Event topics (published in under half of the windows): <span style="background:#7a9cc6"></span>published.
-Slow topics are judged on the mean over a few seconds. Topics that dipped come first, event topics last.</div>
+<h2>2. Processes, CPU over time</h2>
+<div class="note legend">One row per process, one cell per second, % of one CPU core:
+<span class="k" style="background:#ffffff"></span>under 5
+<span class="k" style="background:#c8c8c8"></span>5-25
+<span class="k" style="background:#707070"></span>25-50
+<span class="k" style="background:#fdd835"></span>50-75
+<span class="k" style="background:#fb8c00"></span>75-100
+<span class="k" style="background:#d50000"></span>100 and over (more than one core)
+<span class="k" style="background:repeating-linear-gradient(45deg,#fff 0 2px,#777 2px 3px)"></span>process not running.
+Busiest first. Move over a cell for that second.</div>
+<div id="procs" class="heat"></div>
+
+<h2>3. Topic rates</h2>
+<div class="note legend">One row per topic, one cell per second, the rate against the topic's usual (median) rate:
+<span class="k" style="background:#e0e0e0"></span>usual
+<span class="k" style="background:#fdd835"></span>under 90%
+<span class="k" style="background:#fb8c00"></span>under half
+<span class="k" style="background:#d50000"></span>nothing
+<span class="k" style="background:repeating-linear-gradient(45deg,#fff 0 2px,#777 2px 3px)"></span>not published yet.
+Event topics, published in under half of the seconds: <span class="k" style="background:#222"></span>published <span class="k" style="background:#fff"></span>silent.
+A topic slower than a few per second is judged on its mean over a few seconds.
+Topics that dipped most come first. Move over a cell for that second: the system, the publishers and how each subscriber took it.</div>
 <div id="topicheat" class="heat"></div>
 
-<h2>3. Topics and their publishers</h2>
-<div class="note">Click a topic: its rate, and for each publisher the process CPU, the publishing
-callbacks and the topics the node takes in, on one time axis. Red bands: windows where the topic dipped.</div>
-<table id="topics"><thead><tr><th>topic</th><th>publishers</th><th>median Hz</th><th>dips</th><th>rate</th></tr></thead><tbody></tbody></table>
+<h2>4. Topics: published, received, handled</h2>
+<div class="note">Click a topic. Three questions in order, on one time axis; red bands are the seconds the topic dipped.</div>
+<table id="topics"><thead><tr><th>topic</th><th>publishers</th><th>subscribers</th><th>usual Hz</th><th>dipped s</th><th>rate over time</th></tr></thead><tbody></tbody></table>
+<div id="tip"></div>
 
 <script>
 const D = {{data}};
-const T = D.t, N = T.length;
-document.getElementById("tend").textContent = (T[N - 1] || 0).toFixed(0) + " s";
-document.getElementById("tmid").textContent = ((T[N - 1] || 0) / 2).toFixed(0) + " s";
-
-function canvas(cls, h) {
-  const c = document.createElement("canvas");
-  if (cls) c.className = cls;
-  c.dataset.h = h;
+const T = D.t, N = T.length, END = T[N - 1] || 1;
+const HATCH = (() => {
+  const c = document.createElement("canvas"); c.width = c.height = 6;
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, 6, 6);
+  g.strokeStyle = "#777"; g.beginPath(); g.moveTo(0, 6); g.lineTo(6, 0); g.stroke();
   return c;
-}
+})();
+const pad2 = n => String(n).padStart(2, "0");
+function wall(i) { const d = new Date((D.start + T[i]) * 1000); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; }
+function when(i) { return `${T[i].toFixed(0)} s after start, ${wall(i)}`; }
+document.getElementById("clock").textContent = `Recording from ${wall(0)} to ${wall(N - 1)}, ${N} windows of 1 s.`;
+function fmt(v) { return v == null ? "-" : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2); }
+function at(a, i) { return a ? a[i] : null; }
+function esc(s) { return String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]); }
+
+function canvas(cls) { const c = document.createElement("canvas"); if (cls) c.className = cls; return c; }
 function fit(c) {
   const r = c.getBoundingClientRect(), s = window.devicePixelRatio || 1;
   c.width = Math.max(1, Math.round(r.width * s)); c.height = Math.max(1, Math.round(r.height * s));
   const g = c.getContext("2d"); g.setTransform(s, 0, 0, s, 0, 0);
   return [g, r.width, r.height];
 }
-function heatRow(parent, label, values, color) {
+function step() { for (const s of [10, 30, 60, 120, 300, 600, 1800, 3600]) if (END / s <= 10) return s; return 7200; }
+function ticks() { const s = step(), out = []; for (let t = 0; t <= END; t += s) out.push(t); return out; }
+function xOf(t, x0, w) { return x0 + t / END * w; }
+function index(e, c, x0) {
+  const b = c.getBoundingClientRect(), w = b.width - x0;
+  return Math.min(N - 1, Math.max(0, Math.floor((e.clientX - b.left - x0) / w * N)));
+}
+
+// Tooltip.
+const tip = document.getElementById("tip");
+function show(e, html) {
+  tip.innerHTML = html; tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - w - 8) + "px";
+  tip.style.top = (e.clientY + 14 + h > innerHeight ? e.clientY - h - 10 : e.clientY + 14) + "px";
+}
+function hide() { tip.style.display = "none"; }
+function sysLine(i) {
+  return D.system.filter(s => !s.name.startsWith("orma")).map(s => `${esc(s.name)} <b>${fmt(s.values[i])}</b> ${esc(s.unit)}`).join(", ");
+}
+function procLine(p, i) {
+  if (p == null) return "process not recorded";
+  const q = D.processes[p];
+  return `${esc(q.name)}: CPU <b>${fmt(q.cpu[i])}</b> %, RSS ${fmt(q.rss[i])} MiB`;
+}
+
+// Heatmaps: one row per entity, a time axis above and below.
+function axisRow(parent) {
+  parent.append(document.createElement("div"));
+  const c = canvas("axis"); parent.append(c);
+  requestAnimationFrame(() => {
+    const [g, w, h] = fit(c);
+    g.fillStyle = "#666"; g.font = "11px system-ui"; g.strokeStyle = "#999";
+    ticks().forEach(t => {
+      const x = xOf(t, 0, w); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 5); g.stroke();
+      const i = Math.min(N - 1, T.findIndex(v => v >= t));
+      g.textAlign = t === 0 ? "left" : x > w - 30 ? "right" : "center";
+      g.fillText(`${t} s`, x, 15); g.fillStyle = "#999"; g.fillText(wall(Math.max(0, i)), x, 26); g.fillStyle = "#666";
+    });
+  });
+}
+function heatRow(parent, label, values, color, tipOf) {
   const l = document.createElement("div"); l.className = "label"; l.textContent = label; l.title = label;
   const c = canvas(); parent.append(l, c);
   requestAnimationFrame(() => {
-    const [g, w, h] = fit(c), cw = w / N;
-    values.forEach((v, i) => { g.fillStyle = color(v); g.fillRect(i * cw, 0, Math.ceil(cw), h); });
+    const [g, w, h] = fit(c), cw = w / N, hatch = g.createPattern(HATCH, "repeat");
+    values.forEach((v, i) => { const col = color(v); g.fillStyle = col === null ? hatch : col; g.fillRect(i * cw, 0, Math.ceil(cw), h); });
+    g.strokeStyle = "rgba(0,0,0,0.12)";
+    ticks().forEach(t => { const x = xOf(t, 0, w); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); });
   });
+  c.addEventListener("mousemove", e => show(e, tipOf(index(e, c, 0))));
+  c.addEventListener("mouseleave", hide);
 }
 function cpuColor(v) {
-  if (v == null) return "#f4f4f4";
-  const x = Math.min(v / 100, 1);
-  const r = 255 - Math.round(57 * x), gr = Math.round(243 - 203 * x), b = Math.round(224 - 184 * x);
-  return `rgb(${r},${gr},${b})`;
+  if (v == null) return null;
+  return v < 5 ? "#ffffff" : v < 25 ? "#c8c8c8" : v < 50 ? "#707070" : v < 75 ? "#fdd835" : v < 100 ? "#fb8c00" : "#d50000";
 }
-const STATE = { "-1": "#f4f4f4", 0: "#e8eef2", 1: "#ffd54f", 2: "#e53935", 3: "#5d1010", 4: "#7a9cc6" };
-function stateColor(v) { return STATE[v]; }
-function line(c, series, dips, cursor) {
-  const [g, w, h] = fit(c);
-  g.clearRect(0, 0, w, h);
+const STATE = { "-1": null, 0: "#e0e0e0", 1: "#fdd835", 2: "#fb8c00", 3: "#d50000", 4: "#222222", 5: "#ffffff" };
+const STATE_NAME = { "-1": "not published yet", 0: "usual", 1: "under 90% of usual", 2: "under half of usual", 3: "nothing published", 4: "published (event topic)", 5: "not published this second (event topic)" };
+// Subscriber verdicts, as report.py `verdicts` names them.
+const VERDICT = { "-1": null, 0: "#e0e0e0", 1: "#9e9e9e", 2: "#fb8c00", 3: "#000000", 4: "#d50000" };
+const VERDICT_NAME = { "-1": "no data", 0: "took what was published", 1: "fewer were published", 2: "behind: took under half of what was published, nothing lost",
+  3: "burst: took more than 1.5x what was published (a backlog)", 4: "dropped: lost in two or more seconds in a row" };
+
+// Line charts with a scale on the left, a time axis below, dip bands and a cursor.
+const X0 = 46;
+function line(c, series, dips, cursor, unit, bare) {
+  const x0 = bare ? 0 : X0, [g, w0, h0] = fit(c), w = w0 - x0, h = h0 - (bare ? 0 : 14);
+  g.clearRect(0, 0, w0, h0);
   const cw = w / N;
-  g.fillStyle = "rgba(229,57,53,0.18)";
-  (dips || []).forEach(i => g.fillRect(i * cw, 0, Math.ceil(cw), h));
+  g.fillStyle = "rgba(213,0,0,0.13)";
+  (dips || []).forEach(i => g.fillRect(x0 + i * cw, 0, Math.ceil(cw), h));
   let top = 0;
-  series.forEach(s => s.values.forEach(v => { if (v != null && v > top) top = v; }));
-  top = top * 1.1 || 1;
+  series.forEach(s => (s.values || []).forEach(v => { if (v != null && v > top) top = v; }));
+  top = top || 1;
+  g.font = "10px system-ui"; g.fillStyle = "#777"; g.strokeStyle = "#e4e4e4"; g.textAlign = "right";
+  if (!bare) {
+    [0, 0.5, 1].forEach(f => {
+      const y = h - 2 - f * (h - 8);
+      g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + w, y); g.stroke();
+      g.fillText(fmt(top * f), x0 - 4, y + 3);
+    });
+    g.save(); g.translate(9, h / 2); g.rotate(-Math.PI / 2); g.textAlign = "center"; g.fillText(unit || "", 0, 0); g.restore();
+    g.textAlign = "center"; g.strokeStyle = "#bbb";
+    ticks().forEach(t => {
+      const x = xOf(t, x0, w); g.beginPath(); g.moveTo(x, h); g.lineTo(x, h + 3); g.stroke();
+      g.textAlign = t === 0 ? "left" : x > x0 + w - 20 ? "right" : "center"; g.fillText(`${t} s`, x, h0 - 1);
+    });
+  }
   series.forEach(s => {
-    g.strokeStyle = s.color || "#1f77b4"; g.lineWidth = 1.2; g.beginPath();
+    if (!s.values) return;
+    g.strokeStyle = s.color || "#111"; g.lineWidth = s.width || 1.2; g.setLineDash(s.dash || []); g.beginPath();
     let pen = false;
     s.values.forEach((v, i) => {
       if (v == null) { pen = false; return; }
-      const x = (i + 0.5) * cw, y = h - 2 - v / top * (h - 6);
+      const x = x0 + (i + 0.5) * cw, y = h - 2 - v / top * (h - 8);
       pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true;
     });
-    g.stroke();
+    g.stroke(); g.setLineDash([]);
   });
-  g.fillStyle = "#999"; g.font = "10px system-ui"; g.fillText(top / 1.1 >= 10 ? (top / 1.1).toFixed(0) : (top / 1.1).toFixed(2), 2, 10);
-  if (cursor != null) { g.strokeStyle = "#333"; g.beginPath(); g.moveTo((cursor + 0.5) * cw, 0); g.lineTo((cursor + 0.5) * cw, h); g.stroke(); }
+  if (cursor != null) { g.strokeStyle = "#222"; g.lineWidth = 1; g.beginPath(); g.moveTo(x0 + (cursor + 0.5) * cw, 0); g.lineTo(x0 + (cursor + 0.5) * cw, h); g.stroke(); }
 }
-function fmt(v) { return v == null ? "-" : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1); }
+function strip(c, values, colors, cursor) {
+  const [g, w0, h0] = fit(c), w = w0 - X0, h = h0 - 4, cw = w / N, hatch = g.createPattern(HATCH, "repeat");
+  values.forEach((v, i) => { const col = colors[v]; g.fillStyle = col == null ? hatch : col; g.fillRect(X0 + i * cw, 2, Math.ceil(cw), h); });
+  if (cursor != null) { g.strokeStyle = "#222"; g.beginPath(); g.moveTo(X0 + (cursor + 0.5) * cw, 0); g.lineTo(X0 + (cursor + 0.5) * cw, h0); g.stroke(); }
+}
 
-// A group of charts sharing one cursor: moving over any of them moves it on all.
+// A group of charts sharing one cursor. A row is {head}, {how}, {who}, or a chart:
+// {name, unit, series: [{values, color, dash}], value(i)} or {name, strip, colors, names}.
 function chartGroup(parent, rows, dips) {
+  const head = document.createElement("div"); head.className = "cursor"; parent.append(head);
   const charts = [];
   rows.forEach(r => {
-    if (r.section) { const s = document.createElement("div"); s.className = "sub"; s.textContent = r.section; parent.append(s); return; }
+    for (const k of ["head", "how", "who"]) if (r[k]) {
+      const e = document.createElement(k === "head" ? "h3" : "div"); if (k !== "head") e.className = k;
+      e.textContent = r[k]; parent.append(e); return;
+    }
     const box = document.createElement("div"); box.className = "chart";
-    const l = document.createElement("div"); l.className = "label"; l.textContent = r.name; l.title = r.name;
-    const c = canvas(); const v = document.createElement("div"); v.className = "value";
-    box.append(l, c, v); parent.append(box);
-    charts.push({ c, v, r });
+    const l = document.createElement("div"); l.className = "label"; l.textContent = r.name;
+    const c = canvas(r.strip ? "strip" : ""); const v = document.createElement("div"); v.className = "value";
+    box.append(l, c, v); parent.append(box); charts.push({ c, v, r });
   });
-  const draw = cursor => charts.forEach(({ c, v, r }) => {
-    line(c, [{ values: r.values, color: r.color }], dips, cursor);
-    v.textContent = cursor == null ? "" : fmt(r.values[cursor]) + " " + (r.unit || "");
-  });
-  charts.forEach(({ c }) => {
-    c.addEventListener("mousemove", e => {
-      const b = c.getBoundingClientRect();
-      draw(Math.min(N - 1, Math.max(0, Math.floor((e.clientX - b.left) / b.width * N))));
+  const draw = cursor => {
+    head.textContent = cursor == null ? "Move over a chart to read every row at one moment." : when(cursor);
+    charts.forEach(({ c, v, r }) => {
+      if (r.strip) { strip(c, r.strip, r.colors, cursor); v.textContent = cursor == null ? "" : r.names[r.strip[cursor]]; return; }
+      line(c, r.series, dips, cursor, r.unit);
+      v.textContent = cursor == null ? "" : r.value ? r.value(cursor) : `${fmt(at(r.series[0].values, cursor))} ${r.unit}`;
     });
+  };
+  charts.forEach(({ c, r }) => {
+    c.addEventListener("mousemove", e => draw(index(e, c, X0)));
     c.addEventListener("mouseleave", () => draw(null));
   });
   requestAnimationFrame(() => draw(null));
 }
 
-chartGroup(document.getElementById("system"), D.system.map(s => ({ name: s.name, values: s.values })), []);
-const procs = document.getElementById("procs");
-D.processes.forEach(p => heatRow(procs, p.name, p.cpu, cpuColor));
-const theat = document.getElementById("topicheat");
-D.topics.forEach(t => heatRow(theat, t.name, t.states, stateColor));
+// 1. System.
+chartGroup(document.getElementById("system"), D.system.map(s => ({ name: s.name, unit: s.unit, series: [{ values: s.values }] })), []);
 
+// 2. Processes.
+const procs = document.getElementById("procs");
+axisRow(procs);
+D.processes.forEach((p, k) => heatRow(procs, p.name, p.cpu, cpuColor, i => {
+  const others = D.processes.map((q, j) => [j, q.cpu[i] || 0]).filter(([j]) => j !== k).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  return `<b>${esc(p.name)}</b> <span class="dim">${when(i)}</span><br>` +
+    (p.cpu[i] == null ? "not running this second" : `CPU <b>${fmt(p.cpu[i])}</b> % of one core, RSS ${fmt(p.rss[i])} MiB`) +
+    (p.nodes.length ? `<br><span class="dim">nodes:</span> ${esc(p.nodes.join(", "))}` : "") +
+    `<br><span class="dim">busiest others:</span> ${others.map(([j, v]) => `${esc(D.processes[j].name)} ${fmt(v)} %`).join(", ")}` +
+    `<br><span class="dim">system:</span> ${sysLine(i)}`;
+}));
+axisRow(procs);
+
+// 3. Topic rates.
+function topicTip(t, i) {
+  let s = `<b>${esc(t.name)}</b> <span class="dim">${when(i)}</span><br>` +
+    `rate <b>${fmt(t.hz[i])}</b> Hz, usual ${t.median} Hz: ${STATE_NAME[t.states[i]]}` +
+    `<br><span class="dim">system:</span> ${sysLine(i)}`;
+  t.publishers.forEach(p => {
+    s += `<br><span class="dim">publisher</span> ${esc(p.node)}: ${procLine(p.proc, i)}`;
+    p.callbacks.forEach(c => { s += `<br>&nbsp;&nbsp;${esc(c.name)}: longest run <b>${fmt(c.max[i])}</b> ms, ${fmt(c.hz[i])} Hz`; });
+  });
+  if (t.subscribers.length) {
+    s += `<br><span class="dim">subscribers (received of published, lost, longest publish-to-take):</span><table>`;
+    t.subscribers.forEach(u => {
+      const share = t.hz[i] ? ` (${(100 * (u.recv[i] || 0) / t.hz[i]).toFixed(0)}%)` : "";
+      s += `<tr><td>${esc(u.node)}</td><td>${fmt(u.recv[i])} Hz${share}</td><td>lost ${u.lost[i] == null ? "-" : u.lost[i]}</td>` +
+        `<td>${fmt(u.hop[i])} ms</td><td>${VERDICT_NAME[u.verdict[i]]}</td></tr>`;
+    });
+    s += "</table>";
+  }
+  return s;
+}
+const theat = document.getElementById("topicheat");
+axisRow(theat);
+D.topics.forEach(t => heatRow(theat, t.name, t.states, v => STATE[v], i => topicTip(t, i)));
+axisRow(theat);
+
+// 4. Topic table and panels.
+function panelRows(t) {
+  const rows = [];
+  rows.push({ head: "1. Was it published as usual?" });
+  rows.push({ how: "If the rate drops while the publisher's CPU or callback run time rises, the publisher was busy. If its input dropped first, look upstream." });
+  rows.push({ name: `${t.name} published rate`, unit: "Hz",
+    series: [{ values: t.hz }, { values: t.hz.map(() => t.median), color: "#888", dash: [4, 3] }],
+    value: i => `${fmt(t.hz[i])} Hz (usual ${t.median})` });
+  t.publishers.forEach(p => {
+    rows.push({ who: `publisher ${p.node}` });
+    if (p.proc != null) rows.push({ name: `process ${D.processes[p.proc].name} CPU`, unit: "% core", series: [{ values: D.processes[p.proc].cpu, color: "#d50000" }] });
+    p.callbacks.forEach(c => {
+      rows.push({ name: `${c.name}: longest run in the second`, unit: "ms", series: [{ values: c.max }] });
+      rows.push({ name: `${c.name}: runs per second`, unit: "Hz", series: [{ values: c.hz }] });
+    });
+    if (!p.callbacks.length) rows.push({ how: "The callback that publishes it is not recorded." });
+    p.upstream.forEach(u => rows.push({ name: `input ${u.name} rate`, unit: "Hz", series: [{ values: u.hz }] }));
+  });
+  rows.push({ head: "2. Did each subscriber receive it evenly?" });
+  rows.push({ how: "Grey dashed: published, black: received. The strip below each says why: light grey as published, dark grey fewer were published, orange behind, black a burst (a backlog taken at once), red dropped. Publish-to-take time growing over several seconds means messages were waiting in a queue." });
+  if (!t.subscribers.length) rows.push({ how: "No subscriber is recorded." });
+  t.subscribers.forEach(u => {
+    rows.push({ who: `subscriber ${u.node}` });
+    rows.push({ name: "received rate vs published", unit: "Hz", series: [{ values: t.hz, color: "#888", dash: [4, 3] }, { values: u.recv }],
+      value: i => `${fmt(u.recv[i])} of ${fmt(t.hz[i])} Hz` });
+    rows.push({ name: "what happened", strip: u.verdict, colors: VERDICT, names: VERDICT_NAME });
+    rows.push({ name: "longest publish to take", unit: "ms", series: [{ values: u.hop }] });
+  });
+  rows.push({ head: "3. Was it handled on time after it arrived?" });
+  rows.push({ how: "Lost: messages published but not taken (the queue overflowed). Take to callback: how long a taken message waited for its callback. A long callback run delays the next take." });
+  t.subscribers.forEach(u => {
+    rows.push({ who: `subscriber ${u.node}` + (u.proc != null ? `, process ${D.processes[u.proc].name}` : "") });
+    rows.push({ name: "lost messages", unit: "count", series: [{ values: u.lost, color: "#d50000" }] });
+    rows.push({ name: "longest take to callback", unit: "ms", series: [{ values: u.take }] });
+    if (u.cbmax) rows.push({ name: "its callback: longest run", unit: "ms", series: [{ values: u.cbmax }] });
+    if (u.proc != null) rows.push({ name: "process CPU", unit: "% core", series: [{ values: D.processes[u.proc].cpu, color: "#d50000" }] });
+  });
+  return rows;
+}
 const body = document.querySelector("#topics tbody");
 D.topics.forEach(t => {
   const tr = document.createElement("tr"); tr.className = "row";
-  const pubs = t.publishers.map(p => p.node).join(", ") || "-";
-  tr.innerHTML = `<td></td><td></td><td class="n">${t.median}</td><td class="n">${t.periodic ? t.dips.length : "event"}</td><td></td>`;
-  tr.children[0].textContent = t.name; tr.children[1].textContent = pubs;
-  const sp = canvas("spark"); tr.children[4].append(sp);
-  requestAnimationFrame(() => line(sp, [{ values: t.hz }], t.dips, null));
+  tr.innerHTML = `<td></td><td></td><td class="n"></td><td class="n">${t.median}</td><td class="n">${t.periodic ? t.dips.length : "event"}</td><td></td>`;
+  tr.children[0].textContent = t.name; tr.children[1].textContent = t.publishers.map(p => p.node).join(", ") || "-";
+  tr.children[2].textContent = t.subscribers.length;
+  const sp = canvas("spark"); tr.children[5].append(sp);
+  requestAnimationFrame(() => line(sp, [{ values: t.hz }], t.dips, null, "Hz", true));
   const panelRow = document.createElement("tr"); panelRow.hidden = true;
-  const cell = document.createElement("td"); cell.colSpan = 5; panelRow.append(cell);
+  const cell = document.createElement("td"); cell.colSpan = 6; panelRow.append(cell);
   tr.addEventListener("click", () => {
     panelRow.hidden = !panelRow.hidden; tr.classList.toggle("open", !panelRow.hidden);
     if (!panelRow.hidden && !cell.firstChild) {
       const panel = document.createElement("div"); panel.className = "panel"; cell.append(panel);
-      const rows = [{ name: `${t.name} rate`, values: t.hz, unit: "Hz" }];
-      t.publishers.forEach(p => {
-        rows.push({ section: `publisher ${p.node}, process ${p.process}` });
-        rows.push({ name: `process CPU`, values: p.cpu, unit: "%", color: "#d62728" });
-        p.callbacks.forEach(c => {
-          rows.push({ name: `${c.name} duration`, values: c.ms, unit: "ms", color: "#9467bd" });
-          rows.push({ name: `${c.name} rate`, values: c.hz, unit: "Hz", color: "#2ca02c" });
-        });
-        if (!p.callbacks.length) rows.push({ section: "publishing callback: not recorded" });
-        p.upstream.forEach(u => rows.push({ name: `input ${u.name} rate`, values: u.hz, unit: "Hz", color: "#ff7f0e" }));
-      });
-      chartGroup(panel, rows, t.dips);
+      chartGroup(panel, panelRows(t), t.dips);
     }
   });
   body.append(tr, panelRow);

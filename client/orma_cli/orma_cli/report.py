@@ -1,6 +1,5 @@
-"""`orma report`: one self-contained HTML page of a recording, laid out in the order of
-a basic diagnosis: resources, topic rates, then for a chosen topic its publishers.
-The page draws from data embedded as JSON; nothing is fetched."""
+"""`orma report`: one self-contained HTML page of a recording, in the order of a basic diagnosis: resources, processes, topic rates, and for a chosen topic whether it
+was published, received and handled. The page draws from data embedded as JSON."""
 
 import html
 import json
@@ -12,8 +11,11 @@ from orma_client import view
 
 # Ids carry `<pid>:<process start>`; drop the start so ids of different sources meet.
 START = re.compile(r"\b([pncte]):(\d+):(\d+):")
-DIP = 0.5  # a window under this share of the topic's median rate is drawn as a dip
+DIP = 0.5  # a window under this share of the topic's usual rate is a dip
 PERIODIC = 0.5  # a topic published in this share of the windows has a rate to keep
+BURST = 1.5  # a subscriber taking this many times the published rate takes a backlog
+# Subscriber verdicts per window, in the page's legend order.
+NONE, NORMAL, FEWER, BEHIND, BURSTING, DROPPED = -1, 0, 1, 2, 3, 4
 
 
 def norm(entity):
@@ -30,10 +32,15 @@ def r1(value):
     return None if value is None else round(value, 1)
 
 
+def ms(lat, field="max_ns"):
+    return None if not lat else lat[field] / 1e6
+
+
 class Recording:
     """Per window, the values the page draws, and the names and links between entities."""
 
     def __init__(self):
+        self.t0 = None
         self.t = []
         self.series = {}
         self.comm = {}
@@ -41,6 +48,7 @@ class Recording:
         self.node_pid = {}
         self.topic = {}
         self.publishers = {}
+        self.subscribers = {}
         self.callbacks = {}
         self.flows = set()
 
@@ -53,42 +61,60 @@ class Recording:
         values = self.series.get(key, [])
         return values + [None] * (len(self.t) - len(values))
 
-    def add(self, w, t0):
-        self.t.append(round((w["t_mono_ns"] - t0) / 1e9, 1))
-        host = w.get("host") or {}
-        mhz = [m for m in host.get("cpu_mhz", []) if m is not None]
-        self.put("host:cpu_mhz", sum(mhz) / len(mhz) if mhz else None)
-        temps = [z["temp_c"] for z in host.get("thermal", [])]
-        self.put("host:temp", max(temps) if temps else None)
-        for g in host.get("gpus", []):
-            self.put(f"gpu:{g['index']}:util", g["util_pct"])
-            if g.get("mem_total_bytes"):
-                self.put(f"gpu:{g['index']}:mem", g["mem_used_bytes"] * 100 / g["mem_total_bytes"])
-        self.put("host:cpu_sum", sum(p["cpu_pct"] or 0 for p in w["processes"]))
-        self.put("orma:collectd", w["agent"]["collectd"]["cpu_pct"])
+    def add(self, w):
+        self.t0 = w["t_mono_ns"] if self.t0 is None else self.t0
+        self.t.append(round((w["t_mono_ns"] - self.t0) / 1e9, 1))
+        self._host(w)
         for p in w["processes"]:
             self.comm[p["pid"]] = p["comm"]
             self.put(f"cpu:{p['pid']}", p["cpu_pct"])
             self.put(f"rss:{p['pid']}", (p["rss_bytes"] or 0) / 2**20)
         for n in w["nodes"]:
-            self.node[norm(n["id"])] = n["fqn"]
-            self.node_pid[norm(n["id"])] = n["pid"]
+            node = norm(n["id"])
+            self.node[node], self.node_pid[node] = n["fqn"], n["pid"]
+            self.put(f"ncpu:{node}", n.get("cpu_pct"))
         for t in w["topics"]:
             if view.INFRA_TOPICS.fullmatch(t["name"]):
                 continue
             self.topic[t["id"]] = t["name"]
             self.publishers.setdefault(t["id"], set()).update(norm(p) for p in t["publishers"])
             self.put(f"hz:{t['id']}", t["pub_hz"])
+        for s in w["subscriptions"]:
+            node = norm(s["node"])
+            key = f"{s['topic']}#{node}"
+            self.subscribers.setdefault(s["topic"], set()).add(node)
+            self.put(f"recv:{key}", s["recv_hz"])
+            self.put(f"lost:{key}", s["lost"])
+            self.put(f"hop:{key}", ms(s["hop"]))
+            self.put(f"take:{key}", ms(s.get("deliver")))
         labels = view.callback_labels(w)
         for c in w["callbacks"]:
             cid = norm(c["id"])
             node = norm(c["node"]) if c["node"] else None
             self.callbacks[cid] = (node, c["kind"], c["topic"], labels[c["id"]])
             self.put(f"cbhz:{cid}", c["hz"])
-            d = c["duration"]
-            self.put(f"cbms:{cid}", d and d["mean_ns"] / 1e6)
+            self.put(f"cbmax:{cid}", ms(c["duration"]))
         for f in w["flows"]:
             self.flows.add((norm(f["node"]), f["input"], f["output"]))
+
+    def _host(self, w):
+        host = w.get("host") or {}
+        mhz = [m for m in host.get("cpu_mhz", []) if m is not None]
+        self.put("host:cpu_mhz", sum(mhz) / len(mhz) if mhz else None)
+        temps = [z["temp_c"] for z in host.get("thermal", [])]
+        self.put("host:temp", max(temps) if temps else None)
+        for g in host.get("gpus", []):
+            self.put(f"gpu:{g['index']}:util", g.get("util_pct"))
+            if g.get("mem_total_bytes"):
+                self.put(f"gpu:{g['index']}:mem", g["mem_used_bytes"] * 100 / g["mem_total_bytes"])
+            self.put(f"gpu:{g['index']}:clock", g.get("clock_mhz"))
+            self.put(f"gpu:{g['index']}:power", g.get("power_w"))
+        net = host.get("net", [])
+        if net:
+            self.put("host:rx", sum(n.get("rx_bps") or 0 for n in net) * 8 / 1e6)
+            self.put("host:tx", sum(n.get("tx_bps") or 0 for n in net) * 8 / 1e6)
+        self.put("host:cpu_sum", sum(p["cpu_pct"] or 0 for p in w["processes"]))
+        self.put("orma:collectd", w["agent"]["collectd"]["cpu_pct"])
 
     def process(self, pid):
         return f"{self.comm.get(pid, '?')} ({pid})"
@@ -97,6 +123,9 @@ class Recording:
         if entity in self.node:
             return self.node[entity]
         return f"{self.process(view.pid_of(entity))} unlinked"
+
+    def pid(self, node):
+        return self.node_pid.get(node, view.pid_of(node))
 
     def callback_name(self, cid):
         node, _, _, label = self.callbacks[cid]
@@ -110,13 +139,16 @@ class Recording:
         subs = [c for c in cbs if self.callbacks[c][2] in inputs]
         return subs or [c for c in cbs if self.callbacks[c][1] == "timer"]
 
+    def taking(self, topic, node):
+        return [c for c, (n, _, t, _) in self.callbacks.items() if n == node and t == topic]
+
     def upstream(self, topic, node):
         return sorted({i for n, i, o in self.flows if n == node and o == topic})
 
 
 def topic_states(rates):
     """Per window: -1 before the first publish, 0 normal, 1 under 90%, 2 under half, 3 none of
-    the topic's median rate; 4 published for an event topic. A topic slower than a few per second
+    the topic's usual rate; 4 published, 5 silent for an event topic. A topic slower than a few per second
     is judged on the mean over several windows, as one second holds one message or none.
     Returns the median rate, whether the topic is periodic, the states and the dip windows."""
     known = sorted(v for v in rates if v)
@@ -127,8 +159,7 @@ def topic_states(rates):
     periodic = len(known) >= PERIODIC * len(live)
     median = known[len(known) // 2]
     if not periodic:
-        states = [-1] * first + [4 if v else -1 for v in live]
-        return median, False, states, []
+        return median, False, [-1] * first + [4 if v else 5 for v in live], []
     mean = sum(v or 0 for v in live) / len(live)
     span = max(1, min(30, int(3 / mean) + 1)) if mean else 1
     smooth = [
@@ -142,78 +173,136 @@ def topic_states(rates):
     return median, True, states, [i for i, st in enumerate(states) if st >= 2]
 
 
+def verdicts(published, received, lost, usual):
+    """Per window, why a subscriber took what it took: fewer published, behind (took under half
+    of what was published, nothing lost), bursting (took a backlog), dropped (lost in two windows
+    in a row or more; a single window's loss can be a message counted across a window boundary)."""
+
+    def lost_at(i):
+        return 0 <= i < len(lost) and (lost[i] or 0) > 0
+
+    out = []
+    for i, (p, r) in enumerate(zip(published, received)):
+        if p is None or r is None:
+            out.append(NONE)
+        elif usual and p < DIP * usual:
+            out.append(FEWER)
+        elif lost_at(i) and (lost_at(i - 1) or lost_at(i + 1)):
+            out.append(DROPPED)
+        elif p and r > BURST * p:
+            out.append(BURSTING)
+        elif p and r < DIP * p:
+            out.append(BEHIND)
+        else:
+            out.append(NORMAL)
+    return out
+
+
 def build(directory):
     rec = Recording()
     lines = windows(os.path.join(directory, "windows.jsonl"))
     next(lines, None)  # the first window holds what piled up before the recording
-    t0 = None
     for i, w in enumerate(lines):
-        t0 = w["t_mono_ns"] if t0 is None else t0
-        rec.add(w, t0)
+        rec.add(w)
         if i % 100 == 0:
             print(f"windows {i}", file=sys.stderr, flush=True)
     return rec
 
 
-def publisher(rec, topic, node):
-    pid = rec.node_pid.get(node, view.pid_of(node))
-    callbacks = [
-        {"name": rec.callback_name(c), "hz": rec.get(f"cbhz:{c}"), "ms": rec.get(f"cbms:{c}")}
-        for c in rec.publishing(topic, node)
-    ]
-    upstream = [
-        {"name": rec.topic[u], "hz": rec.get(f"hz:{u}")}
-        for u in rec.upstream(topic, node)
-        if u in rec.topic
-    ]
+def publisher(rec, tid, node, index):
     return {
         "node": rec.owner(node),
-        "process": rec.process(pid),
-        "cpu": rec.get(f"cpu:{pid}"),
-        "callbacks": callbacks,
-        "upstream": upstream,
+        "proc": index.get(rec.pid(node)),
+        "callbacks": [
+            {"name": rec.callback_name(c), "hz": rec.get(f"cbhz:{c}"), "max": rec.get(f"cbmax:{c}")}
+            for c in rec.publishing(tid, node)
+        ],
+        "upstream": [
+            {"name": rec.topic[u], "hz": rec.get(f"hz:{u}")}
+            for u in rec.upstream(tid, node)
+            if u in rec.topic
+        ],
+    }
+
+
+def subscriber(rec, tid, node, index, rates, usual):
+    key = f"{tid}#{node}"
+    recv, lost = rec.get(f"recv:{key}"), rec.get(f"lost:{key}")
+    cbs = rec.taking(tid, node)
+    return {
+        "node": rec.owner(node),
+        "proc": index.get(rec.pid(node)),
+        "recv": recv,
+        "lost": lost,
+        "hop": rec.get(f"hop:{key}"),
+        "take": rec.get(f"take:{key}"),
+        "cbmax": rec.get(f"cbmax:{cbs[0]}") if cbs else None,
+        "verdict": verdicts(rates, recv, lost, usual),
     }
 
 
 def page_data(rec, meta):
-    """The JSON the page script draws."""
+    """The JSON the page script draws. Processes are referred to by their index."""
     cpus = meta["host"]["cpus"]
-    procs = sorted(rec.comm, key=lambda p: -sum(v or 0 for v in rec.get(f"cpu:{p}")))
-    processes = [{"name": rec.process(p), "cpu": rec.get(f"cpu:{p}")} for p in procs]
+    pids = sorted(rec.comm, key=lambda p: -sum(v or 0 for v in rec.get(f"cpu:{p}")))
+    index = {p: i for i, p in enumerate(pids)}
+    processes = [
+        {
+            "name": rec.process(p),
+            "cpu": rec.get(f"cpu:{p}"),
+            "rss": rec.get(f"rss:{p}"),
+            "nodes": sorted(rec.node[n] for n, pid in rec.node_pid.items() if pid == p),
+        }
+        for p in pids
+    ]
     topics = []
     for tid, name in rec.topic.items():
         rates = rec.get(f"hz:{tid}")
         median, periodic, states, dipped = topic_states(rates)
-        if median:
-            pubs = [publisher(rec, tid, n) for n in sorted(rec.publishers.get(tid, []))]
-            topics.append(
-                {
-                    "name": name,
-                    "median": round(median, 1),
-                    "hz": rates,
-                    "dips": dipped,
-                    "states": states,
-                    "periodic": periodic,
-                    "publishers": pubs,
-                }
-            )
+        if not median:
+            continue
+        usual = median if periodic else None
+        topics.append(
+            {
+                "name": name,
+                "median": round(median, 1),
+                "hz": rates,
+                "dips": dipped,
+                "states": states,
+                "periodic": periodic,
+                "publishers": [
+                    publisher(rec, tid, n, index) for n in sorted(rec.publishers.get(tid, []))
+                ],
+                "subscribers": [
+                    subscriber(rec, tid, n, index, rates, usual)
+                    for n in sorted(rec.subscribers.get(tid, []))
+                ],
+            }
+        )
     topics.sort(key=lambda t: (not t["periodic"], -len(t["dips"]), t["name"]))
     machine = [None if v is None else round(v / cpus, 1) for v in rec.get("host:cpu_sum")]
     system = [
-        {"name": f"observed CPU, % of {cpus} CPUs", "values": machine},
-        {"name": "orma-collectd CPU, % of one", "values": rec.get("orma:collectd")},
-        {"name": "CPU clock mean, MHz", "values": rec.get("host:cpu_mhz")},
-        {"name": "hottest zone, C", "values": rec.get("host:temp")},
+        {"name": "observed CPU", "unit": f"% of {cpus} CPUs", "values": machine},
+        {"name": "CPU clock mean", "unit": "MHz", "values": rec.get("host:cpu_mhz")},
+        {"name": "hottest zone", "unit": "C", "values": rec.get("host:temp")},
     ]
+    units = {"util": "%", "mem": "% used", "clock": "MHz", "power": "W"}
     for key in sorted(k for k in rec.series if k.startswith("gpu:")):
-        _, index, what = key.split(":")
-        system.append(
-            {
-                "name": f"GPU {index} {'util' if what == 'util' else 'memory'}, %",
-                "values": rec.get(key),
-            }
-        )
-    return {"t": rec.t, "system": system, "processes": processes, "topics": topics, "dip": DIP}
+        _, gpu, what = key.split(":")
+        if any(v is not None for v in rec.get(key)):
+            system.append(
+                {"name": f"GPU {gpu} {what}", "unit": units[what], "values": rec.get(key)}
+            )
+    for key, name in (("host:rx", "network rx"), ("host:tx", "network tx")):
+        if key in rec.series:
+            system.append({"name": name, "unit": "Mbit/s", "values": rec.get(key)})
+    system.append(
+        {"name": "orma-collectd", "unit": "% of one CPU", "values": rec.get("orma:collectd")}
+    )
+    started = meta["started"]
+    start = (started["real_ns"] + ((rec.t0 or started["mono_ns"]) - started["mono_ns"])) / 1e9
+    return {"t": rec.t, "start": start, "system": system, "processes": processes,
+            "topics": topics, "dip": DIP}  # fmt: skip
 
 
 def info(meta):
