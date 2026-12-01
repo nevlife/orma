@@ -277,7 +277,22 @@ pub fn wake(src: u16, key: Option<u64>, ns: u64) -> u64 {
         let k = key.unwrap_or((*t).wait_key);
         if waited {
             let w = ns.saturating_sub((*t).wait_ns);
-            agg(orma_common::shm::ORMA_AGG_WAIT, src, 0, k, tgid(), tid(), w);
+            let mut row = k;
+            if src == orma_common::shm::ORMA_SRC_ROS {
+                if (*t).ros_wait_key == 0 {
+                    (*t).ros_wait_key = k;
+                }
+                row = (*t).ros_wait_key;
+            }
+            agg(
+                orma_common::shm::ORMA_AGG_WAIT,
+                src,
+                0,
+                row,
+                tgid(),
+                tid(),
+                w,
+            );
             (*t).wait_src = 0;
         }
         (*t).wake_ns = ns;

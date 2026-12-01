@@ -40,6 +40,9 @@ struct orma_thread
   orma_thread_slot * slot;
   struct orma_wake wake[ORMA_SRC_FLUX + 1];
   uint64_t wait_start[ORMA_SRC_FLUX + 1];
+  // The first ROS wait set this thread waited on: the key of all its ROS wait rows. rclpy and
+  // rclcpp::spin_some build a new wait set per wait, which would take a table entry each.
+  uint64_t ros_wait_key;
   uint32_t n;
   uint32_t untracked;
   int busy;
