@@ -118,6 +118,19 @@ HEAD_TIPS = {
     "sched": "Runnable to running: time the thread waited for a CPU (sched)",
     "futex": "Time blocked in futex: mutex and condition waits (futex, ormad)",
     "policy": "Scheduling policy; FIFO and RR show their real-time priority",
+    "calls Hz": "CUDA driver calls per second",
+    "launch Hz": "Kernel launches per second",
+    "memcpy": "Bytes per second copied by the cuMemcpy calls",
+    "alloc Hz": "GPU and pinned memory allocations and frees per second",
+    "errors": "CUDA calls that returned an error",
+    "gpu mem": "GPU memory the process holds, from the allocations orma saw",
+    "sync": "Time inside stream, context and event synchronize calls",
+    "pinned": "Page-locked host memory the process holds",
+    "register Hz": "cuMemHostRegister and unregister calls per second",
+    "memory": "Kind of memory the copy touched: pageable, pinned, device, unknown",
+    "rate": "Bytes per second copied with that kind of memory",
+    "sync GB/s": "Bandwidth of the synchronous copies: bytes / time in the call",
+    "async call": "Mean time an asynchronous copy call took to return",
 }
 
 
@@ -126,7 +139,8 @@ def make_table(headers, stretch=(0,)):
     table = QTableWidget(0, len(headers))
     table.setHorizontalHeaderLabels(headers)
     for c, head in enumerate(headers):
-        tip = HEAD_TIPS.get(head.split("\n")[0])
+        first = head.split("\n")[0]
+        tip = HEAD_TIPS.get(first) or HEAD_TIPS.get(first.split(" ")[0])
         if tip:
             table.horizontalHeaderItem(c).setToolTip(tip)
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
