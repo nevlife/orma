@@ -17,6 +17,7 @@ mod maps;
 mod rcl;
 mod rcl_executor;
 mod rclcpp;
+mod rmw;
 mod ros;
 mod sched;
 mod span;

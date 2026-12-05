@@ -467,6 +467,7 @@ pub const CATALOG: &[EventInfo] = &[
         true
     ),
     ev!(ORMA_EV_CUDA_CALL, "cuda_call", orma_ev_cuda_call, 0, true),
+    ev!(ORMA_EV_RMW_CALL, "rmw_call", orma_ev_rmw_call, 0, true),
     ev!(ORMA_EV_SPAN_BEGIN, "span_begin", orma_ev_span, 1, true),
     ev!(ORMA_EV_SPAN_END, "span_end", orma_ev_span, 0, true),
     ev!(

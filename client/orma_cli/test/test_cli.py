@@ -562,6 +562,21 @@ def test_cb_view_shows_cuda_and_futex_only_when_present():
     assert out.getvalue().splitlines()[2].split()[-2:] == ["9.0us", "20.0us"]
 
 
+def test_topic_delay_shows_the_rmw_calls_of_the_topic_and_each_subscription():
+    w = json.loads((GOLDEN / "server" / "window.json").read_text())
+    t = w["topics"][0]
+    t["rmw_publish"] = lat_ns(400_000, 450_000)
+    s = next(s for s in w["subscriptions"] if s["topic"] == t["id"])
+    s["rmw_take"] = lat_ns(550_000, 1_600_000)
+    lines = printed(lambda w: cli.print_topic_window(w, "delay", [t["name"]]), w)
+    at = lines.index(["rmw", "calls"])
+    assert lines[at + 2][:2] == [t["name"], "publish"] and "450.0us" in lines[at + 2]
+    assert lines[at + 3][:2] == [t["name"], "take"] and "1.6ms" in lines[at + 3]
+    plain = json.loads((GOLDEN / "server" / "window.json").read_text())
+    shown = printed(lambda w: cli.print_topic_window(w, "delay", [t["name"]]), plain)
+    assert ["rmw", "calls"] not in shown
+
+
 def test_topic_path_shows_each_path_and_the_subscription_segments():
     w = json.loads((GOLDEN / "server" / "window.json").read_text())
     t = w["topics"][0]
@@ -603,7 +618,16 @@ def test_parse_chain_refuses(text):
 
 
 def test_record_sends_the_new_options(fake):
-    argv = ["record", "--no-follow", "--gpu", "--dds", "--futex", "--latest-node", "/fusion"]
+    argv = [
+        "record",
+        "--no-follow",
+        "--gpu",
+        "--dds",
+        "--rmw",
+        "--futex",
+        "--latest-node",
+        "/fusion",
+    ]
     argv += ["--chain", "reaction=/obstacle,/trajectory,/control_cmd:first", "--chain", "p=/a,/b"]
     assert main(argv) == 0
     start = next(without_id(r) for r in fake.requests() if r["op"] == "record_start")
@@ -611,6 +635,7 @@ def test_record_sends_the_new_options(fake):
         "op": "record_start",
         "gpu": True,
         "dds": True,
+        "rmw": True,
         "futex": True,
         "chains": [
             {"name": "reaction", "topics": ["/obstacle", "/trajectory", "/control_cmd"], "mode": "first"},

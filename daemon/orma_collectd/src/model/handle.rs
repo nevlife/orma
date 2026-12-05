@@ -88,6 +88,7 @@ impl Model {
                     | E::RmwPublishRcl
                     | E::DdsSize { .. }
                     | E::DdsWrite { .. }
+                    | E::RmwCall { .. }
                     | E::ShmPayload
                     | E::IpcPublish { .. }
             )
@@ -496,6 +497,12 @@ impl Model {
                 }
             }
             E::DdsWrite { duration } => self.dds_write(pid, tid, t, duration),
+            E::RmwCall {
+                handle,
+                duration,
+                take,
+                taken,
+            } => self.rmw_call(pid, tid, t, handle, duration, take, taken),
             E::CudaCall(c) => self.cuda_call(pid, tid, &c),
             E::SpanBegin { key, name } => self.span_begin(pid, tid, t, key, name),
             E::SpanEnd { key } => self.span_end(pid, tid, t, key),

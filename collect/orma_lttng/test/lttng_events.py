@@ -78,6 +78,10 @@ def main():
         failed.append(f"cuda_call bytes, api and sides {cuda}")
     if stubs and sorted(w[0] for w in words("dds_write")) != sorted([0x1234, 0xBEEF] * 3):
         failed.append(f"dds_write writers {words('dds_write')}")
+    # handle, duration, then op and ret in one word, taken and pad in one word.
+    rmw = sorted((w[0], w[2] & 0xFFFFFFFF, w[3] & 0xFFFFFFFF) for w in words("rmw_call"))
+    if stubs and rmw != sorted([(0x5150, 0, 0), (0x5250, 1, 1)] * 3):
+        failed.append(f"rmw_call handles, ops and taken {rmw}")
     if any(f.get("vpid") is None or f.get("vtid") is None for _, f in got):
         failed.append("an event without the vpid and vtid contexts")
     print(dict(kinds))

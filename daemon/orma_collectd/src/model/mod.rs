@@ -351,6 +351,7 @@ struct TopicWin {
     ambiguous: u64,
     dds_write: LatAcc,
     pub_to_dds: LatAcc,
+    rmw_publish: LatAcc,
     paths: BTreeMap<DeliveryPath, PathWin>,
     loan_hold: LatAcc,
     py_convert: LatAcc,
@@ -376,6 +377,7 @@ struct SubWin {
     hold: LatAcc,
     deliver: LatAcc,
     py_convert: LatAcc,
+    rmw_take: LatAcc,
 }
 
 #[derive(Default)]
@@ -451,6 +453,15 @@ pub enum Sample {
         t_ns: u64,
         pub_to_dds_ns: Option<u64>,
         dds_write_ns: u64,
+    },
+    /// An rmw publish, or a take that took a message (design 20.13); `t_ns` is the call's end.
+    RmwCall {
+        topic: String,
+        subscription: Option<String>,
+        pid: u32,
+        tid: u32,
+        t_ns: u64,
+        ns: u64,
     },
     Wait {
         executor: String,

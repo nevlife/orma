@@ -10,6 +10,7 @@
 //     caller flux-none STUB       a stub without flux_trace_contract_3: no events
 //     caller collect CUDA DDS DELIVERY  spans, stub CUDA and DDS calls with their options off and
 //                                  on, and the delivery points: stub anchors, librcl's loan calls
+//                                  and librmw_implementation's publish and take
 #define _GNU_SOURCE
 #include "orma_preload/cuda_api.h"
 #include "orma_preload/orma_events.h"
@@ -748,6 +749,29 @@ static void check_dds(const char * stub)
   CHECK(records(s, ORMA_EV_DDS_WRITE, 0xBEEF) == 4);
 }
 
+// The rmw calls reach the real librmw_implementation.so (librcl's), which loads the rmw and
+// refuses the null publisher and subscription.
+static void check_rmw(void)
+{
+  int32_t (*publish)(const void *, const void *, void *) =
+    (int32_t(*)(const void *, const void *, void *))dlsym(RTLD_DEFAULT, "rmw_publish");
+  int32_t (*take)(const void *, void *, bool *, void *, void *) = (int32_t(*)(
+    const void *, void *, bool *, void *, void *))dlsym(RTLD_DEFAULT, "rmw_take_with_info");
+  CHECK(ours((void *)publish, "rmw_publish") && ours((void *)take, "rmw_take_with_info"));
+  for (int on = 0; on < 2; on++) {
+    __atomic_store_n(&header->options, on ? ORMA_OPTION_RMW : 0, __ATOMIC_RELAXED);
+    bool taken = true;
+    CHECK(publish(NULL, NULL, NULL) != 0);
+    CHECK(take(NULL, NULL, &taken, NULL, NULL) != 0);
+    CHECK(count_records(ORMA_EV_RMW_CALL) == (on ? 2u : 0u));
+  }
+  __atomic_store_n(&header->options, 0, __ATOMIC_RELAXED);
+  const orma_record * r = last_record(slot_of((uint32_t)gettid()), ORMA_EV_RMW_CALL);
+  orma_ev_rmw_call c;
+  memcpy(&c, r + 1, sizeof c);
+  CHECK(c.handle == 0 && c.op == ORMA_RMW_CALL_TAKE && c.ret != 0 && c.duration_ns > 0);
+}
+
 // Spans need no option; the key of an end is the address its begin named.
 static void check_spans(void)
 {
@@ -844,6 +868,7 @@ static void check_collect(const char * cuda_stub, const char * dds_stub, const c
   check_cuda(cuda_stub);
   check_dds(dds_stub);
   check_delivery(delivery_stub);
+  check_rmw();
 }
 
 int main(int argc, char ** argv)

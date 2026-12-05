@@ -71,9 +71,10 @@ def main():
             # Only the workload: a client's monitoring would arm every shared memory file.
             client.request("select", all=False, pids=[])
             # sched off in all three: ormad's scheduler records are not a method's events (3.4).
+            # rmw on in all three: the timed rmw calls are counted like the other events (20.13).
             rec = {
                 "lttng": client.request(
-                    "record_start", method="lttng", max_duration_s=600, sched=False
+                    "record_start", method="lttng", max_duration_s=600, sched=False, rmw=True
                 )
             }
             session.wait_for(collectd.session_up, "the LTTng session")
@@ -103,7 +104,8 @@ def main():
             targets = orma_client.targets(pids=sorted(pids.values()))
             for method in ("uprobe", "preload"):
                 rec[method] = client.request(
-                    "record_start", **orma_client.record_start(method, targets, sched=False)
+                    "record_start",
+                    **orma_client.record_start(method, targets, sched=False, rmw=True),
                 )
             for role, pid in pids.items():
                 if role == "flux":
@@ -174,7 +176,7 @@ def main():
             failed.append(f"{name}: uprobe {row[0]}, preload {row[1]}, lttng {row[2]}")
         if name in ROS2.values() and ros2[name] != row[0]:
             failed.append(f"{name}: ros2 {ros2[name]}, uprobe {row[0]}")
-    for event in ("orma:callback_start", "orma:rmw_take", "orma:rcl_wait_exit"):
+    for event in ("orma:callback_start", "orma:rmw_take", "orma:rcl_wait_exit", "orma:rmw_call"):
         if counts["uprobe"][event] == 0:
             failed.append(f"no {event} in the window")
     if "flux" in procs and counts["uprobe"]["flux:take"] == 0:

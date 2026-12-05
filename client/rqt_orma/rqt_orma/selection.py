@@ -36,6 +36,7 @@ EXTRAS = {
     "pss": "proportional memory per process, read every 5 s",
     "gpu": "CUDA driver API calls: GPU tab, CUDA columns",
     "dds": "DDS write calls: DDS column of the topic delay",
+    "rmw": "rmw publish and take calls: rmw columns of topics and subscriptions",
     "futex": "futex waits per thread (ormad): Threads tab",
 }
 NAMES = ("node", "topic", "exclude")

@@ -15,6 +15,7 @@ pub enum Set {
     Gpu,
     Dds,
     Futex,
+    Rmw,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,7 +89,7 @@ const fn cxx(name: &'static str, point: &'static str, sym: Sym, cond: Cond) -> P
     }
 }
 
-use Set::{Bandwidth, Dds, Discovery, Gpu, Hot};
+use Set::{Bandwidth, Dds, Discovery, Gpu, Hot, Rmw};
 
 // CUDA driver functions by entry program (design 20.1): the `_v2` names cuda.h maps the API to,
 // with their per-thread default stream variants. The names without `_v2` take 32-bit sizes and
@@ -682,6 +683,45 @@ pub const PROGS: &[Prog] = &[
         point: "dds_write",
         ret: true,
         ..p("fastdds_write_ret", Lib::Fastrtps, Dds, FASTDDS_WRITE)
+    },
+    // rmw publish and take calls, opt-in (design 20.13).
+    Prog {
+        point: "rmw_call",
+        ..p(
+            "rmw_publish_call",
+            Lib::RmwImplementation,
+            Rmw,
+            Sym::Name("rmw_publish"),
+        )
+    },
+    Prog {
+        point: "rmw_call",
+        ret: true,
+        ..p(
+            "rmw_publish_call_ret",
+            Lib::RmwImplementation,
+            Rmw,
+            Sym::Name("rmw_publish"),
+        )
+    },
+    Prog {
+        point: "rmw_call",
+        ..p(
+            "rmw_take_call",
+            Lib::RmwImplementation,
+            Rmw,
+            Sym::Name("rmw_take_with_info"),
+        )
+    },
+    Prog {
+        point: "rmw_call",
+        ret: true,
+        ..p(
+            "rmw_take_call_ret",
+            Lib::RmwImplementation,
+            Rmw,
+            Sym::Name("rmw_take_with_info"),
+        )
     },
 ];
 

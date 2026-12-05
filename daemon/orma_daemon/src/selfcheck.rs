@@ -76,6 +76,9 @@ pub struct Session {
     /// Per process: `rmw_publish` records, and those next to a DDS write on their thread, the
     /// pairing orma-collectd relies on (design 20.2).
     dds: BTreeMap<u32, (u64, u64)>,
+    /// Per process: `rmw_publish` points and timed publish calls, `rmw_take` points that took and
+    /// timed calls that took (design 20.13).
+    rmw: BTreeMap<u32, [u64; 4]>,
 }
 
 impl Session {
@@ -116,6 +119,7 @@ impl Session {
             core: BTreeMap::new(),
             last: HashMap::new(),
             dds: BTreeMap::new(),
+            rmw: BTreeMap::new(),
         }
     }
 
@@ -134,10 +138,12 @@ impl Session {
         };
         let pid = head.pid;
         self.tids.entry(pid).or_default().insert(head.tid);
-        // The bandwidth probe's size falls inside Fast DDS's write.
-        if head.event != ORMA_EV_DDS_SERIALIZED_SIZE {
+        // The bandwidth probe's size falls inside Fast DDS's write, and the rmw call ends after
+        // both.
+        if head.event != ORMA_EV_DDS_SERIALIZED_SIZE && head.event != ORMA_EV_RMW_CALL {
             self.adjacent(pid, head.tid, head.event);
         }
+        self.rmw_count(pid, head.event, &r);
         let first = |r: &records::Record| -> String {
             String::from_utf8_lossy(r.strings().next().unwrap_or_default()).into_owned()
         };
@@ -267,6 +273,23 @@ impl Session {
         if paired {
             self.dds.entry(pid).or_default().1 += 1;
         }
+    }
+
+    fn rmw_count(&mut self, pid: u32, event: u16, r: &records::Record) {
+        let slot = match event {
+            ORMA_EV_RMW_PUBLISH | ORMA_EV_RMW_PUBLISH_RCL => 0,
+            ORMA_EV_RMW_TAKE if r.payload::<orma_ev_rmw_take>().taken != 0 => 2,
+            ORMA_EV_RMW_CALL => {
+                let c: orma_ev_rmw_call = r.payload();
+                match (c.op, c.taken != 0) {
+                    (ORMA_RMW_CALL_PUBLISH, _) => 1,
+                    (_, true) => 3,
+                    _ => return,
+                }
+            }
+            _ => return,
+        };
+        self.rmw.entry(pid).or_default()[slot] += 1;
     }
 
     /// The age test of design 2.1.2 for a wall-clock stamp.
@@ -503,6 +526,26 @@ impl Session {
                     },
                     format!(
                         "{paired} of {publishes} rmw_publish next to a DDS write on their thread"
+                    ),
+                ));
+            }
+            let rmw = k
+                .attachments()
+                .any(|(g, _, s)| g.set == Set::Rmw && (s == Scope::All || s == Scope::Pid(*pid)));
+            let [points, calls, takes, take_calls] = self.rmw.get(pid).copied().unwrap_or_default();
+            if rmw && points + takes > 0 {
+                // A call at the window's end may have its point inside it and its end after it.
+                let near = |calls: u64, points: u64| calls + 1 >= points && calls <= points + 1;
+                out.push(check(
+                    format!("rmw calls pid {pid} ({})", p.comm),
+                    if near(calls, points) && near(take_calls, takes) {
+                        CheckStatus::Pass
+                    } else {
+                        CheckStatus::Fail
+                    },
+                    format!(
+                        "{calls} timed publish calls for {points} rmw_publish, {take_calls} timed \
+                         take calls for {takes} rmw_take that took"
                     ),
                 ));
             }
@@ -790,6 +833,7 @@ pub fn set_name(s: Set) -> &'static str {
         Set::Sched => "sched",
         Set::Gpu => "gpu",
         Set::Dds => "dds",
+        Set::Rmw => "rmw",
         Set::Futex => "futex",
     }
 }
@@ -831,6 +875,7 @@ mod tests {
             core: BTreeMap::new(),
             last: HashMap::new(),
             dds: BTreeMap::new(),
+            rmw: BTreeMap::new(),
         }
     }
 
@@ -982,6 +1027,46 @@ mod tests {
         observe(&mut s, 20, ORMA_EV_DDS_WRITE, 5, &write);
         assert_eq!(s.dds[&10], (2, 1));
         assert_eq!(s.dds[&20], (2, 1));
+    }
+
+    #[test]
+    fn timed_rmw_calls_are_counted_against_their_points() {
+        let mut s = session();
+        let publish = orma_ev_rmw_publish::default();
+        let take = |taken| orma_ev_rmw_take {
+            taken,
+            ..Default::default()
+        };
+        let call = |op, taken| orma_ev_rmw_call {
+            op,
+            taken,
+            ..Default::default()
+        };
+        observe(&mut s, 10, ORMA_EV_RMW_PUBLISH, 1, &publish);
+        observe(
+            &mut s,
+            10,
+            ORMA_EV_RMW_CALL,
+            2,
+            &call(ORMA_RMW_CALL_PUBLISH, 0),
+        );
+        observe(&mut s, 10, ORMA_EV_RMW_TAKE, 3, &take(1));
+        observe(
+            &mut s,
+            10,
+            ORMA_EV_RMW_CALL,
+            4,
+            &call(ORMA_RMW_CALL_TAKE, 1),
+        );
+        observe(&mut s, 10, ORMA_EV_RMW_TAKE, 5, &take(0));
+        observe(
+            &mut s,
+            10,
+            ORMA_EV_RMW_CALL,
+            6,
+            &call(ORMA_RMW_CALL_TAKE, 0),
+        );
+        assert_eq!(s.rmw[&10], [1, 1, 1, 1]);
     }
 
     #[test]

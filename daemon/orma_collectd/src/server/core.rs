@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use orma_common::catalog;
 use orma_common::events::{ORMA_EV_FUTEX_WAIT, ORMA_EV_SCHED_SWITCH, ORMA_EV_SCHED_WAKEUP};
-use orma_common::shm::{ORMA_OPTION_DDS, ORMA_OPTION_GPU, ORMA_OPTION_MALLOC};
+use orma_common::shm::{ORMA_OPTION_DDS, ORMA_OPTION_GPU, ORMA_OPTION_MALLOC, ORMA_OPTION_RMW};
 use orma_proto::Ingest;
 use orma_proto::frame;
 use orma_proto::msg::*;
@@ -84,6 +84,7 @@ pub struct Core {
     pss: bool,
     gpu: bool,
     dds: bool,
+    rmw: bool,
     futex: bool,
     chains: Vec<ChainSpec>,
     latest_nodes: Vec<String>,
@@ -220,6 +221,7 @@ impl Core {
             pss: false,
             gpu: false,
             dds: false,
+            rmw: false,
             futex: false,
             chains: Vec::new(),
             latest_nodes: Vec::new(),
@@ -373,6 +375,7 @@ impl Core {
                 gpu: self.gpu,
                 dds: self.dds,
                 futex: self.futex,
+                rmw: self.rmw,
                 chains: self.chains.clone(),
                 latest_nodes: self.latest_nodes.clone(),
             },
@@ -425,7 +428,7 @@ impl Core {
             method_by_pid,
             ..
         } = self;
-        let (malloc, gpu, dds) = (self.malloc, self.gpu, self.dds);
+        let (malloc, gpu, dds, rmw) = (self.malloc, self.gpu, self.dds, self.rmw);
         let selection = &self.selection;
         let want = |pid: u32, preload: bool| -> Option<u32> {
             let (mon, recs): (bool, Vec<&Active>) = if preload {
@@ -458,6 +461,9 @@ impl Core {
             if on(dds, |o| o.dds) {
                 options |= ORMA_OPTION_DDS;
             }
+            if on(rmw, |o| o.rmw) {
+                options |= ORMA_OPTION_RMW;
+            }
             Some(options)
         };
         shm.arm(&want);
@@ -486,6 +492,9 @@ impl Core {
             if self.dds {
                 plan.dds.add(Sel::pids(uprobe.iter().copied()));
             }
+            if self.rmw {
+                plan.rmw.add(Sel::pids(uprobe.iter().copied()));
+            }
             // Rates, hops and losses come from individual publish and take records.
             plan.stream.add(Sel::pids(uprobe));
             if self.sched {
@@ -507,6 +516,9 @@ impl Core {
             }
             if r.options().dds == Some(true) {
                 plan.dds.add(uprobe.clone());
+            }
+            if r.options().rmw == Some(true) {
+                plan.rmw.add(uprobe.clone());
             }
             if r.kind() == RecordKind::Events {
                 plan.stream.add(uprobe);
@@ -1512,6 +1524,7 @@ impl Core {
                     self.pss = c.pss.unwrap_or(self.pss);
                     self.gpu = c.gpu.unwrap_or(self.gpu);
                     self.dds = c.dds.unwrap_or(self.dds);
+                    self.rmw = c.rmw.unwrap_or(self.rmw);
                     self.futex = c.futex.unwrap_or(self.futex);
                     self.chains = c.chains.unwrap_or(std::mem::take(&mut self.chains));
                     self.latest_nodes = c

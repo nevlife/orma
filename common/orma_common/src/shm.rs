@@ -25,6 +25,8 @@ pub const ORMA_OPTION_MALLOC: u32 = 1;
 pub const ORMA_OPTION_GPU: u32 = 2;
 /// DDS write calls (design 20.2).
 pub const ORMA_OPTION_DDS: u32 = 4;
+/// `rmw_publish` and `rmw_take_with_info` calls (design 20.13).
+pub const ORMA_OPTION_RMW: u32 = 8;
 
 /// Byte offsets of the OFD locks: the writer holds a read lock on the first while it lives, a
 /// reader a write lock on the second while it reads.

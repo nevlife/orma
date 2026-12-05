@@ -304,6 +304,14 @@ fn layouts() -> Vec<Layout> {
             writer,
             duration_ns
         }),
+        layout!(orma_ev_rmw_call {
+            handle,
+            duration_ns,
+            op,
+            ret,
+            taken,
+            pad
+        }),
         layout!(orma_ev_cuda_call {
             duration_ns,
             bytes,
