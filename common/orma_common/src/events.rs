@@ -100,6 +100,11 @@ pub const ORMA_EV_RCLPY_PUBLISH_ENTER: u16 = 95;
 // CUDA driver API in libcuda.so (design 20.1). Written when the call returns.
 pub const ORMA_EV_CUDA_CALL: u16 = 96;
 
+/// The `rmw_publish` or `rmw_take_with_info` call of `librmw_implementation.so`, whose
+/// `ros_trace_rmw_publish` and `ros_trace_rmw_take` points lie inside it (design 20.13). Written
+/// when the call returns.
+pub const ORMA_EV_RMW_CALL: u16 = 97;
+
 // liborma_span.so, the opt-in markers inside callbacks (design 20.5).
 pub const ORMA_EV_SPAN_BEGIN: u16 = 104;
 pub const ORMA_EV_SPAN_END: u16 = 105;
@@ -203,6 +208,10 @@ pub const ORMA_CUDA_HOST: u32 = 1;
 pub const ORMA_CUDA_DEVICE: u32 = 2;
 /// Some memory call of the process went by unrecorded, so its range tables are incomplete.
 pub const ORMA_CUDA_UNSEEN: u32 = 1 << 8;
+
+// Values of `orma_ev_rmw_call.op` (design 20.13).
+pub const ORMA_RMW_CALL_PUBLISH: u32 = 0;
+pub const ORMA_RMW_CALL_TAKE: u32 = 1;
 
 /// `orma_ev_futex_wait.op` of a `futex_waitv` call, whose `uaddr` is the first waiter's.
 pub const ORMA_FUTEX_WAITV: u32 = u32::MAX;
@@ -681,6 +690,19 @@ pub struct orma_ev_flux_gpu_wedged {
 pub struct orma_ev_dds_write {
     pub writer: u64,
     pub duration_ns: u64,
+}
+
+/// `handle` is the `rmw_publisher_t` or `rmw_subscription_t` the call took, `ret` its `rmw_ret_t`
+/// and `taken` what a take wrote to its `taken` argument (0 for a publish).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct orma_ev_rmw_call {
+    pub handle: u64,
+    pub duration_ns: u64,
+    pub op: u32,
+    pub ret: i32,
+    pub taken: u32,
+    pub pad: u32,
 }
 
 /// `bytes` is the copy size of a memcpy and the size of an alloc or registration, else 0.

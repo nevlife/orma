@@ -393,6 +393,7 @@ PLAIN(zenoh_shm_payload, ORMA_EV_ZENOH_SHM_PAYLOAD, orma_ev_handle)
 PLAIN(rclpy_take_converted, ORMA_EV_RCLPY_TAKE_CONVERTED, orma_ev_rclpy_take)
 PLAIN(rclpy_publish_enter, ORMA_EV_RCLPY_PUBLISH_ENTER, orma_ev_handle)
 PLAIN(cuda_call, ORMA_EV_CUDA_CALL, orma_ev_cuda_call)
+PLAIN(rmw_call, ORMA_EV_RMW_CALL, orma_ev_rmw_call)
 STRINGS(span_begin, ORMA_EV_SPAN_BEGIN, orma_ev_span, 1, const char * s0)
 PLAIN(span_end, ORMA_EV_SPAN_END, orma_ev_span)
 
@@ -422,6 +423,11 @@ bool orma_backend_gpu_on(void)
 bool orma_backend_dds_on(void)
 {
   return orma_option(ORMA_OPTION_DDS);
+}
+
+bool orma_backend_rmw_on(void)
+{
+  return orma_option(ORMA_OPTION_RMW);
 }
 
 // Charged to the innermost running callback, key 0 outside one (design 15.3).

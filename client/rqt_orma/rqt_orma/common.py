@@ -107,6 +107,8 @@ HEAD_TIPS = {
     "age": "Header stamp to publish",
     "pub to DDS": "publish() call to the start of the DDS write (dds)",
     "DDS write": "Time inside the DDS write call (dds)",
+    "rmw publish": "Time inside the rmw_publish call (rmw)",
+    "rmw take": "Time inside the rmw_take_with_info calls that took a message (rmw)",
     "loss %": "Messages published but not taken by this subscription, of all",
     "lost": "Messages published but not taken by this subscription",
     "intra %": "Messages taken through rclcpp intra-process, not DDS",

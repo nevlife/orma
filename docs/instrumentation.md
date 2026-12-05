@@ -29,6 +29,7 @@ ROS 2와 flux의 주요 실행 흐름마다 orma가 어느 함수에 부착하�
   - [5.2 CUDA driver 호출](#52-cuda-driver-호출)
   - [5.3 DDS write](#53-dds-write)
   - [5.4 futex 대기](#54-futex-대기)
+  - [5.5 rmw 호출](#55-rmw-호출)
 - [6. 지연 구간](#6-지연-구간)
 - [7. distro 차이](#7-distro-차이)
 - [8. 수집 방식별 범위](#8-수집-방식별-범위)
@@ -50,6 +51,7 @@ ROS 2와 flux의 주요 실행 흐름마다 orma가 어느 함수에 부착하�
 | `sched` | 선택한 프로세스의 스레드. 커널 스케줄러 |
 | `gpu` | 선택한 프로세스, opt-in. `libcuda.so`의 driver 함수(5.2) |
 | `dds` | 선택한 프로세스, opt-in. DDS write 함수(5.3) |
+| `rmw` | 선택한 프로세스, opt-in. `rmw_publish`, `rmw_take_with_info`(5.5) |
 | `futex` | 선택한 프로세스의 스레드, opt-in. futex syscall tracepoint(5.4) |
 | `names` | 선택한 프로세스 중 노드를 모르는 콜백이 있는 것(2.11) |
 
@@ -630,7 +632,7 @@ orma는 콜백 안 on-CPU time(callback duration - 콜백 안 off-CPU time)을 �
 
 ## 5. 추가 수집
 
-span은 항상 수집한다. 나머지는 클라이언트가 활성화한 경우에만 부착한다(`--gpu`, `--dds`, `--futex`, rqt의 Selection tab). 이벤트마다 스레드와 시각이 있고, orma-collectd는 이 값으로 이벤트를 그 스레드에서 실행 중인 콜백에 연결한다.
+span은 항상 수집한다. 나머지는 클라이언트가 활성화한 경우에만 부착한다(`--gpu`, `--dds`, `--rmw`, `--futex`, rqt의 Selection tab). 이벤트마다 스레드와 시각이 있고, orma-collectd는 이 값으로 이벤트를 그 스레드에서 실행 중인 콜백에 연결한다.
 
 ### 5.1 span
 
@@ -705,6 +707,16 @@ DDS write 함수의 entry와 return을 수집한다. 호출 하나가 레코드 
 - 수집하는 것(`futex_wait`, return 시): 주소, 대기 시간, command, 반환값
 - 콜백 안 대기: 콜백 시작 전에 시작한 대기는 콜백 시작부터 센다
 
+### 5.5 rmw 호출
+
+`librmw_implementation.so`의 `rmw_publish`와 `rmw_take_with_info`의 entry와 return을 수집한다. librcl이 부르는 함수이고, 그 안에서 실제 rmw(rmw_zenoh, Cyclone DDS, Fast DDS)의 같은 함수를 부른다. 그래서 rmw 종류와 관계없이 발행 호출과 take 호출에 걸린 시간을 잰다. 2.6의 `rmw_publish`와 2.7의 `rmw_take` 이벤트는 이 호출 안에서 난다.
+
+수집하는 것(`rmw_call`, return 시): rmw 발행자나 구독 핸들, 호출 시간, 발행인지 take인지, 반환값, take가 메시지를 받았는지
+
+- orma-collectd는 핸들로 토픽과 구독을 찾는다
+- 구간 두 개를 산출한다(6절): 토픽마다 발행 호출 시간, 구독마다 메시지를 받은 take 호출 시간. 메시지 없이 돌아온 take는 세지 않는다
+- 비용: `preload` 방식에서 활성화하면 호출마다 약 36 ns, 비활성화해도 감싼 함수 한 겹(약 1 ns)이 남는다. `uprobe` 방식은 entry와 return probe 한 쌍이 호출마다 더해진다
+
 ## 6. 지연 구간
 
 ROS 토픽과 flux 채널을 같은 구간으로 잰다.
@@ -730,6 +742,8 @@ ROS 토픽과 flux 채널을 같은 구간으로 잰다.
 | scheduling latency | switch-in - wakeup(4절) |
 | pub to dds | DDS write 시작 - `rclcpp_publish`(없으면 `rcl_publish`), 같은 스레드(5.3) |
 | dds write | DDS write 호출 시간(5.3) |
+| rmw publish | `rmw_publish` 호출 시간(5.5) |
+| rmw take | 메시지를 받은 `rmw_take_with_info` 호출 시간, 구독마다(5.5) |
 | span duration | `span_end` - `span_begin`(5.1) |
 | 전달 경로별 구간 | hop by path, take -> callback start, rclpy 변환, hold(2.13) |
 
@@ -768,6 +782,7 @@ ROS 토픽과 flux 채널을 같은 구간으로 잰다.
 | span | O | O | O |
 | CUDA driver 호출(opt-in) | O | O | O |
 | DDS write(opt-in) | O | O | O |
+| rmw 호출(opt-in) | O | O | O |
 | futex 대기(opt-in) | ormad | ormad | ormad |
 | 콜백 안 CPU, scheduling latency | ormad | ormad가 있는 경우 | ormad가 있는 경우 |
 | malloc attribution(opt-in) | X | O | X |

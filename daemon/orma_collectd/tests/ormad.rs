@@ -474,6 +474,7 @@ fn ormad_windows_end_the_windows() {
         expected_hz: None,
         gpu: None,
         dds: None,
+        rmw: None,
         futex: None,
         chains: None,
         latest_nodes: None,
@@ -582,6 +583,7 @@ fn an_lttng_file_lends_its_current_callbacks_and_is_no_source() {
         expected_hz: None,
         gpu: Some(true),
         dds: None,
+        rmw: None,
         futex: None,
         chains: None,
         latest_nodes: None,
@@ -868,12 +870,13 @@ fn gpu_dds_and_futex_probes_follow_the_recordings_that_ask() {
             name: Some(format!("futex_{on}")),
             gpu: Some(on),
             dds: Some(on),
+            rmw: Some(on),
             futex: Some(on),
             ..options(&dir)
         });
         recs.push((id, d));
     }
-    for set in [ProbeSet::Gpu, ProbeSet::Dds, ProbeSet::Futex] {
+    for set in [ProbeSet::Gpu, ProbeSet::Dds, ProbeSet::Rmw, ProbeSet::Futex] {
         until(|| fake.has(|o| attached(o, set, false, &[TRACED])));
     }
     {

@@ -498,7 +498,13 @@ impl Daemon {
         }
         for s in &self.sessions {
             sets.entry(Set::Discovery).or_default().add(&Sel::All);
-            for set in [Set::Hot, Set::RclcppSymbols, Set::Bandwidth, Set::Dds] {
+            for set in [
+                Set::Hot,
+                Set::RclcppSymbols,
+                Set::Bandwidth,
+                Set::Dds,
+                Set::Rmw,
+            ] {
                 sets.entry(set).or_default().add(&s.target);
             }
             stream.add(&s.target);
@@ -801,6 +807,7 @@ fn set_of(s: ProbeSet) -> Set {
         ProbeSet::Gpu => Set::Gpu,
         ProbeSet::Dds => Set::Dds,
         ProbeSet::Futex => Set::Futex,
+        ProbeSet::Rmw => Set::Rmw,
     }
 }
 

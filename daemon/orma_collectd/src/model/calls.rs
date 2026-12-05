@@ -231,6 +231,60 @@ impl Model {
         }
     }
 
+    /// Attached by the handle the call took, so a call whose point inside went unseen still
+    /// counts. A take that took nothing is not a message's take and is left out.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn rmw_call(
+        &mut self,
+        pid: u32,
+        tid: u32,
+        t: u64,
+        handle: u64,
+        duration: u64,
+        take: bool,
+        taken: bool,
+    ) {
+        let (rmw_eps, eps) = if take {
+            (&self.rmw_subs, &self.subs)
+        } else {
+            (&self.rmw_pubs, &self.pubs)
+        };
+        let Some((topic, node)) = rmw_eps
+            .get(&(pid, handle))
+            .and_then(|rcl| eps.get(&(pid, *rcl)))
+            .map(|ep| (ep.topic, Some(ep.node)))
+            .or_else(|| self.rmw_topics.get(&(pid, handle)).map(|&tp| (tp, None)))
+        else {
+            return;
+        };
+        let subscription = if take {
+            if !taken {
+                return;
+            }
+            let sub = SubKey {
+                topic,
+                owner: self.owner(pid, node),
+            };
+            self.win.subs.entry(sub).or_default().rmw_take.add(duration);
+            Some(sub)
+        } else {
+            let w = self.win.topics.entry(topic).or_default();
+            w.rmw_publish.add(duration);
+            None
+        };
+        if self.samples.is_some() {
+            let s = Sample::RmwCall {
+                topic: self.topic_id(topic),
+                subscription: subscription.map(|s| self.sub_id(&s)),
+                pid,
+                tid,
+                t_ns: t,
+                ns: duration,
+            };
+            self.sample(s);
+        }
+    }
+
     pub(super) fn span_begin(&mut self, pid: u32, tid: u32, t: u64, key: u64, name: String) {
         let th = self.thread(pid, tid);
         let cb = th.stack.last().map(|f| f.cb);

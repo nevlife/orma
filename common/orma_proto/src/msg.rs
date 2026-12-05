@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// `[major, minor]`.
 pub type Version = [u16; 2];
-pub const PROTO: Version = [1, 13];
+pub const PROTO: Version = [1, 14];
 pub const META_SCHEMA: u32 = 1;
 pub const HIST_LOG2: &str = "log2";
 
@@ -46,7 +46,7 @@ enums! {
     pub enum LttngState { Available, Absent }
     pub enum Level { Info, Warn, Error }
     pub enum CheckStatus { Pass, Fail, Unknown }
-    pub enum ProbeSet { Discovery, Hot, Sched, Bandwidth, RclcppSymbols, Names, Gpu, Dds, Futex }
+    pub enum ProbeSet { Discovery, Hot, Sched, Bandwidth, RclcppSymbols, Names, Gpu, Dds, Futex, Rmw }
     pub enum PublishAbi { Rmw, Rcl }
     /// The uprobes on a process's executor: `rcl_wait` and the rclcpp executor tracepoints, and
     /// with `rcl_executor` also the anchors of the `rcl_executor` core it maps.
@@ -151,6 +151,9 @@ types! {
         /// DDS write calls (design 20.2). Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub dds: Option<bool>,
+        /// rmw publish and take calls (design 20.13). Proto 1.14.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub rmw: Option<bool>,
         /// Futex waits of the selected threads (design 20.4). Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub futex: Option<bool>,
@@ -221,6 +224,9 @@ types! {
         pub dds: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub futex: Option<bool>,
+        /// Proto 1.14.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub rmw: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub chains: Option<Vec<ChainSpec>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -300,6 +306,9 @@ types! {
         pub dds: bool,
         #[serde(default)]
         pub futex: bool,
+        /// Proto 1.14.
+        #[serde(default)]
+        pub rmw: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub chains: Vec<ChainSpec>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -651,6 +660,9 @@ types! {
         pub pub_to_dds: Option<Lat>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub dds_write: Option<Lat>,
+        /// The publishers' `rmw_publish` calls. Proto 1.14 (design 20.13).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub rmw_publish: Option<Lat>,
         /// The takes of each delivery path and their hop. Proto 1.10.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub paths: Vec<PathStat>,
@@ -699,6 +711,9 @@ types! {
         /// rclpy's take to the end of its conversion to Python, part of `deliver`. Proto 1.10.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub py_convert: Option<Lat>,
+        /// The `rmw_take_with_info` calls that took a message. Proto 1.14 (design 20.13).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub rmw_take: Option<Lat>,
     }
 
     pub struct Flow {

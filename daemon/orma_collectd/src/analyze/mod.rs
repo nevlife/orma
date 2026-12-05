@@ -78,13 +78,34 @@ const CUDA_SYNC: &str = "callback CUDA synchronize";
 const FUTEX: &str = "callback futex wait";
 const PRE_DDS: &str = "publish -> DDS write start";
 const DDS: &str = "DDS write";
+const RMW_PUBLISH: &str = "rmw_publish call";
+const RMW_TAKE: &str = "rmw_take_with_info call (taken)";
 const PATH_HOP: &str = "transport hop by delivery path";
 const DELIVER: &str = "take -> callback start";
 const PY_CONVERT: &str = "rclpy take -> converted";
 const HOLD: &str = "message hold (take -> release, borrow -> publish)";
-const TABLES: [&str; 19] = [
-    HOP, PATH_HOP, WAKE, DELIVER, PY_CONVERT, DISPATCH, CALLBACK, ONCPU, CUDA, CUDA_SYNC, FUTEX,
-    WAIT, CPU_WAIT, PRE_DDS, DDS, HOLD, DWELL, SPAN, CHAIN,
+const TABLES: [&str; 21] = [
+    HOP,
+    PATH_HOP,
+    WAKE,
+    DELIVER,
+    PY_CONVERT,
+    DISPATCH,
+    CALLBACK,
+    ONCPU,
+    CUDA,
+    CUDA_SYNC,
+    FUTEX,
+    WAIT,
+    CPU_WAIT,
+    PRE_DDS,
+    DDS,
+    RMW_PUBLISH,
+    RMW_TAKE,
+    HOLD,
+    DWELL,
+    SPAN,
+    CHAIN,
 ];
 
 impl Tables {
@@ -274,6 +295,7 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>) -> Result<Report, String> {
         "callback,node,tid,t_start_ns,duration_ns,oncpu_ns,dispatch_ns,cuda_ns,cuda_sync_ns,futex_ns\n",
     );
     let mut publishes = String::from("topic,pid,tid,t_write_end_ns,pub_to_dds_ns,dds_write_ns\n");
+    let mut rmw_calls = String::from("topic,subscription,pid,tid,t_end_ns,call,duration_ns\n");
     let mut chain_rows = String::from("chain,mode,step,topic,t_source_ns,latency_ns\n");
     let mut tables = Tables::default();
     let mut windows = 0;
@@ -379,6 +401,28 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>) -> Result<Report, String> {
                         csv_opt(pub_to_dds_ns)
                     );
                 }
+                Sample::RmwCall {
+                    topic,
+                    subscription,
+                    pid,
+                    tid,
+                    t_ns,
+                    ns,
+                } => {
+                    let at = Some((t_ns, Some(tid)));
+                    let call = if let Some(s) = &subscription {
+                        tables.add(RMW_TAKE, s, ns, at);
+                        "take"
+                    } else {
+                        tables.add(RMW_PUBLISH, &topic, ns, at);
+                        "publish"
+                    };
+                    let _ = writeln!(
+                        rmw_calls,
+                        "{topic},{},{pid},{tid},{t_ns},{call},{ns}",
+                        subscription.unwrap_or_default()
+                    );
+                }
                 Sample::Wait { executor, ns } => tables.add(WAIT, &executor, ns, None),
                 Sample::CpuWait { thread, ns } => tables.add(CPU_WAIT, &thread, ns, None),
                 Sample::Flow { id, dwell_ns } => tables.add(DWELL, &id, dwell_ns, None),
@@ -453,6 +497,9 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>) -> Result<Report, String> {
     write(&out.join("callbacks.csv"), &callbacks)?;
     if publishes.lines().count() > 1 {
         write(&out.join("publishes.csv"), &publishes)?;
+    }
+    if rmw_calls.lines().count() > 1 {
+        write(&out.join("rmw_calls.csv"), &rmw_calls)?;
     }
     if has_chains {
         write(&out.join("chains.csv"), &chain_rows)?;

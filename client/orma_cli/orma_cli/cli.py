@@ -19,8 +19,8 @@ from orma_client import OrmaError, view
 
 METHODS = ("uprobe", "preload", "lttng")
 LAUNCH_METHODS = ("preload", "lttng")
-EXTRAS = ("bandwidth", "sched", "malloc", "pss", "gpu", "dds", "futex")
-MONITOR_OPTIONS = ("gpu", "dds", "futex", "chains", "latest_nodes")
+EXTRAS = ("bandwidth", "sched", "malloc", "pss", "gpu", "dds", "rmw", "futex")
+MONITOR_OPTIONS = ("gpu", "dds", "rmw", "futex", "chains", "latest_nodes")
 EXPORT_METRICS = ("processes", "threads", "nodes", "executors", "callbacks", "topics")
 EXPORT_METRICS += ("subscriptions", "flows", "spans", "chains", "host", "agent")
 
@@ -648,6 +648,25 @@ def print_topic_window(w, command, topics):
         for name in topics
     ]
     table("topics", ["topic"] + heads, rows)
+    if command == "delay":
+        print_rmw_calls(w, [by_name[n] for n in topics if n in by_name])
+
+
+def print_rmw_calls(w, topics):
+    """The rmw_publish of each topic, and the rmw_take_with_info that took of each subscription."""
+    rows = [
+        [t["name"], "publish", "-", "-"] + lat(t["rmw_publish"])
+        for t in topics
+        if t.get("rmw_publish")
+    ]
+    names = {t["id"]: t["name"] for t in topics}
+    rows += [
+        [names[s["topic"]], "take", view.owner_label(w, s["node"]), view.pid_of(s["node"])]
+        + lat(s["rmw_take"])
+        for s in w["subscriptions"]
+        if s["topic"] in names and s.get("rmw_take")
+    ]
+    table("rmw calls", ["topic", "call", "node", "pid"] + LAT_HEADS, rows)
 
 
 def print_topic_paths(w, topics):
@@ -680,7 +699,7 @@ def print_topic_paths(w, topics):
 def cmd_topic_watch(args):
     """Counted in the publishers and subscribers, not by subscribing as `ros2 topic` does."""
     with orma_client.connect() as c:
-        select(c, args, ("dds",), topic=exact(args.topics))
+        select(c, args, ("dds", "rmw"), topic=exact(args.topics))
         if args.topic_command == "path":
             return watch(c, lambda w: print_topic_paths(w, args.topics))
         return watch(c, lambda w: print_topic_window(w, args.topic_command, args.topics))
@@ -999,6 +1018,7 @@ def chain_arg(text):
 def add_monitor_options(p, chains=True):
     p.add_argument("--gpu", action="store_const", const=True, help="CUDA driver calls")
     p.add_argument("--dds", action="store_const", const=True, help="DDS write calls")
+    p.add_argument("--rmw", action="store_const", const=True, help="rmw publish and take calls")
     p.add_argument("--futex", action="store_const", const=True, help="futex waits (ormad)")
     if not chains:
         return
@@ -1133,7 +1153,7 @@ def parser():
     for name, text in (
         ("hz", "publish calls per second, and the publishes dropped"),
         ("bw", "bytes published per second"),
-        ("delay", "publish to take, and with --dds to the DDS write"),
+        ("delay", "publish to take, with --dds the DDS write, with --rmw the rmw calls"),
         ("path", "takes and hop per delivery path, take to callback, message hold"),
     ):
         x = tsub.add_parser(name, help=text)
@@ -1141,6 +1161,9 @@ def parser():
         x.add_argument("--window", type=float, metavar="S")
         if name == "delay":
             x.add_argument("--dds", action="store_const", const=True, help="also the DDS write")
+            x.add_argument(
+                "--rmw", action="store_const", const=True, help="also rmw_publish and rmw_take"
+            )
         x.set_defaults(run=cmd_topic_watch)
     x = tsub.add_parser("list", help="the topics of the observed processes")
     x.add_argument("--infra", action="store_true", help=INFRA_HELP)

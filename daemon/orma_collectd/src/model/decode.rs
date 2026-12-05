@@ -218,6 +218,12 @@ pub enum E {
     DdsWrite {
         duration: u64,
     },
+    RmwCall {
+        handle: u64,
+        duration: u64,
+        take: bool,
+        taken: bool,
+    },
     CudaCall(orma_ev_cuda_call),
     SpanBegin {
         key: u64,
@@ -576,6 +582,15 @@ pub fn decode(r: &Record<'_>) -> Option<E> {
             duration: r.payload::<orma_ev_dds_write>().duration_ns,
         },
         ORMA_EV_CUDA_CALL => E::CudaCall(r.payload()),
+        ORMA_EV_RMW_CALL => {
+            let c = r.payload::<orma_ev_rmw_call>();
+            E::RmwCall {
+                handle: c.handle,
+                duration: c.duration_ns,
+                take: c.op == ORMA_RMW_CALL_TAKE,
+                taken: c.taken != 0,
+            }
+        }
         ORMA_EV_SPAN_BEGIN => E::SpanBegin {
             key: r.payload::<orma_ev_span>().key,
             name: next(),

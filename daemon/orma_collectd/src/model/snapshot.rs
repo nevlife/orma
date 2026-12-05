@@ -538,6 +538,7 @@ impl Model {
             keep(&id, "age_take", &tw.age_take);
             keep(&id, "pub_to_dds", &tw.pub_to_dds);
             keep(&id, "dds_write", &tw.dds_write);
+            keep(&id, "rmw_publish", &tw.rmw_publish);
             topics.push(Topic {
                 transport: t.transport,
                 name: t.name.clone(),
@@ -568,6 +569,7 @@ impl Model {
                 },
                 pub_to_dds: tw.pub_to_dds.lat(),
                 dds_write: tw.dds_write.lat(),
+                rmw_publish: tw.rmw_publish.lat(),
                 paths: path_stats(&tw.paths),
                 loan_hold: tw.loan_hold.lat(),
                 py_convert: tw.py_convert.lat(),
@@ -600,6 +602,7 @@ impl Model {
             let id = self.sub_id(s);
             keep(&id, "hop", &sw.hop);
             keep(&id, "wake", &sw.wake);
+            keep(&id, "rmw_take", &sw.rmw_take);
             subscriptions.push(Subscription {
                 topic: self.topic_id(s.topic),
                 node: self.owner_id(s.owner),
@@ -623,6 +626,7 @@ impl Model {
                 hold: sw.hold.lat(),
                 deliver: sw.deliver.lat().filter(|_| measured),
                 py_convert: sw.py_convert.lat(),
+                rmw_take: sw.rmw_take.lat(),
                 id,
             });
         }

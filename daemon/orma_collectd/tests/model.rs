@@ -282,6 +282,18 @@ impl H {
         self.ev(pid, tid, t, ORMA_EV_DDS_WRITE, p, &[]);
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn rmw_call(&mut self, pid: u32, t: u64, handle: u64, dur: u64, op: u32, taken: bool) {
+        let p = orma_ev_rmw_call {
+            handle,
+            duration_ns: dur,
+            op,
+            taken: u32::from(taken),
+            ..Default::default()
+        };
+        self.ev(pid, pid, t, ORMA_EV_RMW_CALL, p, &[]);
+    }
+
     fn futex(&mut self, pid: u32, tid: u32, t: u64, dur: u64) {
         let p = orma_ev_futex_wait {
             uaddr: 0x1000,
@@ -1722,6 +1734,57 @@ fn dds_writes_pair_with_their_rmw_publish_in_either_order() {
 }
 
 #[test]
+fn rmw_calls_count_on_the_topic_and_each_subscription_that_took() {
+    let mut h = H::offline();
+    h.node(100, 0xa0, "talker", "/");
+    h.publisher(100, 0xb0, 0xa0, 0xb1, "/chatter");
+    for pid in [200, 300] {
+        h.node(pid, 0xc0, "listener", "/");
+        h.subscription(pid, 0xd0, 0xc0, "/chatter");
+    }
+    for i in 0..10 {
+        let t = T0 + i * 10 * MS;
+        h.publish(100, 100, t, 0xb0, 0xb1, 1000 + i as i64, 0);
+        h.rmw_call(
+            100,
+            t + 5 * US,
+            0xb1,
+            400 * US,
+            ORMA_RMW_CALL_PUBLISH,
+            false,
+        );
+        for (pid, dur) in [(200, 500 * US), (300, 1500 * US)] {
+            h.take(pid, pid, t + MS, 0xd1, 1000 + i as i64, 0);
+            h.rmw_call(pid, t + MS + US, 0xd1, dur, ORMA_RMW_CALL_TAKE, true);
+            // The executor's take after the queue is empty.
+            h.rmw_call(pid, t + 2 * MS, 0xd1, 3 * US, ORMA_RMW_CALL_TAKE, false);
+        }
+    }
+    // A handle no init named.
+    h.rmw_call(
+        100,
+        T0 + 200 * MS,
+        0x999,
+        9 * MS,
+        ORMA_RMW_CALL_PUBLISH,
+        false,
+    );
+    let w = h.window(T0 + W);
+    let p = topic(&w, CHATTER).rmw_publish.clone().unwrap();
+    assert_eq!((p.n, p.mean_ns), (10, 400 * US));
+    for (pid, dur) in [(200, 500 * US), (300, 1500 * US)] {
+        let t = sub(&w, CHATTER, pid).rmw_take.clone().unwrap();
+        assert_eq!((t.n, t.mean_ns, t.max_ns), (10, dur, dur));
+    }
+    let calls =
+        h.m.take_samples()
+            .into_iter()
+            .filter(|s| matches!(s, Sample::RmwCall { .. }))
+            .count();
+    assert_eq!(calls, 30);
+}
+
+#[test]
 fn futex_waits_count_inside_the_callback_from_its_start() {
     let mut h = H::offline();
     h.m.set_probes(false, Sel::pids([900]));
@@ -2121,6 +2184,14 @@ fn analyze_times_cuda_futex_and_dds_per_run_with_the_host_around_the_tail() {
         stamp: 0,
     };
     h.ev(100, 100, t + 45 * US, ORMA_EV_RMW_PUBLISH, r, &[]);
+    h.rmw_call(
+        100,
+        t + 50 * US,
+        0xb1,
+        42 * US,
+        ORMA_RMW_CALL_PUBLISH,
+        false,
+    );
     let header = orma_evfile_header {
         magic: ORMA_EVFILE_MAGIC,
         version: orma_common::shm::ORMA_SHM_VERSION,
@@ -2149,6 +2220,11 @@ fn analyze_times_cuda_futex_and_dds_per_run_with_the_host_around_the_tail() {
         publishes.lines().nth(1).unwrap(),
         format!("topic:ros:/chatter,100,100,{},25000,15000", t + 40 * US)
     );
+    let rmw = std::fs::read_to_string(dir.join("analysis/rmw_calls.csv")).unwrap();
+    assert_eq!(
+        rmw.lines().nth(1).unwrap(),
+        format!("topic:ros:/chatter,,100,100,{},publish,42000", t + 50 * US)
+    );
     let tails = std::fs::read_to_string(dir.join("analysis/tails.csv")).unwrap();
     let worst = tails
         .lines()
@@ -2175,6 +2251,11 @@ fn analyze_times_cuda_futex_and_dds_per_run_with_the_host_around_the_tail() {
         report.text
     );
     assert!(report.text.contains("DDS write [us]"), "{}", report.text);
+    assert!(
+        report.text.contains("rmw_publish call [us]"),
+        "{}",
+        report.text
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

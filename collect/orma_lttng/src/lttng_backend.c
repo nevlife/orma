@@ -348,6 +348,11 @@ bool orma_backend_dds_on(void)
   return orma_option(ORMA_OPTION_DDS);
 }
 
+bool orma_backend_rmw_on(void)
+{
+  return orma_option(ORMA_OPTION_RMW);
+}
+
 void orma_backend_alloc(size_t bytes)
 {
   (void)bytes;

@@ -106,6 +106,21 @@ pub static CUDA_CALLS: LruHashMap<u32, CudaPending> = LruHashMap::with_max_entri
 #[map]
 pub static DDS_CALLS: LruHashMap<u32, Pending> = LruHashMap::with_max_entries(MAX_THREADS, 0);
 
+/// An rmw publish or take call this thread began: its handle and, for a take, the `bool *` its
+/// `taken` is written to.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct RmwPending {
+    pub ns: u64,
+    pub handle: u64,
+    pub taken: u64,
+    pub op: u32,
+    pub pad: u32,
+}
+
+#[map]
+pub static RMW_CALLS: LruHashMap<u32, RmwPending> = LruHashMap::with_max_entries(MAX_THREADS, 0);
+
 #[map]
 pub static FUTEX_WAITS: LruHashMap<u32, Pending> = LruHashMap::with_max_entries(MAX_TIDS, 0);
 

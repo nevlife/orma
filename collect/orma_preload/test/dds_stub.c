@@ -1,6 +1,8 @@
 // Stands in for libddsc.so and libfastrtps.so / libfastdds.so: the write functions orma times,
 // each recording that it was reached and returning what the real one returns on success (Fast DDS
-// 2's DataWriter::write true, 3's RETCODE_OK).
+// 2's DataWriter::write true, 3's RETCODE_OK). And for librmw_implementation.so's publish and take
+// where the caller links no rmw (orma_lttng's test).
+#include <stdbool.h>
 #include <stdint.h>
 
 #define STUB __attribute__((visibility("default"), noinline))
@@ -49,3 +51,20 @@ FASTDDS(fastdds3_write, "_ZN8eprosima7fastdds3dds10DataWriter5writeEPKv", 0)
 FASTDDS(
   fastdds3_write_params, "_ZN8eprosima7fastdds3dds10DataWriter5writeEPKvRNS0_4rtps11WriteParamsE",
   0)
+
+STUB int32_t rmw_publish(const void * publisher, const void * ros_message, void * allocation)
+{
+  (void)publisher, (void)ros_message, (void)allocation;
+  last = "rmw_publish";
+  return 0;
+}
+
+STUB int32_t rmw_take_with_info(
+  const void * subscription, void * ros_message, bool * taken, void * message_info,
+  void * allocation)
+{
+  (void)subscription, (void)ros_message, (void)message_info, (void)allocation;
+  *taken = true;
+  last = "rmw_take_with_info";
+  return 0;
+}

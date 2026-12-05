@@ -153,6 +153,11 @@
 
 #define ORMA_EV_CUDA_CALL 96
 
+// The `rmw_publish` or `rmw_take_with_info` call of `librmw_implementation.so`, whose
+// `ros_trace_rmw_publish` and `ros_trace_rmw_take` points lie inside it (design 20.13). Written
+// when the call returns.
+#define ORMA_EV_RMW_CALL 97
+
 #define ORMA_EV_SPAN_BEGIN 104
 
 #define ORMA_EV_SPAN_END 105
@@ -321,6 +326,10 @@
 
 // Some memory call of the process went by unrecorded, so its range tables are incomplete.
 #define ORMA_CUDA_UNSEEN (1 << 8)
+
+#define ORMA_RMW_CALL_PUBLISH 0
+
+#define ORMA_RMW_CALL_TAKE 1
 
 // `orma_ev_futex_wait.op` of a `futex_waitv` call, whose `uaddr` is the first waiter's.
 #define ORMA_FUTEX_WAITV UINT32_MAX
@@ -696,6 +705,17 @@ typedef struct orma_ev_dds_write {
   uint64_t writer;
   uint64_t duration_ns;
 } orma_ev_dds_write;
+
+// `handle` is the `rmw_publisher_t` or `rmw_subscription_t` the call took, `ret` its `rmw_ret_t`
+// and `taken` what a take wrote to its `taken` argument (0 for a publish).
+typedef struct orma_ev_rmw_call {
+  uint64_t handle;
+  uint64_t duration_ns;
+  uint32_t op;
+  int32_t ret;
+  uint32_t taken;
+  uint32_t pad;
+} orma_ev_rmw_call;
 
 // `bytes` is the copy size of a memcpy and the size of an alloc or registration, else 0.
 // `result` is the `CUresult`. `dst` and `src` are a copy's addresses; `dst` is also the address

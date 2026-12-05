@@ -53,6 +53,7 @@
     "gpu": true,
     "dds": false,
     "futex": true,
+    "rmw": false,
     "chains": [
       {
         "name": "perception",

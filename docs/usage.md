@@ -66,6 +66,7 @@ delivery probes: 4021 (camera_node) loan+zenoh_shm, 4107 (python3) broker+loan+z
 | --- | --- | --- | --- | --- | --- |
 | CUDA driver API 호출 | `--gpu` | O | O | O | `orma node cb`의 CUDA 열, `orma node cuda`, rqt의 GPU tab |
 | DDS write 호출 | `--dds` | O | O | O | `orma topic delay`의 DDS 열 |
+| rmw publish와 take 호출 | `--rmw` | O | O | O | `orma topic delay`의 `rmw calls` 표 |
 | futex 대기 | `--futex` | ormad | ormad | ormad | `orma node cb`의 futex 열, rqt의 Threads tab |
 | span(`liborma_span`) | 항상 | O | O | O | `orma span`(8절) |
 | 장비 상태(clock, 온도, 네트워크, GPU, Jetson의 메모리 버스) | 항상 | 방식과 무관 | 방식과 무관 | 방식과 무관 | `orma top` |
@@ -110,7 +111,7 @@ def generate_launch_description():
 | `record` | 참이면 launch 시작 시 기록을 시작한다. 기본값은 거짓 |
 | `stop_on_shutdown` | 참(기본)이면 launch 종료 시 기록을 멈추고, 거짓이면 기록이 한도까지 계속된다 |
 
-그 밖의 인자는 5절 기록 옵션의 필드 이름이다: `kind`, `dir`, `name`, `max_duration_s`, `max_bytes`, `split_bytes`, `split_duration_s`, `cache_bytes`, `compression`, `bandwidth`, `sched`, `malloc`, `gpu`, `dds`, `futex`, `chains`, `latest_nodes`. `chains`는 `{"name": ..., "topics": [...], "mode": "lineage"}`의 목록이다.
+그 밖의 인자는 5절 기록 옵션의 필드 이름이다: `kind`, `dir`, `name`, `max_duration_s`, `max_bytes`, `split_bytes`, `split_duration_s`, `cache_bytes`, `compression`, `bandwidth`, `sched`, `malloc`, `gpu`, `dds`, `rmw`, `futex`, `chains`, `latest_nodes`. `chains`는 `{"name": ..., "topics": [...], "mode": "lineage"}`의 목록이다.
 
 ## 4. 모니터링
 
@@ -166,7 +167,7 @@ orma node sub /listener /chatter
 - 프로세스 단위 값(프로세스 CPU, PSS)은 CLI에 없고, rqt의 Processes tree와 기록(`orma export --metric processes`)에 있다.
   - PSS는 rqt의 `pss` 체크를 활성화한 경우에만 5 s마다 `smaps_rollup`으로 읽는다.
   - 커널은 이 값의 계산 시 대상의 mmap_lock을 점유한 채 대상의 page table 전체를 훑는다. 그동안 대상의 페이지 폴트와 mmap은 기다린다.
-- `--gpu`, `--futex`(`node cb`), `--dds`(`topic delay`)는 2절의 선택 수집을 활성화한다. 비활성화하려면 rqt의 Selection tab을 사용한다.
+- `--gpu`, `--futex`(`node cb`), `--dds`, `--rmw`(`topic delay`)는 2절의 선택 수집을 활성화한다. 비활성화하려면 rqt의 Selection tab을 사용한다.
 - 선택, window 길이, 선택 수집 설정은 orma-collectd에 하나씩만 있고, 다른 터미널이나 rqt도 같은 설정을 사용한다.
 - 클라이언트가 하나도 없으면 orma-collectd는 hot probe를 해제한다.
 - tab 완성은 워크스페이스를 source하면 활성화된다(bash, zsh, argcomplete).
@@ -248,7 +249,7 @@ orma topic list [--infra]
 orma topic info TOPIC
 orma topic hz TOPIC... [--window S]
 orma topic bw TOPIC... [--window S]
-orma topic delay TOPIC... [--window S] [--dds]
+orma topic delay TOPIC... [--window S] [--dds] [--rmw]
 orma topic path TOPIC... [--window S]
 ```
 
@@ -265,13 +266,18 @@ window 381  1s
 | `info` | transport(`ros`, `flux`), 발행 노드, 구독 노드. window 하나를 받고 종료 |
 | `hz` | 발행 Hz, expected Hz, publish drop 수 |
 | `bw` | 초당 발행 bytes |
-| `delay` | transport latency(발행에서 take까지) p50, p90, p99, max. `--dds`면 열 둘 추가(아래) |
+| `delay` | transport latency(발행에서 take까지) p50, p90, p99, max. `--dds`면 열 둘 추가, `--rmw`면 표 하나 추가(아래) |
 | `path` | 표 셋(아래) |
 
 `delay --dds`가 추가하는 열:
 
 - `pub to dds p99`: `rclcpp_publish`에서 DDS write 시작까지
 - `dds write p99`: write 호출 시간
+
+`delay --rmw`가 추가하는 `rmw calls` 표([instrumentation.md](instrumentation.md) 5.5):
+
+- `publish` 행: 토픽마다 `rmw_publish` 호출 시간 p50, p90, p99, max
+- `take` 행: 구독마다 메시지를 받은 `rmw_take_with_info` 호출 시간. 같은 토픽이라도 구독 프로세스마다(C++, Python) 다르다
 
 `path`의 표([instrumentation.md](instrumentation.md) 2.13):
 
@@ -310,7 +316,7 @@ orma record [--pid PID]... [--method M] [--kind events|windows] [options]
 | `--bandwidth` | DDS 직렬화 크기(uprobe) | 비활성화 |
 | `--sched`, `--no-sched` | 콜백 안 CPU와 scheduling latency | ormad가 있으면 활성화 |
 | `--malloc` | 콜백별 할당(`preload`) | 비활성화 |
-| `--gpu`, `--dds`, `--futex` | 2절의 선택 수집 | 비활성화 |
+| `--gpu`, `--dds`, `--rmw`, `--futex` | 2절의 선택 수집 | 비활성화 |
 | `--chain NAME=T1,T2,...[:first]` | 잴 chain(7절, 여러 번 지정 가능, `meta.json`에 기록) | 없음 |
 | `--latest-node RE` | 최신 입력으로 잇는 노드(7절, 여러 번 지정 가능) | 없음 |
 
@@ -360,6 +366,7 @@ orma report <directory> [-o report.html]
 - 메시지별 표(`deliveries.csv`)에는 전달 경로(`path`), take에서 콜백 시작까지(`deliver_ns`), rclpy 변환(`py_convert_ns`) 열이 있다. 요약에는 경로별 transport latency, take -> callback start, rclpy 변환, hold 표가 있다([instrumentation.md](instrumentation.md) 2.13).
 - `--gpu`, `--futex`로 기록했으면 `callbacks.csv`에 콜백 한 번마다 CUDA driver 호출 시간(`cuda_ns`), 그중 synchronize 시간(`cuda_sync_ns`), futex 대기(`futex_ns`) 열이 추가되고, 요약에도 같은 tail 표가 추가된다.
 - `--dds`로 기록했으면 `publishes.csv`에 발행마다 발행에서 DDS write 시작까지 걸린 시간과 write 시간을 기록한다.
+- `--rmw`로 기록했으면 `rmw_calls.csv`에 `rmw_publish` 호출과 메시지를 받은 `rmw_take_with_info` 호출마다 토픽, 구독, 끝난 시각, 호출 시간을 기록하고, 요약에 두 tail 표가 추가된다.
 - window에 장비 상태(`host`)가 있으면 `tails.csv`도 기록한다.
   - 표와 entity마다 p99 이상인 sample(최대 10개)을 골라, 그 sample이 나온 window의 장비 상태를 추가한다.
   - 열은 그 스레드가 실행된 CPU의 최저 clock(스레드를 모르면 전체 CPU), 가장 뜨거운 thermal zone, throttle 횟수, GPU별 clock, 온도, clock 제한 이유다.
@@ -563,9 +570,9 @@ rqt --standalone rqt_orma.plugin.Orma
 - rqt 메뉴: Plugins > Introspection > orma
 - CLI와 같은 orma-collectd에 연결되므로 선택, 기록, 상태를 공유한다.
 - 플러그인을 닫아도 기록은 계속된다.
-- Monitor tab의 Host tab과 Spans tab은 `orma top`, `orma span`과 같은 열을 보인다. GPU tab에는 엔진 표, 프로세스별 CUDA 표와 copy 메모리 종류 표(`orma node cuda`와 같은 열)도 있다. Processes tree에는 CUDA api, CUDA sync, futex 열이, Topics 표에는 DDS 열이, Threads 표에는 futex p99 열이 있다.
-- Selection tab의 `gpu`, `dds`, `futex` 체크로 선택 수집을 활성화하고 비활성화한다. `Chains (--chain)` 칸은 CLI 형식의 chain을 공백으로 나눠 받고, 비우면 chain을 지운다.
-- 기록 시작 form에는 `--gpu`, `--dds`, `--futex` 체크와 `--chain`, `--latest-node` 칸이 있다(칸은 공백으로 구분).
+- Monitor tab의 Host tab과 Spans tab은 `orma top`, `orma span`과 같은 열을 보인다. GPU tab에는 엔진 표, 프로세스별 CUDA 표와 copy 메모리 종류 표(`orma node cuda`와 같은 열)도 있다. Processes tree에는 CUDA api, CUDA sync, futex 열이, Topics 표에는 DDS 열과 rmw publish 열이, Subscriptions 표에는 rmw take 열이, Threads 표에는 futex p99 열이 있다.
+- Selection tab의 `gpu`, `dds`, `rmw`, `futex` 체크로 선택 수집을 활성화하고 비활성화한다. `Chains (--chain)` 칸은 CLI 형식의 chain을 공백으로 나눠 받고, 비우면 chain을 지운다.
+- 기록 시작 form에는 `--gpu`, `--dds`, `--rmw`, `--futex` 체크와 `--chain`, `--latest-node` 칸이 있다(칸은 공백으로 구분).
 
 ## 11. ormad 단독
 

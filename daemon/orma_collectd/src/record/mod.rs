@@ -333,6 +333,7 @@ pub fn start(options: RecordOptions, cx: Context<'_>) -> Result<Active, String> 
         gpu: Some(options.gpu.unwrap_or(false)),
         dds: Some(options.dds.unwrap_or(false)),
         futex: Some(options.futex.unwrap_or(false)),
+        rmw: Some(options.rmw.unwrap_or(false)),
         chains: options.chains.clone(),
         latest_nodes: options.latest_nodes.clone(),
     };

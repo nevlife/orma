@@ -50,8 +50,9 @@ TREE_HEADS = ["entity", "kind", "Hz", "expected"] + lat_heads() + ["CPU %"]
 TREE_HEADS += ["RSS", "CUDA api", "CUDA sync", "futex"]
 TOPIC_HEADS = ["topic", "transport", "pub Hz", "expected", "bandwidth", "drops", "record\ndrops"]
 TOPIC_HEADS += ["ambiguous"] + lat_heads("hop ") + ["age\np99", "pub to DDS\np99", "DDS write\np99"]
+TOPIC_HEADS += ["rmw publish\np99"]
 SUB_HEADS = ["topic", "node", "recv Hz", "loss %", "lost", "intra %"] + lat_heads("hop ")
-SUB_HEADS += lat_heads("wake ")
+SUB_HEADS += lat_heads("wake ") + ["rmw take\np99"]
 EXECUTOR_HEADS = ["process", "kind", "nodes", "callbacks", "busy %", "on-CPU %"]
 EXECUTOR_HEADS += lat_heads("wait ") + lat_heads("dispatch ")
 THREAD_HEADS = ["tid", "process", "name", "policy", "CPU %", "in cb\n%"] + lat_heads("sched ")
@@ -371,13 +372,13 @@ class MonitorView(QTabWidget):
                     + [warn_if(t["drops"]["ambiguous"])]
                     + self.since.lat(t["id"], "hop", t["hop"])
                     + [p99(t["age_pub"]), p99(t.get("pub_to_dds"))]
-                    + [p99(t.get("dds_write"))],
+                    + [p99(t.get("dds_write")), p99(t.get("rmw_publish"))],
                 )
                 for t in w["topics"]
             ],
         )
         n = len(TOPIC_HEADS)
-        hide_empty(self.topics, [4] + list(range(n - 2, n)))
+        hide_empty(self.topics, [4] + list(range(n - 3, n)))
 
     def _fill_subscriptions(self, w):
         topics = {t["id"]: t["name"] for t in w["topics"]}
@@ -390,11 +391,13 @@ class MonitorView(QTabWidget):
                     + [num(s["recv_hz"]), warn_if(s["loss_pct"], num(s["loss_pct"]))]
                     + [warn_if(s["lost"]), num(s["intra_pct"])]
                     + self.since.lat(s["id"], "hop", s["hop"])
-                    + self.since.lat(s["id"], "wake", s["wake"]),
+                    + self.since.lat(s["id"], "wake", s["wake"])
+                    + [p99(s.get("rmw_take"))],
                 )
                 for s in w["subscriptions"]
             ],
         )
+        hide_empty(self.subscriptions, [len(SUB_HEADS) - 1])
 
     def _fill_executors(self, w):
         comms = {p["pid"]: f"{p['comm']} ({p['pid']})" for p in w["processes"]}

@@ -867,6 +867,13 @@
             "null"
           ]
         },
+        "rmw": {
+          "description": "rmw publish and take calls (design 20.13). Proto 1.14.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "sched": {
           "type": [
             "boolean",
@@ -1990,6 +1997,11 @@
           "description": "Proto 1.7.",
           "type": "boolean"
         },
+        "rmw": {
+          "default": false,
+          "description": "Proto 1.14.",
+          "type": "boolean"
+        },
         "running": {
           "type": "boolean"
         },
@@ -2630,7 +2642,8 @@
         "names",
         "gpu",
         "dds",
-        "futex"
+        "futex",
+        "rmw"
       ],
       "type": "string"
     },
@@ -3229,6 +3242,13 @@
         "name": {
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "rmw": {
+          "description": "Proto 1.14.",
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -3908,6 +3928,17 @@
             "null"
           ]
         },
+        "rmw_take": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The `rmw_take_with_info` calls that took a message. Proto 1.14 (design 20.13)."
+        },
         "topic": {
           "type": "string"
         },
@@ -4230,6 +4261,17 @@
             }
           ],
           "description": "rclpy's publish to its `rcl_publish`: the conversion from Python. Proto 1.10."
+        },
+        "rmw_publish": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The publishers' `rmw_publish` calls. Proto 1.14 (design 20.13)."
         },
         "subscribers": {
           "items": {

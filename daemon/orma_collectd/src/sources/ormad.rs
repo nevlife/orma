@@ -74,6 +74,7 @@ pub struct Plan {
     pub bandwidth: Sel,
     pub gpu: Sel,
     pub dds: Sel,
+    pub rmw: Sel,
     pub futex: Sel,
     pub names: Sel,
     pub user_words: BTreeMap<String, u64>,
@@ -118,6 +119,7 @@ pub fn requests(old: &Plan, new: &Plan) -> Vec<OrmadOp> {
         (ProbeSet::Bandwidth, &old.bandwidth, &new.bandwidth),
         (ProbeSet::Gpu, &old.gpu, &new.gpu),
         (ProbeSet::Dds, &old.dds, &new.dds),
+        (ProbeSet::Rmw, &old.rmw, &new.rmw),
         (ProbeSet::Futex, &old.futex, &new.futex),
         (ProbeSet::Names, &old.names, &new.names),
     ];
