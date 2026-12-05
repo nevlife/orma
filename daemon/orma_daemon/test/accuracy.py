@@ -18,8 +18,11 @@ humble_py (docker image flux-humble).
 
 import argparse
 import collections
+import contextlib
+import io
 import json
 import os
+import platform
 import re
 import shutil
 import socket
@@ -923,7 +926,8 @@ def futex(sock, tmp, f):
 
 
 def instruction(pid, lib, symbol_offset):
-    """The 4 bytes at a file offset of `lib` in `pid`'s memory, read as root."""
+    """The 4 bytes at a file offset of `lib` in `pid`'s memory. Read here when this process may
+    (its own children under Yama ptrace scope 1), otherwise as root."""
     code = (
         "import sys\n"
         f"pid, lib, off = {pid}, {str(lib)!r}, {symbol_offset}\n"
@@ -936,6 +940,12 @@ def instruction(pid, lib, symbol_offset):
         "            m = open(f'/proc/{pid}/mem', 'rb'); m.seek(lo + off - foff)\n"
         "            print(m.read(4).hex()); break\n"
     )
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as here:
+            exec(code, {})  # noqa: S102 - the fixed reader above, without root
+        return bytes.fromhex(here.getvalue().strip())
+    except PermissionError:
+        pass
     out = subprocess.run(SUDO + [sys.executable, "-c", code], capture_output=True, text=True)
     return bytes.fromhex(out.stdout.strip())
 
@@ -953,7 +963,12 @@ def symbol_offset(lib, name):
 
 
 def brk(word):
-    return word and (int.from_bytes(word, "little") & 0xFFE0001F) == 0xD4200000
+    """Whether `word` is a uprobe breakpoint: BRK on aarch64, INT3 on x86-64."""
+    if not word:
+        return False
+    if platform.machine() == "x86_64":
+        return word[0] == 0xCC
+    return (int.from_bytes(word, "little") & 0xFFE0001F) == 0xD4200000
 
 
 def select(sock, tmp, f):
