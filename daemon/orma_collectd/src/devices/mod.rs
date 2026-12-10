@@ -1,8 +1,9 @@
-//! The host's devices over a window (design 20.3): clocks, temperatures, throttling, network and
-//! GPUs, from counters the kernel keeps and from the GPU driver. Read once per window while
-//! windows are produced, never from the processes being watched.
+//! The host's devices over a window (design 20.3): clocks, temperatures, throttling, network,
+//! GPUs and the machine's usage, from counters the kernel keeps and from the GPU driver. Read once
+//! per window while windows are produced, never from the processes being watched.
 
 mod nvml;
+pub mod usage;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -12,6 +13,7 @@ use std::str::FromStr;
 use orma_proto::msg::{Engine, Gpu, HostWindow, MemoryBus, NetIf, Thermal, Udp, Window};
 
 use nvml::Nvml;
+use usage::Sampler;
 
 const UDP: [&str; 4] = ["InErrors", "RcvbufErrors", "SndbufErrors", "NoPorts"];
 /// `device/of_node/name` of a Jetson's integrated GPU under devfreq, as jetson-stats finds it.
@@ -333,6 +335,7 @@ pub struct Devices {
     prev: Option<Counters>,
     engines: Option<Vec<EngineAt>>,
     bus_bytes: Option<u64>,
+    usage: Sampler,
 }
 
 impl Devices {
@@ -341,6 +344,7 @@ impl Devices {
         let root = root.into();
         Devices {
             bus_bytes: bus_bytes(&root),
+            usage: Sampler::new(&root),
             root,
             gpus: None,
             prev: None,
@@ -388,11 +392,13 @@ impl Devices {
             self.engines();
             let engines = self.engines.as_deref().unwrap_or_default();
             self.prev = Some(Counters::take(&self.root, at_ns, engines));
+            self.usage.start(at_ns);
         }
     }
 
     pub fn stop(&mut self) {
         self.prev = None;
+        self.usage.stop();
     }
 
     /// `w.host`, and each process's `gpu_mem_bytes` where NVML lists processes.
@@ -421,6 +427,7 @@ impl Devices {
             prev.until(&end, &mut host);
         }
         self.prev = Some(end);
+        host.usage = Some(self.usage.sample(at_ns));
         let mem = match self.gpus() {
             Gpus::Nvml(n) => {
                 host.gpus = n.gpus();
@@ -445,6 +452,7 @@ fn empty(cpu_mhz: Vec<Option<u32>>, thermal: Vec<Thermal>) -> HostWindow {
         gpus: Vec::new(),
         memory_bus: None,
         engines: Vec::new(),
+        usage: None,
     }
 }
 

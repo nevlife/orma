@@ -188,6 +188,7 @@ THERMAL_HEADS = ["zone", "temp C"]
 THROTTLE_HEADS = ["counter", "count"]
 NET_HEADS = ["interface", "rx", "tx", "rx pps", "tx pps", "rx drops", "tx drops", "rx errors"]
 NET_HEADS += ["tx errors"]
+DISK_HEADS = ["disk", "read", "write"]
 
 
 def unit(value, suffix, fmt="{:.0f}"):
@@ -335,6 +336,31 @@ def memory_bus_line(w):
     return line if gbps is None else f"{line}, about {gbps:.1f} GB/s"
 
 
+def cpu_use_line(w):
+    """Busy CPU of the whole machine in % of one CPU, as process CPU % is."""
+    u = host_of(w).get("usage")
+    if u is None or u["cpu_pct"] is None:
+        return "cpu use: -"
+    return f"cpu use: {u['cpu_pct']:.1f}% of {len(u['cpus']) * 100}%"
+
+
+def memory_line(w):
+    m = (host_of(w).get("usage") or {}).get("memory")
+    if m is None:
+        return "memory: -"
+    used = m["total_bytes"] - m["available_bytes"]
+    swap = m["swap_total_bytes"] - m["swap_free_bytes"]
+    return (
+        f"memory: {size(used)} of {size(m['total_bytes'])} used"
+        f" ({used * 100 / m['total_bytes']:.1f}%), swap {size(swap)} of {size(m['swap_total_bytes'])}"
+    )
+
+
+def disk_rows(w):
+    disks = (host_of(w).get("usage") or {}).get("disks", [])
+    return [[d["name"], rate(d["read_bps"]), rate(d["write_bps"])] for d in disks]
+
+
 def engine_rows(w):
     return [
         [e["name"], unit(e["clock_mhz"], "MHz"), num(e["active_pct"])]
@@ -347,6 +373,9 @@ def print_host(w):
         return
     print(cpu_line(w))
     print(memory_bus_line(w))
+    print(cpu_use_line(w))
+    print(memory_line(w))
+    table("disks", DISK_HEADS, disk_rows(w))
     table("thermal", THERMAL_HEADS, thermal_rows(w))
     table("throttle", THROTTLE_HEADS, throttle_rows(w))
     table("net", NET_HEADS, net_rows(w))

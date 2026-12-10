@@ -1132,6 +1132,28 @@
       ],
       "type": "string"
     },
+    "Disk": {
+      "description": "`/proc/diskstats` over the window.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "read_bps": {
+          "format": "double",
+          "type": "number"
+        },
+        "write_bps": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "read_bps",
+        "write_bps"
+      ],
+      "type": "object"
+    },
     "Drops": {
       "properties": {
         "ambiguous": {
@@ -1593,6 +1615,30 @@
       ],
       "type": "object"
     },
+    "HostUsage": {
+      "description": "The `host` stream's message.",
+      "properties": {
+        "t_real_ns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "usage": {
+          "$ref": "#/$defs/Usage"
+        },
+        "window_ns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t_real_ns",
+        "window_ns",
+        "usage"
+      ],
+      "type": "object"
+    },
     "HostWindow": {
       "properties": {
         "cpu_mhz": {
@@ -1661,6 +1707,17 @@
               "type": "null"
             }
           ]
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Proto 1.15; recordings from before read null."
         }
       },
       "required": [
@@ -1915,6 +1972,38 @@
         "used",
         "max",
         "memlock_bytes"
+      ],
+      "type": "object"
+    },
+    "Memory": {
+      "description": "`/proc/meminfo` at the window's end.",
+      "properties": {
+        "available_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "swap_free_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "swap_total_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total_bytes",
+        "available_bytes",
+        "swap_total_bytes",
+        "swap_free_bytes"
       ],
       "type": "object"
     },
@@ -3674,6 +3763,20 @@
           "type": "object"
         },
         {
+          "$ref": "#/$defs/HostUsage",
+          "description": "Proto 1.15.",
+          "properties": {
+            "type": {
+              "const": "host",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "$ref": "#/$defs/Reply",
           "properties": {
             "type": {
@@ -3825,10 +3928,12 @@
       "type": "object"
     },
     "Stream": {
+      "description": "`host` (proto 1.15) is the host's usage each window length; it arms no source, so a\nclient that takes it and `state` costs the observed processes nothing (design 23.4).",
       "enum": [
         "state",
         "window",
-        "event_line"
+        "event_line",
+        "host"
       ],
       "type": "string"
     },
@@ -4329,6 +4434,52 @@
         "rcvbuf_errors",
         "sndbuf_errors",
         "no_ports"
+      ],
+      "type": "object"
+    },
+    "Usage": {
+      "description": "The whole machine over the window, from `/proc` (design 20.3).",
+      "properties": {
+        "cpu_pct": {
+          "description": "Busy share summed over the CPUs, in % of one CPU as `Process::cpu_pct`; null without\nan earlier sample.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cpus": {
+          "description": "Busy % by CPU number; null for a CPU offline at either end.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "disks": {
+          "description": "Whole disks: not partitions, loop, ram or zram devices, or an eMMC's boot areas.",
+          "items": {
+            "$ref": "#/$defs/Disk"
+          },
+          "type": "array"
+        },
+        "memory": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Memory"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "cpus",
+        "disks"
       ],
       "type": "object"
     },

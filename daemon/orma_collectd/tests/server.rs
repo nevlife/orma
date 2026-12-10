@@ -181,6 +181,30 @@ fn select_and_configure_reach_every_client() {
     assert!(matches!(detail, Ok(ReplyBody::Detail(_))));
 }
 
+/// The `host` stream carries the machine's usage and arms nothing: monitoring stays off and no
+/// window comes.
+#[test]
+fn the_host_stream_does_not_monitor() {
+    let dir = scratch("host_stream");
+    let server = Server::start(&dir, config(&dir));
+    let mut list = server.client("orma-app");
+    list.request(ClientOp::Subscribe {
+        streams: vec![Stream::State, Stream::Host],
+    })
+    .unwrap();
+    let mut seen = Vec::new();
+    let usage = loop {
+        match list.recv() {
+            ServerMessage::Host(h) => break h,
+            other => seen.push(other),
+        }
+    };
+    assert!(usage.usage.cpu_pct.is_some() && !usage.usage.cpus.is_empty());
+    assert!(usage.usage.memory.is_some());
+    assert!(!seen.iter().any(|m| matches!(m, ServerMessage::Window(_))));
+    assert!(!list.state.as_ref().unwrap().monitor.running);
+}
+
 #[test]
 fn a_recording_outlives_its_client_and_any_client_stops_it() {
     let dir = scratch("outlive");
