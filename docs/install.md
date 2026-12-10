@@ -112,3 +112,23 @@ systemctl --user link install/orma_relay/share/orma_relay/systemd/orma-relay.ser
 systemctl --user enable --now orma-relay
 sudo loginctl enable-linger $USER
 ```
+
+## 4. ROS가 없는 컴퓨터의 orma-app
+
+다른 호스트를 보기만 하는 컴퓨터(예: Mac)에는 ROS 없이 `orma-app`을 pip로 설치한다. 그 컴퓨터에는 ormad와 orma-collectd를 설치하지 않는다.
+
+```bash
+git clone https://github.com/nevlife/orma.git
+python3 -m venv ~/orma-venv
+~/orma-venv/bin/pip install ./orma/client/orma_cli ./orma/client/rqt_orma PySide6-Essentials zeroconf
+~/orma-venv/bin/orma-app
+```
+
+| 패키지 | 용도 |
+| --- | --- |
+| `orma_cli` | orma-collectd 클라이언트. `argcomplete`가 함께 설치된다 |
+| `rqt_orma` | 화면. `orma-app` 명령을 설치한다 |
+| `PySide6-Essentials` | Qt. ROS의 `python_qt_binding`이 없는 경우 사용한다 |
+| `zeroconf` | mDNS로 호스트를 찾는다. 없으면 호스트를 주소로 추가한다 |
+
+사용법은 [usage.md](usage.md) 12절에 있다.

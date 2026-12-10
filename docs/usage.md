@@ -584,7 +584,7 @@ sudo install/orma_daemon/bin/ormad --pid PID [--interval 1]
 
 ## 12. 다른 컴퓨터에서 보기(orma-relay)
 
-다른 컴퓨터의 rqt_orma에서 이 호스트의 orma를 본다. 같은 망의 여러 호스트를 한 창에 나란히 표시한다.
+다른 컴퓨터에서 이 호스트의 orma를 본다. 같은 망의 여러 호스트를 한 창에서 보고, 여러 호스트에서 기록을 한 번에 시작하고 중지한다.
 
 보이는 호스트에서:
 
@@ -592,29 +592,45 @@ sudo install/orma_daemon/bin/ormad --pid PID [--interval 1]
 orma-relay [--name NAME] [--port 7470] [--no-mdns]
 ```
 
-보는 컴퓨터에서(ROS가 있으면):
+보는 컴퓨터에 ROS가 없으면(예: Mac) venv에 설치한다.
 
 ```bash
-orma-ui
-```
-
-위쪽 `host` 칸에서 호스트를 고른다. 여러 호스트를 보려면 rqt의 Plugins 메뉴에서 orma를 한 번 더 열고 다른 호스트를 고른다. 고른 호스트는 rqt perspective에 저장된다.
-
-보는 컴퓨터에 ROS가 없으면(예: Mac):
-
-```bash
-pip install PySide6 zeroconf argcomplete
 git clone https://github.com/nevlife/orma.git
-PYTHONPATH=orma/client/orma_cli:orma/client/rqt_orma python3 -m rqt_orma.app [ADDRESS[:PORT] ...]
+python3 -m venv ~/orma-venv
+~/orma-venv/bin/pip install ./orma/client/orma_cli ./orma/client/rqt_orma PySide6-Essentials zeroconf
+~/orma-venv/bin/orma-app [ADDRESS[:PORT] ...]
 ```
 
-`Add host`로 view를 더하고, view마다 호스트를 고른다. Graph 탭은 ROS의 `rqt_graph`가 필요해 표시되지 않는다.
+`ADDRESS`를 주면 그 호스트를 목록에 추가하고 탭을 연다. 포트를 생략하면 7470이다.
+
+보는 컴퓨터에 ROS와 이 워크스페이스가 있으면 `ros2 run rqt_orma orma-app`으로 같은 창을 연다. rqt 안에서 보려면 `orma-ui`를 실행하고 위쪽 `host` 칸에서 호스트를 고른다. 여러 호스트는 rqt의 Plugins 메뉴에서 orma를 한 번 더 열어 본다. 고른 호스트는 rqt perspective에 저장된다.
 
 | 항목 | 동작 |
 | --- | --- |
-| 호스트 찾기 | orma-relay가 mDNS(`_orma._tcp`)로 알린다. 같은 서브넷의 호스트가 `host` 목록에 나온다(zeroconf 필요). 다른 서브넷이나 VPN 너머의 호스트는 `주소:포트`를 입력한다 |
+| 호스트 찾기 | orma-relay가 mDNS(`_orma._tcp`)로 알린다. 같은 서브넷의 호스트가 orma-app의 목록과 rqt_orma의 `host` 칸에 표시된다(zeroconf 필요). 다른 서브넷이나 VPN 너머의 호스트는 `주소:포트`를 입력한다 |
 | 중계 | orma-relay는 연결마다 그 호스트의 orma-collectd에 연결해 메시지를 그대로 전달한다. orma-collectd가 없으면 시작한다 |
 | 기능 | 로컬 연결과 같다. 선택, 기록 시작과 중지, 상세 보기가 가능하다 |
 | 기록 디렉터리 | 그 호스트의 절대 경로를 입력한다. 비우면 그 호스트의 기본 디렉터리다 |
 | 인증 | 없다. 차량 내부망처럼 닫힌 망에서만 사용한다. 연결 가능한 누구나 기록을 시작하고 중지하는 것이 가능하다 |
 | 호스트 이름 | 기본은 호스트 이름이다. 여러 호스트의 이름이 같으면(예: `localhost`) `--name`으로 구별한다 |
+
+### orma-app
+
+첫 탭 Devices는 호스트 목록이다. mDNS로 찾은 호스트와 `Add address...`로 추가한 호스트가 표시된다. 추가한 주소는 저장되어 다음 실행에도 표시된다.
+
+| 열 | 내용 |
+| --- | --- |
+| 체크 | `Open`, `Start recording...`, `Stop recording`, `Remove`가 적용되는 호스트 |
+| connection | orma-relay와의 연결 상태 |
+| recording | 그 호스트에서 진행 중인 기록의 이름과 경과 시간 |
+| CPU % | 그 호스트에서 관측 중인 프로세스의 CPU 합. 그 호스트의 탭이 열려 있는 경우에만 표시된다 |
+| last action | 마지막으로 보낸 기록 시작이나 중지의 결과 |
+
+| 버튼 | 동작 |
+| --- | --- |
+| `Open` | 체크한 호스트마다 탭을 연다. 행을 더블클릭해도 열린다. Graph 탭은 ROS의 `rqt_graph`가 필요해 ROS 없이 실행하면 표시되지 않는다 |
+| `Start recording...` | 기록 양식을 한 번 채우면 같은 옵션과 같은 이름으로 체크한 호스트마다 기록을 시작한다 |
+| `Stop recording` | 체크한 호스트에서 같은 이름의 기록을 중지한다. 진행 중인 이름이 여럿이면 고른다 |
+| `Remove` | 체크한 호스트의 추가한 주소를 지운다. mDNS로 찾은 호스트는 목록에 남는다 |
+
+기록은 각 호스트의 디렉터리에 저장된다. 목록은 호스트마다 `state`만 받으므로 관측 대상에 수집 비용을 더하지 않는다. 탭을 열면 그 호스트의 모니터링이 시작된다.
