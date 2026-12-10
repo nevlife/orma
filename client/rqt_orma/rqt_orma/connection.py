@@ -51,16 +51,18 @@ class Connection(QThread):
             if not self._closing:
                 self.lost.emit(str(e))
 
-    def send(self, op, on_reply=None, **fields):
+    def send(self, op, on_reply=None, on_error=None, **fields):
         id = self.client.send(op, **fields)
-        if on_reply is not None:
-            self._replies[id] = on_reply
+        if on_reply is not None or on_error is not None:
+            self._replies[id] = (on_reply, on_error)
         return id
 
     def _route(self, message):
-        """Replies go to their request's callback; errors stay with the widget's event line."""
-        callback = self._replies.pop(message.get("id"), None)
-        if callback is not None and message["type"] == "reply" and not self._closing:
+        """Replies and errors go to their request's callbacks; an error without one stays with
+        the widget's event line."""
+        on_reply, on_error = self._replies.pop(message.get("id"), (None, None))
+        callback = {"reply": on_reply, "error": on_error}.get(message["type"])
+        if callback is not None and not self._closing:
             callback(message)
 
     def drop(self):

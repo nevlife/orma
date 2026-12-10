@@ -1,6 +1,6 @@
-"""rqt_orma without rqt, for a computer without ROS (a laptop): `python3 -m rqt_orma.app
-[ADDRESS ...]`. One window holds one view per host side by side; each connects to that host's
-orma-relay. Needs PySide6 (and zeroconf to list the hosts) where python_qt_binding is missing."""
+"""rqt_orma without rqt, for a computer without ROS (a laptop): `orma-app [ADDRESS ...]`. The
+window lists the hosts running orma-relay and opens a tab per host. Needs PySide6 (and zeroconf
+to list the hosts) where python_qt_binding is missing."""
 
 import argparse
 import sys
@@ -35,48 +35,28 @@ def qt_binding():
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="python3 -m rqt_orma.app")
-    parser.add_argument("address", nargs="*", help="orma-relay address[:port] of a host")
+    parser = argparse.ArgumentParser(prog="orma-app")
+    parser.add_argument("address", nargs="*", help="orma-relay address[:port] of a host to open")
     parser.add_argument(
-        "--local", action="store_true", help="also offer this computer's orma-collectd"
+        "--local", action="store_true", help="also offer this computer's orma-collectd in a tab"
     )
     args = parser.parse_args()
     qt_binding()
-    from python_qt_binding.QtCore import Qt
-    from python_qt_binding.QtWidgets import (
-        QApplication,
-        QMainWindow,
-        QPushButton,
-        QSplitter,
-        QToolBar,
-    )
+    from python_qt_binding.QtCore import QSettings
+    from python_qt_binding.QtWidgets import QApplication
 
-    from .widget import OrmaWidget
+    from .devices import Window
 
     app = QApplication(sys.argv[:1])
-    window = QMainWindow()
-    window.setWindowTitle("orma")
-    split = QSplitter(Qt.Horizontal)
-    window.setCentralWidget(split)
-    views = []
-
-    def add(address=None):
-        view = OrmaWidget(address=address, local=args.local)
-        views.append(view)
-        split.addWidget(view)
-
-    tools = QToolBar()
-    button = QPushButton("Add host")
-    button.clicked.connect(lambda: add())
-    tools.addWidget(button)
-    window.addToolBar(tools)
-    for address in args.address or [None]:
-        add(address)
+    window = Window(QSettings("orma", "orma-app"), local=args.local)
+    added = [window.devices.add(a) for a in args.address]
+    if None in added:
+        parser.error(f"not an address: {args.address[added.index(None)]}")
+    window.open([(window.devices.devices[a].name, a) for a in added])
     window.resize(1600, 1000)
     window.show()
     code = app.exec()
-    for view in views:
-        view.shutdown()
+    window.shutdown()
     sys.exit(code)
 
 
