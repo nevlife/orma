@@ -1,21 +1,20 @@
-"""orma-app's window: a list of hosts running orma-relay, one tab per opened host, and one
-recording started or stopped on several hosts at once."""
+"""orma-app's window: on the left the hosts running orma-relay that mDNS finds, with recording on
+several of them at once; on the right the full view of the host selected in the list."""
 
 import posixpath
 
-import orma_client
-from orma_cli.cli import num
+from orma_cli.cli import size
 from python_qt_binding.QtCore import Qt, QTimer, Signal
 from python_qt_binding.QtGui import QIcon
 from python_qt_binding.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
-    QInputDialog,
+    QLabel,
     QMessageBox,
     QPushButton,
-    QTabBar,
+    QSplitter,
+    QStackedWidget,
     QTableWidgetItem,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -28,14 +27,8 @@ from .widget import OrmaWidget
 
 RETRY_MS = 2000
 REFRESH_MS = 1000
-HEADS = ["", "name", "address", "connection", "recording", "CPU %", "last action"]
-CPU_TIP = "Sum of the monitored processes' CPU, from the host's open tab"
-
-
-def normal_address(address):
-    """`host:port`, the form mDNS gives, so that a host typed in and found is one row."""
-    host, port = orma_client.parse_address(address.strip())
-    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+HEADS = ["", "name", "address", "connection", "recording", "CPU %", "memory", "last action"]
+CPU_TIP = "The whole host's CPU in % of one CPU, of CPUs x 100 %"
 
 
 def record_name(recording):
@@ -49,49 +42,53 @@ def running(state):
     return [r for r in state["recordings"] if r["state"] == "recording"]
 
 
+def cpu_text(usage):
+    if usage is None or usage["cpu_pct"] is None:
+        return "-"
+    return f"{usage['cpu_pct']:.0f} of {len(usage['cpus']) * 100}"
+
+
+def memory_text(usage):
+    m = usage and usage["memory"]
+    if not m:
+        return "-"
+    used = m["total_bytes"] - m["available_bytes"]
+    return f"{used * 100 / m['total_bytes']:.0f}% of {size(m['total_bytes'])}"
+
+
 class Device:
     def __init__(self, name, address, conn):
         self.name = name
         self.address = address
         self.conn = conn
-        self.found = False  # announced by mDNS
-        self.added = False  # added by address, kept in the settings
         self.checked = False
         self.closed = False
         self.state = None
+        self.usage = None
+        self.started = []  # ids of the recordings this app started here
         self.link = ("connecting", "info")
         self.result = ("", None)
 
 
 class DeviceList(QWidget):
-    """Each host has a connection of its own that takes `state` only: a `window` subscriber makes
-    orma-collectd arm its sources, which costs the observed processes (design 23.4)."""
+    """Each host has a connection of its own that takes `state` and `host` only. A `window`
+    subscriber makes orma-collectd arm its sources, which costs the observed processes; `host`
+    arms nothing (design 23.4)."""
 
-    open_requested = Signal(list)  # [(name, address)]
+    selected = Signal(str)  # the address of the host selected; an empty selection keeps it
+    dropped = Signal(str)  # the address of a host mDNS no longer finds
 
-    def __init__(self, settings, parent=None):
+    def __init__(self, parent=None):
         super().__init__(parent)
-        self.settings = settings
         self.devices = {}  # address -> Device
-        self.views = {}  # address -> the OrmaWidget of its open tab, for the CPU column
-        self.last_name = None
         self.dialog = None
         self.table = make_table(HEADS, stretch=())
-        for col in (4, 6):
-            self.table.horizontalHeader().setSectionResizeMode(col, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
         self.table.horizontalHeaderItem(5).setToolTip(CPU_TIP)
         self.table.itemChanged.connect(self._check)
-        self.table.cellDoubleClicked.connect(
-            lambda row, _: self.open_requested.emit([self._pair(self._row_device(row))])
-        )
+        self.table.itemSelectionChanged.connect(self._selected)
         buttons = QHBoxLayout()
-        for text, slot in (
-            ("Add address...", self.ask_address),
-            ("Remove", self.remove_checked),
-            ("Open", self.open_checked),
-            ("Start recording...", self.ask_start),
-            ("Stop recording", self.ask_stop),
-        ):
+        for text, slot in (("Start recording...", self.ask_start), ("Stop recording", self.stop)):
             button = QPushButton(text)
             button.clicked.connect(slot)
             buttons.addWidget(button)
@@ -102,8 +99,6 @@ class DeviceList(QWidget):
 
         self.hosts = Hosts(self)
         self.hosts.changed.connect(self._found)
-        for address in str(settings.value("addresses", "") or "").split():
-            self._device(address, address).added = True
         self.tick = QTimer(self)
         self.tick.setInterval(REFRESH_MS)
         self.tick.timeout.connect(self.refresh)
@@ -127,68 +122,36 @@ class DeviceList(QWidget):
 
     def _connected(self, device):
         device.link = ("connected", "ok")
-        device.conn.send("subscribe", streams=["state"])
+        device.conn.send("subscribe", streams=["state", "host"])
         self.refresh()
 
     def _message(self, device, m):
         if m["type"] == "state":
             device.state = m
             self.refresh()
+        elif m["type"] == "host":
+            device.usage = m["usage"]
+            self.refresh()
 
     def _lost(self, device, reason):
         device.conn.drop()
-        device.state = None
+        device.state = device.usage = None
         device.link = (f"disconnected ({reason})", "error")
         QTimer.singleShot(
             RETRY_MS, lambda: device.closed or device.conn.open(False, device.address)
         )
         self.refresh()
 
-    def _drop(self, device):
-        device.closed = True
-        device.conn.close()
-        del self.devices[device.address]
-
     def _found(self, found):
         names = {address: name for name, address in found}
         for address, name in names.items():
-            device = self._device(name, address)
-            device.name, device.found = name, True
+            self._device(name, address).name = name
         for device in list(self.devices.values()):
-            if device.found and device.address not in names:
-                device.found = False
-                if not device.added:
-                    self._drop(device)
-        self.refresh()
-
-    def _save(self):
-        added = sorted(d.address for d in self.devices.values() if d.added)
-        self.settings.setValue("addresses", " ".join(added))
-
-    def add(self, address):
-        """Adds and keeps `address:port` of an orma-relay; returns its address, or None if
-        `address` does not parse."""
-        try:
-            address = normal_address(address)
-        except ValueError:
-            return None
-        self._device(address, address).added = True
-        self._save()
-        self.refresh()
-        return address
-
-    def ask_address(self):
-        text, ok = QInputDialog.getText(self, "Add host", "orma-relay address[:port]")
-        if ok and text.strip() and self.add(text) is None:
-            QMessageBox.warning(self, "Add host", f"Not an address: {text}")
-
-    def remove_checked(self):
-        """Forgets the checked hosts' addresses; a host mDNS still finds stays."""
-        for device in self.checked():
-            device.added = False
-            if not device.found:
-                self._drop(device)
-        self._save()
+            if device.address not in names:
+                device.closed = True
+                device.conn.close()
+                del self.devices[device.address]
+                self.dropped.emit(device.address)
         self.refresh()
 
     # The table
@@ -199,22 +162,14 @@ class DeviceList(QWidget):
     def checked(self):
         return [d for d in self.ordered() if d.checked]
 
-    def _row_device(self, row):
-        return self.devices[self.table.item(row, 0).data(KEY)]
-
-    @staticmethod
-    def _pair(device):
-        return device.name, device.address
-
     def _check(self, item):
         if item.column() == 0:
             self.devices[item.data(KEY)].checked = item.checkState() == Qt.Checked
 
-    def _cpu(self, device):
-        view = self.views.get(device.address)
-        if view is None or view.address != device.address or view.window_msg is None:
-            return "-"
-        return num(sum(p["cpu_pct"] or 0 for p in view.window_msg["processes"]))
+    def _selected(self):
+        rows = self.table.selectionModel().selectedRows()
+        if rows:
+            self.selected.emit(self.table.item(rows[0].row(), 0).data(KEY))
 
     def refresh(self):
         devices = self.ordered()
@@ -223,6 +178,8 @@ class DeviceList(QWidget):
         if [table.item(r, 0).data(KEY) for r in range(table.rowCount())] != [
             d.address for d in devices
         ]:
+            current = table.currentRow()
+            current = table.item(current, 0).data(KEY) if current >= 0 else None
             table.setRowCount(len(devices))
             for row, device in enumerate(devices):
                 for col in range(len(HEADS)):
@@ -231,6 +188,8 @@ class DeviceList(QWidget):
                     table.setItem(row, col, item)
                 box = table.item(row, 0)
                 box.setFlags(box.flags() | Qt.ItemIsUserCheckable)
+                if device.address == current:
+                    table.selectRow(row)
         for row, device in enumerate(devices):
             table.item(row, 0).setCheckState(Qt.Checked if device.checked else Qt.Unchecked)
             recording = ", ".join(
@@ -240,18 +199,16 @@ class DeviceList(QWidget):
                 recording = ("-", None)
             else:
                 recording = (recording, "run") if recording else ("none", None)
-            cells = [device.name, device.address, device.link, recording, self._cpu(device)]
-            for col, cell in enumerate(cells + [device.result], start=1):
+            cells = [device.name, device.address, device.link, recording]
+            cells += [cpu_text(device.usage), memory_text(device.usage), device.result]
+            for col, cell in enumerate(cells, start=1):
                 text, status = cell if isinstance(cell, tuple) else (cell, None)
                 item = table.item(row, col)
                 item.setText(text)
                 item.setIcon(icon(status) if status else QIcon())
         table.blockSignals(False)
-        for col in (0, 1, 2, 3, 5):
+        for col in range(7):
             table.resizeColumnToContents(col)
-
-    def open_checked(self):
-        self.open_requested.emit([self._pair(d) for d in self.checked()])
 
     # Recording on several hosts
 
@@ -272,101 +229,100 @@ class DeviceList(QWidget):
         if not self.checked():
             QMessageBox.information(self, "Start recording", "Check the hosts to record on.")
             return
-        # The pids differ between hosts, so the form offers none to pick.
-        self.dialog = RecordDialog([], remote=True, parent=self)
+        # All processes: the pids differ between hosts.
+        self.dialog = RecordDialog([], remote=True, pick_targets=False, parent=self)
         self.dialog.setWindowTitle(f"New recording on {len(self.checked())} hosts")
         self.dialog.accepted.connect(lambda: self.start(self.dialog.fields))
         self.dialog.open()
 
     def start(self, fields):
-        """Sends the same record_start to every checked host. The name is what stop finds the
-        recording by on each host, so one is required."""
-        if not fields.get("name"):
-            QMessageBox.warning(self, "Start recording", "Give the recording a name.")
-            return
-        self.last_name = fields["name"]
+        """Sends the same record_start to every checked host and keeps each host's id."""
+
+        def started(device, m):
+            device.started.append(m["record_id"])
+            self._result(device, f"started {m['record_id']}", "ok")
+
         for device in self.checked():
             self._result(device, "record_start: sent", "info")
-            self._send(
-                device,
-                "record_start",
-                lambda m, d=device: self._result(d, f"started {m['record_id']}", "ok"),
-                **fields,
-            )
+            self._send(device, "record_start", lambda m, d=device: started(d, m), **fields)
 
-    def ask_stop(self):
-        names = sorted({record_name(r) for d in self.checked() for r in running(d.state)})
-        if not names:
-            QMessageBox.information(
-                self, "Stop recording", "No recording in progress on the checked hosts."
-            )
+    def stop(self):
+        """Stops, on every checked host, the recordings this app started there and that still
+        run. Recordings started elsewhere are left alone."""
+        if not self.checked():
+            QMessageBox.information(self, "Stop recording", "Check the hosts to stop on.")
             return
-        if len(names) == 1:
-            self.stop(names[0])
-            return
-        current = names.index(self.last_name) if self.last_name in names else 0
-        name, ok = QInputDialog.getItem(self, "Stop recording", "Recording", names, current, False)
-        if ok:
-            self.stop(name)
-
-    def stop(self, name):
-        """Sends record_stop for the recording called `name` on every checked host."""
         for device in self.checked():
-            ids = [r["id"] for r in running(device.state) if record_name(r) == name]
+            live = {r["id"] for r in running(device.state)}
+            ids = [i for i in device.started if i in live]
+            device.started = ids
             if not ids:
-                self._result(device, f"record_stop: no recording {name}", "warn")
+                self._result(device, "record_stop: none started here", "info")
             for record_id in ids:
                 self._result(device, "record_stop: sent", "info")
                 self._send(
                     device,
                     "record_stop",
-                    lambda _, d=device: self._result(d, f"stopped {name}", "ok"),
+                    lambda _, d=device, i=record_id: self._stopped(d, i),
                     record_id=record_id,
                 )
+
+    def _stopped(self, device, record_id):
+        if record_id in device.started:
+            device.started.remove(record_id)
+        self._result(device, f"stopped {record_id}", "ok")
 
     def shutdown(self):
         self.tick.stop()
         self.hosts.close()
-        for device in list(self.devices.values()):
-            self._drop(device)
+        for device in self.devices.values():
+            device.closed = True
+            device.conn.close()
+        self.devices.clear()
 
 
-class Window(QTabWidget):
-    """The device list as the first tab, then one tab per opened host."""
+class Window(QSplitter):
+    """The device list, and beside it the selected host's OrmaWidget. A host's widget is made
+    when it is first selected and kept, so that going back does not reconnect; each one takes
+    `window`, which arms the sources on that host (design 23.4)."""
 
-    def __init__(self, settings, local=False, parent=None):
-        super().__init__(parent)
+    def __init__(self, parent=None):
+        super().__init__(Qt.Horizontal, parent)
         self.setWindowTitle("orma")
-        self.local = local
-        self.devices = DeviceList(settings)
-        self.addTab(self.devices, "Devices")
-        self.setTabsClosable(True)
-        for side in (QTabBar.LeftSide, QTabBar.RightSide):
-            self.tabBar().setTabButton(0, side, None)
-        self.tabCloseRequested.connect(self.close_tab)
-        self.devices.open_requested.connect(self.open)
+        self.devices = DeviceList()
+        self.views = {}  # address -> OrmaWidget
+        self.stack = QStackedWidget()
+        self.empty = QLabel("Select a host in the list to see it here.")
+        self.empty.setAlignment(Qt.AlignCenter)
+        self.stack.addWidget(self.empty)
+        self.addWidget(self.devices)
+        self.addWidget(self.stack)
+        self.setStretchFactor(1, 1)
+        # Wide enough for the list's columns, CPU and memory included.
+        self.setSizes([780, 1020])
+        self.devices.selected.connect(self.show_host)
+        self.devices.dropped.connect(self.close_host)
 
-    def open(self, hosts):
-        """A tab per host in `hosts` ([(name, address)]), or the one already open."""
-        for name, address in hosts:
-            view = self.devices.views.get(address)
-            if view is None:
-                view = OrmaWidget(address=address, local=self.local)
-                self.devices.views[address] = view
-                self.addTab(view, name)
-            self.setCurrentWidget(view)
+    def show_host(self, address):
+        view = self.views.get(address)
+        if view is None:
+            view = OrmaWidget(address=address, local=False, choose_host=False)
+            self.views[address] = view
+            self.stack.addWidget(view)
+        self.stack.setCurrentWidget(view)
 
-    def close_tab(self, index):
-        view = self.widget(index)
-        self.removeTab(index)
-        for address, v in list(self.devices.views.items()):
-            if v is view:
-                del self.devices.views[address]
+    def close_host(self, address):
+        view = self.views.pop(address, None)
+        if view is None:
+            return
+        if self.stack.currentWidget() is view:
+            self.stack.setCurrentWidget(self.empty)
+        self.stack.removeWidget(view)
         view.shutdown()
         view.deleteLater()
 
     def shutdown(self):
         """Closing the window says bye on every connection; recordings carry on."""
-        for view in self.devices.views.values():
+        for view in self.views.values():
             view.shutdown()
         self.devices.shutdown()

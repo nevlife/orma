@@ -2,6 +2,7 @@
 `event_line` and requested `detail` messages and nothing else."""
 
 import datetime
+import shutil
 
 from orma_cli.cli import EXTRAS
 from python_qt_binding.QtCore import Qt, QTimer
@@ -50,7 +51,9 @@ class StatusLabel(QWidget):
 
 
 def graph_view():
-    """The Graph tab needs rqt_graph and qt_dotgraph, which a computer without ROS lacks."""
+    """The Graph tab needs pydot and Graphviz's `dot` program."""
+    if shutil.which("dot") is None:
+        return None
     try:
         from .graph import GraphView
     except ImportError:
@@ -59,9 +62,10 @@ def graph_view():
 
 
 class OrmaWidget(QWidget):
-    def __init__(self, parent=None, address=None, local=True):
+    def __init__(self, parent=None, address=None, local=True, choose_host=True):
         """`address` is another host's orma-relay; `local` offers this computer's orma-collectd
-        (False where none runs, as on a laptop without ROS)."""
+        (False where none runs, as on a laptop without ROS). Without `choose_host` the widget
+        stays on `address` and shows no `host` box: orma-app picks the host in its list."""
         super().__init__(parent)
         self.setObjectName("OrmaWidget")
         self.setWindowTitle("orma")
@@ -88,17 +92,19 @@ class OrmaWidget(QWidget):
         self.host.lineEdit().returnPressed.connect(
             lambda: self.set_address(self.host.currentText().strip())
         )
-        self.hosts = Hosts(self)
-        self.hosts.changed.connect(self._show_hosts)
-        self.host.setToolTip(
-            "Hosts running orma-relay on this network"
-            if self.hosts.available()
-            else "Type address:port of an orma-relay (install zeroconf to list hosts)"
-        )
-        self._show_hosts([])
         bar = QHBoxLayout()
-        bar.addWidget(QLabel("host"))
-        bar.addWidget(self.host)
+        self.hosts = None
+        if choose_host:
+            self.hosts = Hosts(self)
+            self.hosts.changed.connect(self._show_hosts)
+            self.host.setToolTip(
+                "Hosts running orma-relay on this network"
+                if self.hosts.available()
+                else "Type address:port of an orma-relay (install zeroconf to list hosts)"
+            )
+            self._show_hosts([])
+            bar.addWidget(QLabel("host"))
+            bar.addWidget(self.host)
         for w in (self.collectd, self.ormad, self.lttng):
             bar.addWidget(w)
         bar.addStretch()
@@ -166,10 +172,10 @@ class OrmaWidget(QWidget):
     def set_address(self, address):
         """Connects to `address`'s orma-relay, or with None to this computer's orma-collectd."""
         self.address = address or None
-        self._show_hosts(sorted(self.hosts.found.values()))
+        if self.hosts is not None:
+            self._show_hosts(sorted(self.hosts.found.values()))
         where = self.address or "this computer"
         self.setWindowTitle(f"orma ({where})")
-        self.monitor.host.local = self.address is None
         self.recordings.remote = self.address is not None
         if self.conn.client is not None or self.conn.isRunning():
             self.conn.close()
@@ -309,5 +315,6 @@ class OrmaWidget(QWidget):
         """Closing the GUI only says bye; recordings carry on in orma-collectd."""
         self.closed = True
         self.retry.stop()
-        self.hosts.close()
+        if self.hosts is not None:
+            self.hosts.close()
         self.conn.close()

@@ -1,4 +1,4 @@
-"""The message flow graph: Graphviz `dot` layout through qt_dotgraph like
+"""The message flow graph: Graphviz `dot` layout through qt_dotgraph's code (dotgraph.py) like
 rqt_graph, and a walk that picks one chain node by node with the cost of each hop."""
 
 import re
@@ -17,11 +17,9 @@ from python_qt_binding.QtWidgets import (
     QWidget,
 )
 from python_qt_binding.QtCore import Qt
-from qt_dotgraph.dot_to_qt import DotToQtGenerator
-from qt_dotgraph.pydotfactory import PydotFactory
-from rqt_graph.interactive_graphics_view import InteractiveGraphicsView
 
 from .common import lat, lat_heads, make_table, ns, num, p99, set_rows
+from .dotgraph import DotToQtGenerator, InteractiveGraphicsView, PydotFactory
 
 COMMON = re.compile(r"/clock|/tf|/tf_static|/diagnostics")
 TF_LISTENER = re.compile(r".*/transform_listener_impl_[0-9a-f]+$")

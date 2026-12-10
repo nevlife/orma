@@ -6,8 +6,8 @@ import tempfile
 from pathlib import Path
 
 import pytest
-from conftest import ORMA, Fake, wait_for
-from python_qt_binding.QtCore import QSettings, Qt
+from conftest import ORMA, Fake, wait_for, without_id
+from python_qt_binding.QtCore import QObject, Qt, Signal
 
 RELAY = ORMA / "target/release/orma-relay"
 GOLDEN_RECORDING = "orma-20261008-153012"
@@ -62,16 +62,39 @@ def hosts(app, relay_binary):
         host.stop()
 
 
+class NoMdns(QObject):
+    """Stands in for the mDNS browser, which would find the relays on the real network."""
+
+    changed = Signal(list)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.found = {}
+
+    def close(self):
+        pass
+
+
 @pytest.fixture
-def window(app, tmp_path):
+def window(app, monkeypatch):
+    from rqt_orma import devices
     from rqt_orma.devices import Window
 
-    w = Window(QSettings(str(tmp_path / "orma-app.ini"), QSettings.IniFormat))
-    w.resize(1280, 800)
+    monkeypatch.setattr(devices, "Hosts", NoMdns)
+    w = Window()
+    w.resize(1600, 900)
     w.show()
     yield w
     w.shutdown()
     w.deleteLater()
+
+
+def found(window, hosts):
+    """What the mDNS browser reports: the only way a host gets on the list."""
+    window.devices.hosts.changed.emit([(f"h{i}", h.address) for i, h in enumerate(hosts)])
+    for host in hosts:
+        wait_for(lambda h=host: window.devices.devices[h.address].state is not None)
+    window.devices.refresh()
 
 
 def row(devices, address):
@@ -82,81 +105,109 @@ def row(devices, address):
     return texts.get(address)
 
 
+def select(devices, address):
+    for r in range(devices.table.rowCount()):
+        if devices.table.item(r, 2).text() == address:
+            devices.table.selectRow(r)
+
+
 def check(devices, address):
     for r in range(devices.table.rowCount()):
         if devices.table.item(r, 2).text() == address:
             devices.table.item(r, 0).setCheckState(Qt.Checked)
 
 
-def test_a_host_added_by_address_shows_its_state_and_stays(window, hosts, tmp_path):
+def test_hosts_come_from_mdns_only_with_their_usage(window, hosts):
+    from python_qt_binding.QtWidgets import QPushButton
+
     devices = window.devices
+    buttons = [b.text() for b in devices.findChildren(QPushButton)]
+    assert buttons == ["Start recording...", "Stop recording"], "no adding by address"
+    assert not hasattr(devices, "add") and not hasattr(devices, "settings")
     host = hosts[0]
-    assert devices.add(f"127.0.0.1:{host.port}") == host.address
-    wait_for(lambda: (row(devices, host.address) or [""] * 7)[3] == "connected")
-    wait_for(lambda: devices.devices[host.address].state is not None)
+    found(window, [host])
+    wait_for(lambda: devices.devices[host.address].usage is not None)
     devices.refresh()
     cells = row(devices, host.address)
-    assert cells[1] == host.address and cells[4].startswith(GOLDEN_RECORDING + " 0:00:42")
-    assert cells[5] == "-", "no window without an open tab"
-    # The list takes state only: a window subscriber would arm the sources.
-    assert [r["streams"] for r in host.requests("subscribe")] == [["state"]]
-
-    window.open([(host.address, host.address)])
-    view = devices.views[host.address]
-    wait_for(lambda: view.window_msg is not None)
-    devices.refresh()
-    assert row(devices, host.address)[5] != "-"
-    assert window.count() == 2 and window.tabText(1) == host.address
-    window.close_tab(1)
-    assert window.count() == 1 and not devices.views
-
-    from rqt_orma.devices import DeviceList
-
-    settings = QSettings(str(tmp_path / "orma-app.ini"), QSettings.IniFormat)
-    again = DeviceList(settings)
-    try:
-        assert host.address in again.devices
-    finally:
-        again.shutdown()
+    assert cells[1:4] == ["h0", host.address, "connected"]
+    assert cells[4].startswith(GOLDEN_RECORDING + " 0:00:42")
+    assert cells[5:7] == ["188 of 400", "24% of 61.7GiB"], "golden host usage"
+    # The list takes state and host only: a window subscriber would arm the sources.
+    assert [r["streams"] for r in host.requests("subscribe")] == [["state", "host"]]
+    devices.hosts.changed.emit([])
+    wait_for(lambda: row(devices, host.address) is None)
 
 
-def test_an_address_without_a_port_takes_the_relay_port(window):
-    assert window.devices.add(" 10.255.255.1 ") == "10.255.255.1:7470"
-    assert window.devices.add("[fe80::1]:9000") == "[fe80::1]:9000"
-    assert window.devices.add("host:port") is None
+def test_selecting_a_host_shows_its_full_view(window, hosts):
+    from rqt_orma.widget import OrmaWidget
+
+    devices = window.devices
+    found(window, hosts)
+    assert window.stack.currentWidget() is window.empty
+    select(devices, hosts[0].address)
+    first = window.stack.currentWidget()
+    assert isinstance(first, OrmaWidget) and first.address == hosts[0].address
+    assert first.hosts is None, "the list picks the host, not a box in the view"
+    tabs = [first.tabs.tabText(i) for i in range(first.tabs.count())]
+    graph = ["Graph"] if shutil.which("dot") else []
+    assert tabs == ["Monitor"] + graph + ["Recordings", "Selection"]
+    wait_for(lambda: first.window_msg is not None)
+    assert first.events.rowCount() > 0
+    if graph:
+        first.tabs.setCurrentWidget(first.graph)
+        assert first.graph.scene.items()
+    select(devices, hosts[1].address)
+    assert window.stack.currentWidget().address == hosts[1].address
+    select(devices, hosts[0].address)
+    assert window.stack.currentWidget() is first
+    assert hosts[0].fake.ops().count("hello") == 2, "the list and one view, no reconnect"
+    devices.hosts.changed.emit([("h1", hosts[1].address)])
+    wait_for(lambda: hosts[0].address not in window.views)
+    assert window.stack.currentWidget() is window.empty
 
 
-def test_one_recording_on_two_hosts(window, hosts):
+def test_the_dialog_records_all_processes():
+    from python_qt_binding.QtWidgets import QLabel
+    from rqt_orma.recordings import RecordDialog
+
+    dialog = RecordDialog([], remote=True, pick_targets=False)
+    labels = [w.text() for w in dialog.findChildren(QLabel)]
+    assert not [t for t in labels if "--pid" in t or "--node" in t or "Targets" in t]
+    dialog.form.name.setText("run1")
+    assert dialog.form.fields()["targets"] == {"all": True, "pids": []}
+
+
+def test_stop_stops_the_recordings_this_app_started(window, hosts):
     from rqt_orma.recordings import RecordForm
 
     devices = window.devices
-    for host in hosts:
-        devices.add(host.address)
-    for host in hosts:
-        wait_for(lambda h=host: devices.devices[h.address].state is not None)
-    devices.refresh()
+    found(window, hosts)
     for host in hosts:
         check(devices, host.address)
-    assert [d.address for d in devices.checked()] == sorted(h.address for h in hosts)
+    assert {d.address for d in devices.checked()} == {h.address for h in hosts}
 
-    form = RecordForm([], remote=True)
-    form.name.setText("run1")
-    devices.start(form.fields())
-    wait_for(lambda: all(row(devices, h.address)[6] == "started r-fake-1" for h in hosts))
+    devices.start(RecordForm([], remote=True, pick_targets=False).fields())
+    wait_for(lambda: all(row(devices, h.address)[7] == "started r-fake-1" for h in hosts))
     sent = [h.requests("record_start")[-1] for h in hosts]
-    assert sent[0]["name"] == sent[1]["name"] == "run1"
-    assert {k: v for k, v in sent[0].items() if k != "id"} == {
-        k: v for k, v in sent[1].items() if k != "id"
-    }
-    wait_for(lambda: all("run1 " in row(devices, h.address)[4] for h in hosts))
+    assert without_id(sent[0]) == without_id(sent[1])
+    assert all(d.started == ["r-fake-1"] for d in devices.devices.values())
+    wait_for(lambda: all(len(running(devices, h)) == 2 for h in hosts))
 
-    devices.stop("run1")
-    wait_for(lambda: all(row(devices, h.address)[6] == "stopped run1" for h in hosts))
+    devices.stop()
+    wait_for(lambda: all(row(devices, h.address)[7] == "stopped r-fake-1" for h in hosts))
     for host in hosts:
         stops = host.requests("record_stop")
-        assert [r["record_id"] for r in stops] == ["r-fake-1"], "the other recording runs on"
-    wait_for(lambda: all("run1" not in row(devices, h.address)[4] for h in hosts))
-    assert all(row(devices, h.address)[4].startswith(GOLDEN_RECORDING) for h in hosts)
+        assert [r["record_id"] for r in stops] == ["r-fake-1"], "the golden recording runs on"
+    wait_for(lambda: all(len(running(devices, h)) == 1 for h in hosts))
+    devices.stop()
+    assert all(row(devices, h.address)[7] == "record_stop: none started here" for h in hosts)
+    assert all(len(h.requests("record_stop")) == 1 for h in hosts)
+
+
+def running(devices, host):
+    from rqt_orma.devices import running
+
+    return running(devices.devices[host.address].state)
 
 
 def test_a_host_that_fails_is_reported_on_its_row(window, hosts):
@@ -164,22 +215,15 @@ def test_a_host_that_fails_is_reported_on_its_row(window, hosts):
 
     devices = window.devices
     good, gone = hosts
-    for host in hosts:
-        devices.add(host.address)
-        wait_for(lambda h=host: devices.devices[h.address].state is not None)
-    devices.refresh()
+    found(window, hosts)
     for host in hosts:
         check(devices, host.address)
     gone.relay.kill()
     gone.relay.wait()
     wait_for(lambda: devices.devices[gone.address].conn.client is None)
-    form = RecordForm([], remote=True)
-    form.name.setText("run2")
-    devices.start(form.fields())
-    wait_for(lambda: row(devices, good.address)[6] == "started r-fake-1")
-    assert row(devices, gone.address)[6] == "record_start: not connected"
+    devices.start(RecordForm([], remote=True, pick_targets=False).fields())
+    wait_for(lambda: row(devices, good.address)[7] == "started r-fake-1")
+    assert row(devices, gone.address)[7] == "record_start: not connected"
     # An error answer lands on the host's row too.
     devices._send(devices.devices[good.address], "record_stop", None, record_id="r-none")
-    wait_for(lambda: row(devices, good.address)[6].startswith("record_stop: bad_request"))
-    devices.stop("no-such")
-    assert row(devices, good.address)[6] == "record_stop: no recording no-such"
+    wait_for(lambda: row(devices, good.address)[7].startswith("record_stop: bad_request"))

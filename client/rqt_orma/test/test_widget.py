@@ -10,7 +10,6 @@ import orma_client
 import pytest
 from conftest import HERE, ORMA, PACKAGE, Fake, golden, wait_for, without_id
 from python_qt_binding.QtCore import Qt
-from rqt_orma import monitor
 from rqt_orma.graph import hops
 from rqt_orma.monitor import MonitorView
 
@@ -464,6 +463,7 @@ def test_new_tabs(app):
         "udp": None,
         "memory_bus": {"util_pct": 53.04, "clock_mhz": 3199},
         "engines": [{"name": "vic", "clock_mhz": 729, "active_pct": 12.5}],
+        "usage": golden("server", "host")["usage"],
         "gpus": [
             {
                 "index": 0, "name": "Orin", "util_pct": None, "mem_used_bytes": None,
@@ -491,7 +491,19 @@ def test_new_tabs(app):
         ["memory bus (3199 MHz)", "53.0%"],
         ["throttle counts", "none"],
     ]
-    assert "load" in monitor.host.system.rows
+    # The window's host, not this computer: CPU in % of one CPU of 4, memory, swap.
+    assert readout_texts(monitor.host.system)[:3] == [
+        ["CPU use (4)", "188% of 400%"],
+        ["memory used", "14.9GiB of 61.7GiB"],
+        ["swap used", "0B of 30.9GiB"],
+    ]
+    assert readout_texts(monitor.host.cpus) == [
+        ["cpu0", "62.5%", "1200 MHz"],
+        ["cpu1", "50.0%", "2200 MHz"],
+        ["cpu2", "-", "-"],
+        ["cpu3", "75.0%", "-"],
+    ]
+    assert readout_texts(monitor.host.disks) == [["nvme0n1", "4.0KiB/s", "1.0MiB/s"]]
     assert readout_texts(monitor.host.thermal) == [["cpu", "61.5 C"]]
     # A zone that stops reporting keeps its row with "-", so the rows below do not move.
     w["host"]["thermal"] = []
@@ -619,7 +631,7 @@ def test_only_the_tab_in_view_is_filled(app):
 
 def test_another_host_through_orma_relay(app, fake):
     """A host chosen by address is reached through its orma-relay; its recordings' directory is
-    that host's, and the local load average is not shown as its own."""
+    that host's."""
     from rqt_orma.recordings import RecordForm
     from rqt_orma.widget import OrmaWidget
 
@@ -646,10 +658,8 @@ def test_another_host_through_orma_relay(app, fake):
             f"orma-collectd at 127.0.0.1:{port}: connected"
         )
         assert fake.ops()[:2] == ["hello", "subscribe"]
-        assert not widget.monitor.host.local and widget.recordings.remote
+        assert widget.recordings.remote
         assert widget.host.currentData() == f"127.0.0.1:{port}"
-        rows = dict(monitor.system_rows(widget.window_msg, widget.monitor.host.local))
-        assert "load" not in rows and "memory" not in rows
         form = RecordForm([], remote=True)
         assert form.dir.text() == ""
     finally:

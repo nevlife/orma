@@ -19,6 +19,10 @@ FAKE_SERVER = ORMA / "target/release/orma-fake-server"
 
 sys.path.insert(0, str(PACKAGE))
 
+from rqt_orma.app import qt_binding  # noqa: E402
+
+qt_binding()  # PySide6 where ROS is missing, as orma-app does
+
 from python_qt_binding.QtWidgets import QApplication  # noqa: E402
 
 

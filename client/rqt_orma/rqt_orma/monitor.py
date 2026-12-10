@@ -133,26 +133,29 @@ def engine_rows(w):
     ]
 
 
-def local_load():
-    """Load average and memory of this machine, when orma-collectd runs on it."""
-    try:
-        with open("/proc/loadavg") as f:
-            load = " / ".join(f.read().split()[:3])
-        with open("/proc/meminfo") as f:
-            info = {line.split(":")[0]: int(line.split()[1]) * 1024 for line in f}
-    except OSError:
-        return []
-    used = info["MemTotal"] - info["MemAvailable"]
-    pct = used * 100 / info["MemTotal"]
-    memory = pct_bar(pct, f"{size(used)} of {size(info['MemTotal'])}")
-    return [("load", ["load average 1 / 5 / 15 min", load]), ("memory", ["memory used", memory])]
+def usage_rows(w):
+    """The whole machine from the window's `host.usage`: CPU in % of one CPU, memory, swap."""
+    usage = cli.host_of(w).get("usage") or {}
+    rows = []
+    cpu, n = usage.get("cpu_pct"), len(usage.get("cpus", []))
+    if cpu is not None and n:
+        rows.append(("use", [f"CPU use ({n})", pct_bar(cpu / n, f"{cpu:.0f}% of {n * 100}%")]))
+    m = usage.get("memory")
+    if m is not None:
+        used, total = m["total_bytes"] - m["available_bytes"], m["total_bytes"]
+        text = f"{size(used)} of {size(total)}"
+        rows.append(("memory", ["memory used", pct_bar(used * 100 / total, text)]))
+        swap, total = m["swap_total_bytes"] - m["swap_free_bytes"], m["swap_total_bytes"]
+        pct = swap * 100 / total if total else None
+        rows.append(("swap", ["swap used", pct_bar(pct, f"{size(swap)} of {size(total)}")]))
+    return rows
 
 
-def system_rows(w, local):
+def system_rows(w):
     host = cli.host_of(w)
     mhz = [m for m in host["cpu_mhz"] if m is not None]
     cpu = f"{min(mhz)} / {sum(mhz) / len(mhz):.0f} / {max(mhz)} MHz" if mhz else "-"
-    rows = (local_load() if local else []) + [("cpu", [f"CPU clock ({len(host['cpu_mhz'])})", cpu])]
+    rows = usage_rows(w) + [("cpu", [f"CPU clock ({len(host['cpu_mhz'])})", cpu])]
     bus = host.get("memory_bus")
     if bus is not None:
         gbps = bus.get("gbps")
@@ -167,6 +170,24 @@ def system_rows(w, local):
     counts = ", ".join(f"{k} {v}" for k, v in host["throttle"].items())
     rows.append(("throttle", ["throttle counts", counts or "none"]))
     return rows
+
+
+def cpu_rows(w):
+    host = cli.host_of(w)
+    busy = (host.get("usage") or {}).get("cpus", [])
+    rows = []
+    for n in range(max(len(busy), len(host["cpu_mhz"]))):
+        pct = busy[n] if n < len(busy) else None
+        mhz = host["cpu_mhz"][n] if n < len(host["cpu_mhz"]) else None
+        rows.append((n, [f"cpu{n}", pct_bar(pct), cli.unit(mhz, " MHz")]))
+    return rows
+
+
+def disk_rows(w):
+    disks = (cli.host_of(w).get("usage") or {}).get("disks", [])
+    return [
+        (d["name"], [d["name"], cli.rate(d["read_bps"]), cli.rate(d["write_bps"])]) for d in disks
+    ]
 
 
 def thermal_rows(w):
@@ -199,12 +220,16 @@ def idle_interfaces(w):
 
 
 class HostView(QWidget):
+    """The window's host, whichever host that is: nothing here reads this computer."""
+
     def __init__(self, parent=None):
         super().__init__(parent)
-        # False when the window comes through orma-relay from another host.
-        self.local = True
         self.system = Readout(
             "System", [("", "UDP in / rcvbuf / sndbuf / no port"), ("", "000.0%, 00.0 GB/s")]
+        )
+        self.cpus = Readout("CPU", [("cpu", "cpu11"), ("use", ""), ("clock", "0000 MHz")])
+        self.disks = Readout(
+            "Disk", [("disk", "nvme0n1"), ("read", "000.0MiB/s"), ("write", "000.0MiB/s")]
         )
         self.thermal = Readout("Temperature", [("zone", "soc0-thermal"), ("", "000.0 C")])
         heads = [("interface", "tailscale0"), ("rx", "000.0MiB/s"), ("tx", "000.0MiB/s")]
@@ -216,12 +241,16 @@ class HostView(QWidget):
         layout = QGridLayout(self)
         layout.addWidget(self.system, 0, 0)
         layout.addWidget(self.thermal, 0, 1)
-        layout.addWidget(self.net, 1, 0, 1, 2)
-        layout.setRowStretch(2, 1)
-        layout.setColumnStretch(2, 1)
+        layout.addWidget(self.cpus, 0, 2, 2, 1)
+        layout.addWidget(self.disks, 1, 0, 1, 2)
+        layout.addWidget(self.net, 2, 0, 1, 2)
+        layout.setRowStretch(3, 1)
+        layout.setColumnStretch(3, 1)
 
     def show_window(self, w):
-        self.system.set_rows(system_rows(w, self.local))
+        self.system.set_rows(system_rows(w))
+        self.cpus.set_rows(cpu_rows(w))
+        self.disks.set_rows(disk_rows(w))
         self.thermal.set_rows(thermal_rows(w))
         self.net.set_rows(net_rows(w))
         self.idle.setText(idle_interfaces(w))
