@@ -18,6 +18,16 @@ class Orma(Plugin):
     def shutdown_plugin(self):
         self._widget.shutdown()
 
+    # The host each instance shows is kept in the perspective, so that a layout of several
+    # instances, one per host, comes back as it was.
+    def save_settings(self, plugin_settings, instance_settings):
+        instance_settings.set_value("address", self._widget.address or "")
+
+    def restore_settings(self, plugin_settings, instance_settings):
+        address = instance_settings.value("address", "")
+        if address:
+            self._widget.set_address(address)
+
 
 def main():
     sys.exit(Main().main(sys.argv, standalone="rqt_orma.plugin.Orma"))

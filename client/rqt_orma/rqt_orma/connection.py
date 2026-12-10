@@ -20,18 +20,21 @@ class Connection(QThread):
         self._replies = {}
         self._closing = False
         self._start_daemon = False
+        self._address = None
         self._lock = threading.Lock()
         self.message.connect(self._route)
 
-    def open(self, start_daemon):
-        """Connects on the reader thread, starting orma-collectd if `start_daemon`."""
+    def open(self, start_daemon, address=None):
+        """Connects on the reader thread to this host's orma-collectd, starting it if
+        `start_daemon`, or with `address` to another host's orma-relay."""
         self._closing = False
         self._start_daemon = start_daemon
+        self._address = address
         self.start()
 
     def run(self):
         try:
-            client = orma_client.connect(CLIENT, start=self._start_daemon)
+            client = orma_client.connect(CLIENT, start=self._start_daemon, address=self._address)
         except (orma_client.OrmaError, OSError) as e:
             self.lost.emit(str(e))
             return

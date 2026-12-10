@@ -17,7 +17,7 @@ tar -xpf bpf-linker-$(uname -m)-unknown-linux-musl.tar.zst -C ~/.local/bin
 sudo apt install liblttng-ust-dev lttng-tools babeltrace
 
 cd ~/ros2_ws   # the colcon workspace with orma under src/
-colcon build --symlink-install --packages-up-to orma_cli rqt_orma orma_daemon orma_collectd orma_preload orma_lttng orma_rclpy orma_diagnostics
+colcon build --symlink-install --packages-up-to orma_cli rqt_orma orma_daemon orma_collectd orma_relay orma_preload orma_lttng orma_rclpy orma_diagnostics
 source install/setup.bash
 ```
 
@@ -104,3 +104,11 @@ systemctl --user link install/orma_collectd/share/orma_collectd/systemd/orma-col
 ```
 
 unit이 있으면 클라이언트가 `systemctl --user start orma-collectd`로 시작한다.
+
+다른 컴퓨터에서 보게 하려면(orma-relay, [usage.md](usage.md) 12절) 그 unit도 등록한다. 로그인하지 않은 상태에서도 시작하려면 `loginctl enable-linger`가 필요하다.
+
+```bash
+systemctl --user link install/orma_relay/share/orma_relay/systemd/orma-relay.service
+systemctl --user enable --now orma-relay
+sudo loginctl enable-linger $USER
+```

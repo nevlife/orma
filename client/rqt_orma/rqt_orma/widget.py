@@ -6,6 +6,7 @@ import datetime
 from orma_cli.cli import EXTRAS
 from python_qt_binding.QtCore import Qt, QTimer
 from python_qt_binding.QtWidgets import (
+    QComboBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -19,12 +20,13 @@ from python_qt_binding.QtWidgets import (
 
 from .common import KEY, icon, make_table, ns, num, size
 from .connection import Connection
-from .graph import GraphView
+from .hosts import Hosts
 from .monitor import DetailDialog, MonitorView
 from .recordings import RecordingsView
 from .selection import SelectionView
 
 RETRY_MS = 2000
+THIS_HOST = "this computer"
 MAX_EVENTS = 1000
 ORMAD_STATUS = {"connected": "ok", "absent": "warn", "denied": "warn", "lost": "error"}
 
@@ -47,11 +49,24 @@ class StatusLabel(QWidget):
         self.icon.setPixmap(icon(status).pixmap(side, side))
 
 
+def graph_view():
+    """The Graph tab needs rqt_graph and qt_dotgraph, which a computer without ROS lacks."""
+    try:
+        from .graph import GraphView
+    except ImportError:
+        return None
+    return GraphView()
+
+
 class OrmaWidget(QWidget):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, address=None, local=True):
+        """`address` is another host's orma-relay; `local` offers this computer's orma-collectd
+        (False where none runs, as on a laptop without ROS)."""
         super().__init__(parent)
         self.setObjectName("OrmaWidget")
         self.setWindowTitle("orma")
+        self.address = address
+        self.local = local
         self.conn = Connection(self)
         self.closed = False
         self.state = None
@@ -65,7 +80,25 @@ class OrmaWidget(QWidget):
         self.cost = StatusLabel()
         self.connect_button = QPushButton("Connect")
         self.connect_button.clicked.connect(lambda: self._open(start=True))
+        self.host = QComboBox()
+        self.host.setEditable(True)
+        self.host.setMinimumContentsLength(28)
+        self.host.lineEdit().setPlaceholderText("address:port")
+        self.host.activated.connect(lambda i: self.set_address(self.host.itemData(i)))
+        self.host.lineEdit().returnPressed.connect(
+            lambda: self.set_address(self.host.currentText().strip())
+        )
+        self.hosts = Hosts(self)
+        self.hosts.changed.connect(self._show_hosts)
+        self.host.setToolTip(
+            "Hosts running orma-relay on this network"
+            if self.hosts.available()
+            else "Type address:port of an orma-relay (install zeroconf to list hosts)"
+        )
+        self._show_hosts([])
         bar = QHBoxLayout()
+        bar.addWidget(QLabel("host"))
+        bar.addWidget(self.host)
         for w in (self.collectd, self.ormad, self.lttng):
             bar.addWidget(w)
         bar.addStretch()
@@ -79,12 +112,13 @@ class OrmaWidget(QWidget):
 
         self.monitor = MonitorView()
         self.monitor.detail_requested.connect(self.request_detail)
-        self.graph = GraphView()
+        self.graph = graph_view()
         self.recordings = RecordingsView(self.conn)
         self.selection = SelectionView(self.conn)
         self.tabs = QTabWidget()
         self.tabs.addTab(self.monitor, "Monitor")
-        self.tabs.addTab(self.graph, "Graph")
+        if self.graph is not None:
+            self.tabs.addTab(self.graph, "Graph")
         self.tabs.addTab(self.recordings, "Recordings")
         self.tabs.addTab(self.selection, "Selection")
         self.events = make_table(["time", "level", "kind", "text", "entities"], stretch=())
@@ -108,13 +142,49 @@ class OrmaWidget(QWidget):
         self.conn.message.connect(lambda m: self.closed or self._message(m))
         self.conn.lost.connect(lambda reason: self.closed or self._lost(reason))
         self._set_connected(False)
+        self.set_address(address)
+
+    def _show_hosts(self, found):
+        """This computer, the hosts mDNS found, and the address in use if typed in."""
+        text = self.host.currentText()
+        self.host.blockSignals(True)
+        self.host.clear()
+        if self.local:
+            self.host.addItem(THIS_HOST, None)
+        for name, address in found:
+            self.host.addItem(f"{name}  {address}", address)
+        known = [self.host.itemData(i) for i in range(self.host.count())]
+        if self.address is not None and self.address not in known:
+            self.host.addItem(self.address, self.address)
+        index = self.host.findData(self.address)
+        if index >= 0:
+            self.host.setCurrentIndex(index)
+        else:
+            self.host.setEditText(text)
+        self.host.blockSignals(False)
+
+    def set_address(self, address):
+        """Connects to `address`'s orma-relay, or with None to this computer's orma-collectd."""
+        self.address = address or None
+        self._show_hosts(sorted(self.hosts.found.values()))
+        where = self.address or "this computer"
+        self.setWindowTitle(f"orma ({where})")
+        self.monitor.host.local = self.address is None
+        self.recordings.remote = self.address is not None
+        if self.conn.client is not None or self.conn.isRunning():
+            self.conn.close()
+            self._set_connected(False)
+        if self.address is None and not self.local:
+            self.collectd.set("orma-collectd: choose a host", "info")
+            return
         self._open(start=True)
 
     def _open(self, start):
         self.retry.stop()
         self.connect_button.setEnabled(False)
-        self.collectd.set("orma-collectd: connecting", "info")
-        self.conn.open(start)
+        where = f" at {self.address}" if self.address else ""
+        self.collectd.set(f"orma-collectd{where}: connecting", "info")
+        self.conn.open(start, self.address)
 
     def _set_connected(self, connected):
         self.connect_button.setEnabled(not connected)
@@ -122,8 +192,9 @@ class OrmaWidget(QWidget):
         self.recordings.set_connected(connected)
 
     def _connected(self, server):
+        where = f" at {self.address}" if self.address else ""
         self.collectd.set(
-            f"orma-collectd: connected ({server['server']} {server['version']})", "ok"
+            f"orma-collectd{where}: connected ({server['server']} {server['version']})", "ok"
         )
         self.conn.send("subscribe", streams=["state", "window", "event_line"])
         self._set_connected(True)
@@ -179,7 +250,8 @@ class OrmaWidget(QWidget):
     def show_window(self, w):
         self.window_msg = w
         self.monitor.show_window(w)
-        self.graph.show_window(w)
+        if self.graph is not None:
+            self.graph.show_window(w)
         self.recordings.processes = w["processes"]
         self.selection.show_window(w)
         a = w["agent"]
@@ -237,4 +309,5 @@ class OrmaWidget(QWidget):
         """Closing the GUI only says bye; recordings carry on in orma-collectd."""
         self.closed = True
         self.retry.stop()
+        self.hosts.close()
         self.conn.close()

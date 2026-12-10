@@ -34,7 +34,7 @@ tar -xpf bpf-linker-$(uname -m)-unknown-linux-musl.tar.zst -C ~/.local/bin
 sudo apt install liblttng-ust-dev lttng-tools babeltrace
 
 cd ~/ros2_ws   # the colcon workspace with orma under src/
-colcon build --symlink-install --packages-up-to orma_cli rqt_orma orma_daemon orma_collectd orma_preload orma_lttng orma_rclpy orma_diagnostics
+colcon build --symlink-install --packages-up-to orma_cli rqt_orma orma_daemon orma_collectd orma_relay orma_preload orma_lttng orma_rclpy orma_diagnostics
 ```
 
 - 아키텍처: `aarch64`, `x86_64`. bpf-linker는 두 아키텍처 모두 릴리스 바이너리를 제공한다.
@@ -67,7 +67,7 @@ colcon build --symlink-install --packages-up-to orma_cli rqt_orma orma_daemon or
 | `uprobe` | 커널이 함수 입구에 breakpoint를 설정하고 eBPF 프로그램이 받는다 | 실행 중인 프로세스에 즉시 |
 
 ```text
-ROS/flux process --uprobe-----------------> ormad --/run/orma/ormad.sock--> orma-collectd --> orma, rqt_orma, orma_diagnostics
+ROS/flux process --uprobe-----------------> ormad --/run/orma/ormad.sock--> orma-collectd --> orma, rqt_orma, orma_diagnostics, orma-relay
 ROS/flux process --shared memory, LTTng-------------------------------> orma-collectd --> recording directory
 kernel           --sched_switch, sched_wakeup, futex--> ormad
 ```
@@ -75,6 +75,7 @@ kernel           --sched_switch, sched_wakeup, futex--> ormad
 - `ormad`: 시스템 서비스. eBPF probe를 부착하고, 레코드와 window별 집계를 orma-collectd에 넘긴다. 시스템 설정은 바꾸지 않는다.
 - `orma-collectd`: 사용자마다 하나 실행되는 데몬. ormad, 공유 메모리 파일, LTTng에서 이벤트를 모아 window마다 집계하고 기록을 저장한다. 클라이언트가 종료되어도 기록은 계속된다.
 - `orma`, `rqt_orma`, `orma_diagnostics`: orma-collectd의 클라이언트
+- `orma-relay`: orma-collectd를 네트워크에 중계하고 mDNS로 알린다. 다른 컴퓨터의 rqt_orma가 이 호스트에 연결한다([docs/usage.md](docs/usage.md) 12절)
 
 ## 사용
 
