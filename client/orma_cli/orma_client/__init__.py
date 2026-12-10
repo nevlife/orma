@@ -10,13 +10,12 @@ import struct
 import subprocess
 import time
 
-from ament_index_python.packages import get_package_prefix, get_package_share_directory
-
 PROTO = [1, 14]
 MAX_LENGTH = 16 << 20
 KIND_JSON = 1
 UNIT = "orma-collectd.service"
 START_TIMEOUT_S = 5.0
+RELAY_PORT = 7470
 LIBRARIES = {
     "preload": ("orma_preload", "liborma_preload.so"),
     "lttng": ("orma_lttng", "liborma_lttng.so"),
@@ -103,6 +102,9 @@ def environment(method, env):
     """The variables `orma run` and OrmaTrace add to `env` for `method`."""
     if method == "uprobe":
         return {}
+    # Imported here: a client on another host (rqt_orma through orma-relay) has no ROS install.
+    from ament_index_python.packages import get_package_prefix, get_package_share_directory
+
     package, library = LIBRARIES[method]
     autoload = os.path.join(get_package_share_directory("orma_rclpy"), "autoload")
     out = {
@@ -153,8 +155,27 @@ def _open(path):
     return sock
 
 
-def connect(client="orma", start=True):
-    """A Client after hello. Starts orma-collectd if it is not running and `start` is set."""
+def parse_address(address):
+    """`host` or `host:port` of an orma-relay; IPv6 hosts go in brackets."""
+    if address.startswith("["):
+        host, _, rest = address[1:].partition("]")
+        return host, int(rest[1:]) if rest.startswith(":") else RELAY_PORT
+    if address.count(":") != 1:
+        return address, RELAY_PORT
+    host, _, port = address.partition(":")
+    return host, int(port)
+
+
+def connect(client="orma", start=True, address=None):
+    """A Client after hello. Starts orma-collectd if it is not running and `start` is set.
+    With `address`, connects to that host's orma-relay instead, which starts orma-collectd."""
+    if address:
+        try:
+            sock = socket.create_connection(parse_address(address), timeout=START_TIMEOUT_S)
+        except OSError as e:
+            raise OrmaError(f"orma-relay at {address}: {e}") from None
+        sock.settimeout(None)
+        return Client(sock, client)
     path = socket_path()
     try:
         return Client(_open(path), client)

@@ -7,6 +7,7 @@ members = [
     "collect/orma_ebpf",
     "daemon/orma_daemon",
     "daemon/orma_collectd",
+    "daemon/orma_relay",
 ]
 # orma_ebpf builds only for the BPF target, through orma_daemon's build script.
 default-members = [
@@ -14,6 +15,7 @@ default-members = [
     "common/orma_proto",
     "daemon/orma_daemon",
     "daemon/orma_collectd",
+    "daemon/orma_relay",
 ]
 
 [workspace.package]
