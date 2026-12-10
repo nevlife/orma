@@ -115,20 +115,24 @@ sudo loginctl enable-linger $USER
 
 ## 4. ROS가 없는 컴퓨터의 orma-app
 
-다른 호스트를 보기만 하는 컴퓨터(예: Mac)에는 ROS 없이 `orma-app`을 pip로 설치한다. 그 컴퓨터에는 ormad와 orma-collectd를 설치하지 않는다.
+다른 호스트를 보기만 하는 컴퓨터(예: Mac)에는 ROS 없이 `orma-app`을 pip로 설치한다. 그 컴퓨터에는 ormad와 orma-collectd를 설치하지 않는다. Mac에서는 다음과 같다.
 
 ```bash
+brew install python@3.12 graphviz
 git clone https://github.com/nevlife/orma.git
-python3 -m venv ~/orma-venv
-~/orma-venv/bin/pip install ./orma/client/orma_cli ./orma/client/rqt_orma PySide6-Essentials zeroconf
+python3.12 -m venv ~/orma-venv
+~/orma-venv/bin/pip install ./orma/client/orma_cli ./orma/client/rqt_orma PySide6-Essentials zeroconf pydot
 ~/orma-venv/bin/orma-app
 ```
+
+Linux에서는 `brew` 대신 배포판의 패키지로 Python 3.10 이상과 Graphviz(`dot` 명령)를 설치한다.
 
 | 패키지 | 용도 |
 | --- | --- |
 | `orma_cli` | orma-collectd 클라이언트. `argcomplete`가 함께 설치된다 |
 | `rqt_orma` | 화면. `orma-app` 명령을 설치한다 |
 | `PySide6-Essentials` | Qt. ROS의 `python_qt_binding`이 없는 경우 사용한다 |
-| `zeroconf` | mDNS로 호스트를 찾는다. 없으면 호스트를 주소로 추가한다 |
+| `zeroconf` | mDNS로 호스트를 찾는다. orma-app은 mDNS로 찾은 호스트만 표시한다 |
+| `pydot`, Graphviz | Graph 탭의 배치. `dot` 명령이 `PATH`에 없으면 Graph 탭이 표시되지 않는다 |
 
 사용법은 [usage.md](usage.md) 12절에 있다.
