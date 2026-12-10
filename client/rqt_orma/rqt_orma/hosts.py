@@ -1,5 +1,5 @@
 """The hosts whose orma-relay announces itself with mDNS (`_orma._tcp`). Without the zeroconf
-package the list stays empty and a host is typed in as `address:port`."""
+package the list stays empty; rqt_orma's `host` box still takes `address:port` typed in."""
 
 from python_qt_binding.QtCore import QObject, Signal
 

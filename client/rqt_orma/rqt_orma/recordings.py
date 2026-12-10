@@ -103,16 +103,16 @@ def choice(values):
 
 class RecordForm(QWidget):
     """The options of `orma record`, one widget each, filled with the values a recording takes
-    when left alone; every one shown is sent."""
+    when left alone; every one shown is sent. Without `pick_targets` it records all processes,
+    as on several hosts at once."""
 
-    def __init__(self, processes, remote, parent=None):
+    def __init__(self, processes, remote, pick_targets=True, parent=None):
         super().__init__(parent)
         form = QFormLayout(self)
         self.method = choice(("auto", "uprobe", "preload", "lttng"))
         form.addRow("Method (--method)", self.method)
         self.all = QCheckBox("All processes (--all)")
         self.all.setChecked(True)
-        form.addRow("Targets", self.all)
         self.filter = QLineEdit()
         self.filter.setPlaceholderText("filter processes")
         self.filter.textChanged.connect(self._filter)
@@ -124,14 +124,16 @@ class RecordForm(QWidget):
             item.setCheckState(Qt.Unchecked)
             self.pids.addItem(item)
         self.all.toggled.connect(lambda on: self.pids.setEnabled(not on))
-        form.addRow("", self.filter)
-        form.addRow("Processes (--pid)", self.pids)
         self.node = QLineEdit()
         self.topic = QLineEdit()
         self.exclude = QLineEdit()
-        form.addRow("Node regex (--node)", self.node)
-        form.addRow("Topic regex (--topic)", self.topic)
-        form.addRow("Exclude regex (--exclude)", self.exclude)
+        if pick_targets:
+            form.addRow("Targets", self.all)
+            form.addRow("", self.filter)
+            form.addRow("Processes (--pid)", self.pids)
+            form.addRow("Node regex (--node)", self.node)
+            form.addRow("Topic regex (--topic)", self.topic)
+            form.addRow("Exclude regex (--exclude)", self.exclude)
         self.kind = choice(("events", "windows"))
         form.addRow("Kind (--kind)", self.kind)
         # On another host the directory is that host's: no file dialog, and the default there.
@@ -205,10 +207,10 @@ class RecordForm(QWidget):
 
 
 class RecordDialog(QDialog):
-    def __init__(self, processes, remote, parent=None):
+    def __init__(self, processes, remote, pick_targets=True, parent=None):
         super().__init__(parent)
         self.setWindowTitle("New recording")
-        self.form = RecordForm(processes, remote)
+        self.form = RecordForm(processes, remote, pick_targets)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Ok).setText("Start recording")
         buttons.accepted.connect(self.accept)
@@ -297,7 +299,7 @@ class RecordingsView(QWidget):
         self.stop_button.setEnabled(connected and r is not None and r["state"] == "recording")
 
     def open_form(self):
-        self.dialog = RecordDialog(self.processes, self.remote, self)
+        self.dialog = RecordDialog(self.processes, self.remote, parent=self)
         self.dialog.accepted.connect(lambda: self.start(self.dialog.fields))
         self.dialog.open()
 

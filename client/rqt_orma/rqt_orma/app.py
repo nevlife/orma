@@ -1,6 +1,6 @@
-"""rqt_orma without rqt, for a computer without ROS (a laptop): `orma-app [ADDRESS ...]`. The
-window lists the hosts running orma-relay and opens a tab per host. Needs PySide6 (and zeroconf
-to list the hosts) where python_qt_binding is missing."""
+"""rqt_orma without rqt, for a computer without ROS (a laptop): `orma-app`. The window lists the
+hosts whose orma-relay mDNS finds and shows the one selected. Needs zeroconf, and PySide6 where
+python_qt_binding is missing."""
 
 import argparse
 import sys
@@ -35,24 +35,15 @@ def qt_binding():
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="orma-app")
-    parser.add_argument("address", nargs="*", help="orma-relay address[:port] of a host to open")
-    parser.add_argument(
-        "--local", action="store_true", help="also offer this computer's orma-collectd in a tab"
-    )
-    args = parser.parse_args()
+    description = "List the hosts whose orma-relay mDNS finds and show the one selected."
+    argparse.ArgumentParser(prog="orma-app", description=description).parse_args()
     qt_binding()
-    from python_qt_binding.QtCore import QSettings
     from python_qt_binding.QtWidgets import QApplication
 
     from .devices import Window
 
     app = QApplication(sys.argv[:1])
-    window = Window(QSettings("orma", "orma-app"), local=args.local)
-    added = [window.devices.add(a) for a in args.address]
-    if None in added:
-        parser.error(f"not an address: {args.address[added.index(None)]}")
-    window.open([(window.devices.devices[a].name, a) for a in added])
+    window = Window()
     window.resize(1600, 1000)
     window.show()
     code = app.exec()
