@@ -1,0 +1,27 @@
+{
+  "type": "host",
+  "t_real_ns": 1791473415000000000,
+  "window_ns": 1000000000,
+  "usage": {
+    "cpu_pct": 187.5,
+    "cpus": [
+      62.5,
+      50.0,
+      null,
+      75.0
+    ],
+    "memory": {
+      "total_bytes": 66282291200,
+      "available_bytes": 50331648000,
+      "swap_total_bytes": 33141145600,
+      "swap_free_bytes": 33141145600
+    },
+    "disks": [
+      {
+        "name": "nvme0n1",
+        "read_bps": 4096.0,
+        "write_bps": 1048576.0
+      }
+    ]
+  }
+}

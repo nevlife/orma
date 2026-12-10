@@ -21,6 +21,7 @@ use regex::Regex;
 
 use super::{Config, Exit, Model};
 use crate::devices::Devices;
+use crate::devices::usage::Sampler;
 use crate::guard::{self, Cleanup, Guard};
 use crate::model::{chain, procfs};
 use crate::names::{Known, Names};
@@ -60,6 +61,7 @@ pub(super) struct Client {
     hello: Option<Hello>,
     window: bool,
     event_line: bool,
+    host: bool,
     replays: BTreeMap<String, Replay>,
 }
 
@@ -117,6 +119,9 @@ pub struct Core {
     uid: u32,
     host: Host,
     devices: Devices,
+    /// The `host` stream's own samples, apart from the windows'.
+    usage: Sampler,
+    usage_at: u64,
     realtime: sys::RealtimeSteps,
 }
 
@@ -256,6 +261,8 @@ impl Core {
                 cpus: std::thread::available_parallelism().map_or(1, |n| n.get() as u32),
             },
             devices: Devices::new("/"),
+            usage: Sampler::new("/"),
+            usage_at: now,
             realtime: sys::RealtimeSteps::new().expect("timerfd"),
         }
     }
@@ -300,6 +307,7 @@ impl Core {
                 hello: None,
                 window: false,
                 event_line: false,
+                host: false,
                 replays: BTreeMap::new(),
             },
         );
@@ -975,6 +983,29 @@ impl Core {
         self.follow_names();
     }
 
+    /// The `host` stream: the machine's usage each window length while a client takes it.
+    fn host_usage(&mut self, now: u64) {
+        if !self.clients.values().any(|c| c.hello.is_some() && c.host) {
+            self.usage.stop();
+            return;
+        }
+        if !self.usage.started() {
+            self.usage.start(now);
+            self.usage_at = now;
+            return;
+        }
+        if now - self.usage_at < (self.window_s * 1e9) as u64 {
+            return;
+        }
+        let message = ServerMessage::Host(HostUsage {
+            t_real_ns: sys::real_ns(),
+            window_ns: now - self.usage_at,
+            usage: self.usage.sample(now),
+        });
+        self.usage_at = now;
+        self.broadcast(&message, |c| c.host);
+    }
+
     fn known(&self) -> Known {
         self.last_window.as_ref().map(Known::of).unwrap_or_default()
     }
@@ -1102,6 +1133,7 @@ impl Core {
         } else {
             self.devices.stop();
         }
+        self.host_usage(now);
         if !busy {
             self.window_start = now;
         } else if !self.ormad_clock() && now - self.window_start >= (self.window_s * 1e9) as u64 {
@@ -1496,6 +1528,7 @@ impl Core {
                 if let Some(c) = self.clients.get_mut(&client) {
                     c.window = streams.contains(&Stream::Window);
                     c.event_line = streams.contains(&Stream::EventLine);
+                    c.host = streams.contains(&Stream::Host);
                 }
                 // A first window watcher arms the sources now rather than at the next scan.
                 self.refresh();

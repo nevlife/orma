@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// `[major, minor]`.
 pub type Version = [u16; 2];
-pub const PROTO: Version = [1, 14];
+pub const PROTO: Version = [1, 15];
 pub const META_SCHEMA: u32 = 1;
 pub const HIST_LOG2: &str = "log2";
 
@@ -36,7 +36,9 @@ macro_rules! enums {
 enums! {
     pub enum Method { Uprobe, Preload, Lttng }
     pub enum RecordMethod { Auto, Uprobe, Preload, Lttng }
-    pub enum Stream { State, Window, EventLine }
+    /// `host` (proto 1.15) is the host's usage each window length; it arms no source, so a
+    /// client that takes it and `state` costs the observed processes nothing (design 23.4).
+    pub enum Stream { State, Window, EventLine, Host }
     pub enum DetailWhat { Hist, Flows, Threads }
     pub enum RecordKind { Events, Windows }
     pub enum Compression { None, Zstd }
@@ -239,6 +241,8 @@ types! {
         State(State),
         Window(Box<Window>),
         EventLine(EventLine),
+        /// Proto 1.15.
+        Host(HostUsage),
         Reply(Reply),
         Error(ErrorMessage),
     }
@@ -767,6 +771,43 @@ types! {
         /// A Jetson's fixed-function engines (design 20.3). Proto 1.13.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub engines: Vec<Engine>,
+        /// Proto 1.15; recordings from before read null.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub usage: Option<Usage>,
+    }
+
+    /// The whole machine over the window, from `/proc` (design 20.3).
+    pub struct Usage {
+        /// Busy share summed over the CPUs, in % of one CPU as `Process::cpu_pct`; null without
+        /// an earlier sample.
+        pub cpu_pct: Option<f64>,
+        /// Busy % by CPU number; null for a CPU offline at either end.
+        pub cpus: Vec<Option<f64>>,
+        pub memory: Option<Memory>,
+        /// Whole disks: not partitions, loop, ram or zram devices, or an eMMC's boot areas.
+        pub disks: Vec<Disk>,
+    }
+
+    /// `/proc/meminfo` at the window's end.
+    pub struct Memory {
+        pub total_bytes: u64,
+        pub available_bytes: u64,
+        pub swap_total_bytes: u64,
+        pub swap_free_bytes: u64,
+    }
+
+    /// `/proc/diskstats` over the window.
+    pub struct Disk {
+        pub name: String,
+        pub read_bps: f64,
+        pub write_bps: f64,
+    }
+
+    /// The `host` stream's message.
+    pub struct HostUsage {
+        pub t_real_ns: u64,
+        pub window_ns: u64,
+        pub usage: Usage,
     }
 
     pub struct Engine {

@@ -530,7 +530,29 @@
             "idle"
           ]
         }
-      ]
+      ],
+      "usage": {
+        "cpu_pct": 12.5,
+        "cpus": [
+          5.0,
+          2.5,
+          null,
+          5.0
+        ],
+        "memory": {
+          "total_bytes": 33554432000,
+          "available_bytes": 25165824000,
+          "swap_total_bytes": 0,
+          "swap_free_bytes": 0
+        },
+        "disks": [
+          {
+            "name": "sda",
+            "read_bps": 0.0,
+            "write_bps": 20480.0
+          }
+        ]
+      }
     },
     "agent": {
       "ormad": {

@@ -14,6 +14,7 @@ use crate::msg::*;
 pub const GOLDEN_STATE: &str = include_str!("../../golden/server/state.json");
 pub const GOLDEN_WINDOW: &str = include_str!("../../golden/server/window.json");
 pub const GOLDEN_EVENT_LINE: &str = include_str!("../../golden/server/event_line.json");
+pub const GOLDEN_HOST: &str = include_str!("../../golden/server/host.json");
 pub const GOLDEN_SHOW: &str = include_str!("../../golden/server/reply_record_show.json");
 pub const GOLDEN_DETAIL: &str = include_str!("../../golden/server/reply_detail.json");
 pub const GOLDEN_SELFCHECK: &str = include_str!("../../golden/server/reply_selfcheck.json");
@@ -130,6 +131,9 @@ fn serve(mut stream: UnixStream, shared: &Mutex<Shared>) -> io::Result<()> {
                 }
                 if streams.contains(&Stream::EventLine) {
                     out.push(golden(GOLDEN_EVENT_LINE));
+                }
+                if streams.contains(&Stream::Host) {
+                    out.push(golden(GOLDEN_HOST));
                 }
                 out
             }

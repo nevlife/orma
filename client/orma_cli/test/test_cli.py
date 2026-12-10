@@ -455,6 +455,7 @@ def test_host_view():
     rows = printed(cli.print_host, window_1_8())
     assert rows[0] == ["cpu", "MHz:", "min", "1200", "mean", "1700", "max", "2200", "(4", "cpus)"]
     assert rows[1] == ["memory", "bus:", "26.0%", "of", "3199MHz"]
+    assert rows[2:4] == [["cpu", "use:", "-"], ["memory:", "-"]]
     assert ["cpu-thermal", "61.5"] in rows and ["package", "3"] in rows
     assert ["eth0", "2.0KiB/s", "1.0MiB/s", "10.0", "800.0", "0", "2", "0", "0"] in rows
     assert "udp: in errors 1, rcvbuf errors 1, sndbuf errors 0, no ports 4".split() in rows
@@ -483,6 +484,15 @@ def test_the_memory_bus_in_gbps_and_the_engines():
         ["vic", "729MHz", "12.5"],
         ["nvjpg0", "-", "-"],
     ]
+
+
+def test_the_machine_usage():
+    w = window_1_8()
+    w["host"]["usage"] = json.loads((GOLDEN / "server" / "host.json").read_text())["usage"]
+    rows = printed(cli.print_host, w)
+    assert rows[2] == ["cpu", "use:", "187.5%", "of", "400%"]
+    assert rows[3] == "memory: 14.9GiB of 61.7GiB used (24.1%), swap 0B of 30.9GiB".split()
+    assert rows[4:7] == [["disks"], ["disk", "read", "write"], ["nvme0n1", "4.0KiB/s", "1.0MiB/s"]]
 
 
 def test_a_host_without_a_memory_bus_shows_a_dash():
