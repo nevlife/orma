@@ -1,0 +1,9 @@
+[Unit]
+Description=orma-relay, this user's orma-collectd on the network (mDNS _orma._tcp)
+
+[Service]
+ExecStart=@CMAKE_INSTALL_PREFIX@/bin/orma-relay
+# orma-relay starts orma-collectd through its user unit; link that unit too.
+
+[Install]
+WantedBy=default.target
