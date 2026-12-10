@@ -98,10 +98,12 @@ function tag(kind, name) { return `<span class="tag ${kind}">${kind}</span>${esc
 function nodeName(n) { return n.startsWith("/") ? n.slice(1) : n; }
 
 document.getElementById("info").textContent = `${I.host}, CPU ${I.cpus}개, 커널 ${I.kernel} | 기록 ${I.seconds} s (${wall(0)} ~ ${wall(N - 1)}), 종료 사유 ${I.end} | 수집 방식 ${I.method}, 종류 ${I.kind} | 이벤트 ${I.events}개, 유실 ${I.lost}개 | 찾지 못한 수집 지점: ${I.missing.join(", ") || "없음"}`;
-const SYS = { cpu: [`관측 process CPU 합 (최대 ${I.cpus * 100} %)`, "%"], clock: ["CPU 클럭 평균", "MHz"], temp: ["최고 온도", "C"],
+const SYS = { "host:cpu_all": [`호스트 전체 CPU (최대 ${I.cpus * 100} %)`, "%", I.cpus * 100], "host:mem": ["메모리 사용", "%", 100],
+  "host:disk_read": ["디스크 읽기", "MiB/s"], "host:disk_write": ["디스크 쓰기", "MiB/s"],
+  cpu: [`관측 process CPU 합 (최대 ${I.cpus * 100} %)`, "%"], clock: ["CPU 클럭 평균", "MHz"], temp: ["최고 온도", "C"],
   "host:rx": ["네트워크 수신", "Mbit/s"], "host:tx": ["네트워크 송신", "Mbit/s"], collectd: ["orma-collectd CPU", "%"] };
 const GPU = { util: ["사용률", "%"], mem: ["메모리 사용", "%"], clock: ["클럭", "MHz"], power: ["전력", "W"] };
-D.system.forEach(s => { const g = s.key.split(":"); [s.name, s.unit] = g[0] === "gpu" ? [`GPU ${g[1]} ${GPU[g[2]][0]}`, GPU[g[2]][1]] : SYS[s.key]; });
+D.system.forEach(s => { const g = s.key.split(":"); [s.name, s.unit, s.max] = g[0] === "gpu" ? [`GPU ${g[1]} ${GPU[g[2]][0]}`, GPU[g[2]][1]] : SYS[s.key]; });
 
 function canvas(cls) { const c = document.createElement("canvas"); if (cls) c.className = cls; return c; }
 function fit(c) {
@@ -236,14 +238,14 @@ function swatch(col) { return `<span class="sw" style="background:${col == null 
 
 // Line charts: scale on the left, time below, red bands for dips, the cursor with a dot on the value.
 const X0 = 54;
-function line(c, series, dips, unit, bare) {
+function line(c, series, dips, unit, bare, max) {
   const x0 = bare ? 0 : X0, [g, w0, h0] = fit(c), w = w0 - x0, h = h0 - (bare ? 0 : 16);
   const n = R.b - R.a, cw = w / n;
   g.fillStyle = "#d50000";
   (dips || []).forEach(i => { if (i >= R.a && i < R.b) g.fillRect(x0 + (i - R.a) * cw, 0, Math.max(1, cw), 5); });
   let top = 0;
   series.forEach(s => { if (s.values) for (let i = R.a; i < R.b; i++) { const v = s.values[i]; if (v != null && v > top) top = v; } });
-  top = top || 1;
+  top = max || top || 1;
   const y = v => h - 3 - v / top * (h - 14);
   if (!bare) {
     g.font = "12px system-ui"; g.fillStyle = "#333"; g.strokeStyle = "#e0e0e0"; g.textAlign = "right";
@@ -278,7 +280,7 @@ function strip(c, values, colors) {
   if (hover != null && hover >= R.a && hover < R.b) { const x = X0 + (hover - R.a + 0.5) * cw; g.strokeStyle = "#000"; g.lineWidth = 2; g.strokeRect(x - cw / 2 - 1, 0, Math.max(cw, 2) + 2, h0); }
 }
 
-// Chart rows: {head}, {how}, {who (html)}, a line {name (html), unit, series, value(i)} or a strip {name, strip, colors, names}.
+// Chart rows: {head}, {how}, {who (html)}, a line {name (html), unit, max (the scale top, if fixed), series, value(i)} or a strip {name, strip, colors, names}.
 function charts(parent, rows, dips) {
   const list = [];
   rows.forEach(r => {
@@ -301,13 +303,13 @@ function charts(parent, rows, dips) {
   redraws.push(() => list.forEach(({ c, v, r }) => {
     if (!c.isConnected || c.offsetParent === null) return;
     if (r.strip) { strip(c, r.strip, r.colors); v.textContent = hover == null ? "" : r.names[r.strip[hover]]; return; }
-    line(c, r.series, dips, r.unit);
+    line(c, r.series, dips, r.unit, false, r.max);
     v.textContent = hover == null ? "" : r.value ? r.value(hover) : `${fmt(r.series[0].values[hover])} ${r.unit}`;
   }));
 }
 
 // 1. System.
-charts(document.getElementById("system"), D.system.map(s => ({ name: esc(s.name), unit: s.unit, series: [{ values: s.values }] })), []);
+charts(document.getElementById("system"), D.system.map(s => ({ name: esc(s.name), unit: s.unit, max: s.max, series: [{ values: s.values }] })), []);
 
 // 2. Processes.
 heat("procwrap", "procs", D.processes.map(p => ({ label: esc(p.name), values: p.cpu, p })), cpuColor, (r, i) => {

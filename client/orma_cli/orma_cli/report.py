@@ -116,6 +116,15 @@ class Recording:
         if net:
             self.put("host:rx", sum(n.get("rx_bps") or 0 for n in net) * 8 / 1e6)
             self.put("host:tx", sum(n.get("tx_bps") or 0 for n in net) * 8 / 1e6)
+        usage = host.get("usage") or {}
+        self.put("host:cpu_all", usage.get("cpu_pct"))
+        m = usage.get("memory")
+        if m:
+            self.put("host:mem", (m["total_bytes"] - m["available_bytes"]) * 100 / m["total_bytes"])
+        disks = usage.get("disks", [])
+        if disks:
+            self.put("host:disk_read", sum(d["read_bps"] for d in disks) / 2**20)
+            self.put("host:disk_write", sum(d["write_bps"] for d in disks) / 2**20)
         self.put("host:cpu_sum", sum(p["cpu_pct"] or 0 for p in w["processes"]))
         self.put("orma:collectd", w["agent"]["collectd"]["cpu_pct"])
 
@@ -292,6 +301,11 @@ def page_data(rec, meta):
         )
     topics.sort(key=lambda t: (not t["periodic"], -len(t["dips"]), t["name"]))
     system = [
+        {"key": key, "values": rec.get(key)}
+        for key in ("host:cpu_all", "host:mem")
+        if any(v is not None for v in rec.get(key))
+    ]
+    system += [
         {"key": "cpu", "values": rec.get("host:cpu_sum")},
         {"key": "clock", "values": rec.get("host:cpu_mhz")},
         {"key": "temp", "values": rec.get("host:temp")},
@@ -299,7 +313,7 @@ def page_data(rec, meta):
     for key in sorted(k for k in rec.series if k.startswith("gpu:")):
         if any(v is not None for v in rec.get(key)):
             system.append({"key": key, "values": rec.get(key)})
-    for key in ("host:rx", "host:tx"):
+    for key in ("host:disk_read", "host:disk_write", "host:rx", "host:tx"):
         if key in rec.series:
             system.append({"key": key, "values": rec.get(key)})
     system.append({"key": "collectd", "values": rec.get("orma:collectd")})
