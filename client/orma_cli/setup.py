@@ -15,7 +15,7 @@ setup(
             ["environment/orma-argcomplete.bash", "environment/orma-argcomplete.zsh"],
         ),
     ],
-    install_requires=["setuptools"],
+    install_requires=["setuptools", "argcomplete"],
     zip_safe=True,
     maintainer="nevlife",
     maintainer_email="nevlife000720@gmail.com",
