@@ -18,5 +18,7 @@ setup(
     description="The orma GUI as an rqt plugin.",
     license="MIT",
     extras_require={"test": ["pytest"]},
-    entry_points={"console_scripts": ["rqt_orma = rqt_orma.plugin:main"]},
+    entry_points={
+        "console_scripts": ["rqt_orma = rqt_orma.plugin:main", "orma-app = rqt_orma.app:main"]
+    },
 )
