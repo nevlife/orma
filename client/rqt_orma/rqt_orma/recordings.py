@@ -105,7 +105,7 @@ class RecordForm(QWidget):
     """The options of `orma record`, one widget each, filled with the values a recording takes
     when left alone; every one shown is sent."""
 
-    def __init__(self, processes, parent=None):
+    def __init__(self, processes, remote, parent=None):
         super().__init__(parent)
         form = QFormLayout(self)
         self.method = choice(("auto", "uprobe", "preload", "lttng"))
@@ -134,12 +134,15 @@ class RecordForm(QWidget):
         form.addRow("Exclude regex (--exclude)", self.exclude)
         self.kind = choice(("events", "windows"))
         form.addRow("Kind (--kind)", self.kind)
-        self.dir = QLineEdit(os.path.expanduser("~"))
-        browse = QPushButton("Browse...")
-        browse.clicked.connect(self._browse)
+        # On another host the directory is that host's: no file dialog, and the default there.
+        self.dir = QLineEdit("" if remote else os.path.expanduser("~"))
+        self.dir.setPlaceholderText("absolute path on the host; empty for its default")
         row = QHBoxLayout()
         row.addWidget(self.dir)
-        row.addWidget(browse)
+        if not remote:
+            browse = QPushButton("Browse...")
+            browse.clicked.connect(self._browse)
+            row.addWidget(browse)
         form.addRow("Directory (-o)", row)
         self.name = QLineEdit(time.strftime("orma_%Y%m%d_%H%M%S"))
         form.addRow("Name (--name)", self.name)
@@ -202,10 +205,10 @@ class RecordForm(QWidget):
 
 
 class RecordDialog(QDialog):
-    def __init__(self, processes, parent=None):
+    def __init__(self, processes, remote, parent=None):
         super().__init__(parent)
         self.setWindowTitle("New recording")
-        self.form = RecordForm(processes)
+        self.form = RecordForm(processes, remote)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Ok).setText("Start recording")
         buttons.accepted.connect(self.accept)
@@ -231,6 +234,7 @@ class RecordingsView(QWidget):
         self.recordings = {}
         self.processes = []
         self.dialog = None
+        self.remote = False
         self.table = make_table(LIST_HEADS)
         self.table.itemSelectionChanged.connect(self._selection)
         self.start_button = QPushButton("New recording...")
@@ -293,7 +297,7 @@ class RecordingsView(QWidget):
         self.stop_button.setEnabled(connected and r is not None and r["state"] == "recording")
 
     def open_form(self):
-        self.dialog = RecordDialog(self.processes, self)
+        self.dialog = RecordDialog(self.processes, self.remote, self)
         self.dialog.accepted.connect(lambda: self.start(self.dialog.fields))
         self.dialog.open()
 

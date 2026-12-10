@@ -1,14 +1,16 @@
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import time
 
 import orma_client
 import pytest
-from conftest import HERE, PACKAGE, Fake, golden, wait_for, without_id
+from conftest import HERE, ORMA, PACKAGE, Fake, golden, wait_for, without_id
 from python_qt_binding.QtCore import Qt
+from rqt_orma import monitor
 from rqt_orma.graph import hops
 from rqt_orma.monitor import MonitorView
 
@@ -613,3 +615,45 @@ def test_only_the_tab_in_view_is_filled(app):
     assert monitor.tree.topLevelItemCount() and monitor.topics.rowCount() == 0
     monitor.setCurrentWidget(monitor.topics)
     assert monitor.topics.rowCount() == len(w["topics"])
+
+
+def test_another_host_through_orma_relay(app, fake):
+    """A host chosen by address is reached through its orma-relay; its recordings' directory is
+    that host's, and the local load average is not shown as its own."""
+    from rqt_orma.recordings import RecordForm
+    from rqt_orma.widget import OrmaWidget
+
+    subprocess.run(
+        ["cargo", "build", "--release", "--locked", "-p", "orma-relay"], cwd=ORMA, check=True
+    )
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    relay = subprocess.Popen([ORMA / "target/release/orma-relay", "--no-mdns", "--port", str(port)])
+    widget = OrmaWidget(local=False)
+    try:
+        assert widget.conn.client is None, "no host chosen, nothing to connect to"
+        assert widget.collectd.text.text() == "orma-collectd: choose a host"
+
+        def listening():
+            with socket.socket() as s:
+                return s.connect_ex(("127.0.0.1", port)) == 0
+
+        wait_for(listening)
+        widget.set_address(f"127.0.0.1:{port}")
+        wait_for(lambda: widget.window_msg is not None)
+        assert widget.collectd.text.text().startswith(
+            f"orma-collectd at 127.0.0.1:{port}: connected"
+        )
+        assert fake.ops()[:2] == ["hello", "subscribe"]
+        assert not widget.monitor.host.local and widget.recordings.remote
+        assert widget.host.currentData() == f"127.0.0.1:{port}"
+        rows = dict(monitor.system_rows(widget.window_msg, widget.monitor.host.local))
+        assert "load" not in rows and "memory" not in rows
+        form = RecordForm([], remote=True)
+        assert form.dir.text() == ""
+    finally:
+        widget.shutdown()
+        widget.deleteLater()
+        relay.kill()
+        relay.wait()

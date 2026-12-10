@@ -581,3 +581,40 @@ orma-collectd 없이 콜백 표만 보는 경우에 사용한다. 서비스와 �
 ```bash
 sudo install/orma_daemon/bin/ormad --pid PID [--interval 1]
 ```
+
+## 12. 다른 컴퓨터에서 보기(orma-relay)
+
+다른 컴퓨터의 rqt_orma에서 이 호스트의 orma를 본다. 같은 망의 여러 호스트를 한 창에 나란히 표시한다.
+
+보이는 호스트에서:
+
+```bash
+orma-relay [--name NAME] [--port 7470] [--no-mdns]
+```
+
+보는 컴퓨터에서(ROS가 있으면):
+
+```bash
+orma-ui
+```
+
+위쪽 `host` 칸에서 호스트를 고른다. 여러 호스트를 보려면 rqt의 Plugins 메뉴에서 orma를 한 번 더 열고 다른 호스트를 고른다. 고른 호스트는 rqt perspective에 저장된다.
+
+보는 컴퓨터에 ROS가 없으면(예: Mac):
+
+```bash
+pip install PySide6 zeroconf argcomplete
+git clone https://github.com/nevlife/orma.git
+PYTHONPATH=orma/client/orma_cli:orma/client/rqt_orma python3 -m rqt_orma.app [ADDRESS[:PORT] ...]
+```
+
+`Add host`로 view를 더하고, view마다 호스트를 고른다. Graph 탭은 ROS의 `rqt_graph`가 필요해 표시되지 않는다.
+
+| 항목 | 동작 |
+| --- | --- |
+| 호스트 찾기 | orma-relay가 mDNS(`_orma._tcp`)로 알린다. 같은 서브넷의 호스트가 `host` 목록에 나온다(zeroconf 필요). 다른 서브넷이나 VPN 너머의 호스트는 `주소:포트`를 입력한다 |
+| 중계 | orma-relay는 연결마다 그 호스트의 orma-collectd에 연결해 메시지를 그대로 전달한다. orma-collectd가 없으면 시작한다 |
+| 기능 | 로컬 연결과 같다. 선택, 기록 시작과 중지, 상세 보기가 가능하다 |
+| 기록 디렉터리 | 그 호스트의 절대 경로를 입력한다. 비우면 그 호스트의 기본 디렉터리다 |
+| 인증 | 없다. 차량 내부망처럼 닫힌 망에서만 사용한다. 연결 가능한 누구나 기록을 시작하고 중지하는 것이 가능하다 |
+| 호스트 이름 | 기본은 호스트 이름이다. 여러 호스트의 이름이 같으면(예: `localhost`) `--name`으로 구별한다 |

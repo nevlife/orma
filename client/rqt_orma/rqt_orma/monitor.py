@@ -134,7 +134,7 @@ def engine_rows(w):
 
 
 def local_load():
-    """Load average and memory of this machine, which orma-collectd and this view share."""
+    """Load average and memory of this machine, when orma-collectd runs on it."""
     try:
         with open("/proc/loadavg") as f:
             load = " / ".join(f.read().split()[:3])
@@ -148,11 +148,11 @@ def local_load():
     return [("load", ["load average 1 / 5 / 15 min", load]), ("memory", ["memory used", memory])]
 
 
-def system_rows(w):
+def system_rows(w, local):
     host = cli.host_of(w)
     mhz = [m for m in host["cpu_mhz"] if m is not None]
     cpu = f"{min(mhz)} / {sum(mhz) / len(mhz):.0f} / {max(mhz)} MHz" if mhz else "-"
-    rows = local_load() + [("cpu", [f"CPU clock ({len(host['cpu_mhz'])})", cpu])]
+    rows = (local_load() if local else []) + [("cpu", [f"CPU clock ({len(host['cpu_mhz'])})", cpu])]
     bus = host.get("memory_bus")
     if bus is not None:
         gbps = bus.get("gbps")
@@ -201,6 +201,8 @@ def idle_interfaces(w):
 class HostView(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
+        # False when the window comes through orma-relay from another host.
+        self.local = True
         self.system = Readout(
             "System", [("", "UDP in / rcvbuf / sndbuf / no port"), ("", "000.0%, 00.0 GB/s")]
         )
@@ -219,7 +221,7 @@ class HostView(QWidget):
         layout.setColumnStretch(2, 1)
 
     def show_window(self, w):
-        self.system.set_rows(system_rows(w))
+        self.system.set_rows(system_rows(w, self.local))
         self.thermal.set_rows(thermal_rows(w))
         self.net.set_rows(net_rows(w))
         self.idle.setText(idle_interfaces(w))
