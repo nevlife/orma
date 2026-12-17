@@ -61,6 +61,8 @@ pub struct Seen {
     pub futex: Sel,
     pub chains: Vec<ChainSpec>,
     pub latest_nodes: Vec<String>,
+    /// What each window lists as its chains.
+    pub window_chains: Vec<Chain>,
 }
 
 /// An `Ingest` that only counts, the stand-in for `WP3b`'s model.
@@ -83,6 +85,7 @@ impl Ingest for Counting {
         Window {
             processes: seen.processes.clone(),
             nodes: seen.nodes.clone(),
+            chains: seen.window_chains.clone(),
             ..empty_window(t_mono_ns, t_real_ns, window_ns)
         }
     }

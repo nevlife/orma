@@ -1,9 +1,10 @@
-//! Chains measured end to end over the topics the user names (design 20.6), and the checks of
-//! the chain and latest-node settings that the server and `orma analyze` share.
+//! Chains measured end to end over the topics the user names (design 20.6), their early
+//! deadline miss checks (20.14), and the checks of the chain and latest-node settings that the
+//! server and `orma analyze` share.
 
 use std::collections::{HashMap, VecDeque};
 
-use orma_proto::msg::{Chain, ChainMode, ChainSpec};
+use orma_proto::msg::{Chain, ChainEarly, ChainMode, ChainSpec, EarlyStage};
 use regex::Regex;
 
 use super::lat::LatAcc;
@@ -14,10 +15,22 @@ use super::stamp::AGE_MAX_NS;
 pub type Origins = Vec<(usize, u64)>;
 
 pub fn check(chains: &[ChainSpec]) -> Result<(), String> {
-    match chains.iter().find(|c| c.topics.len() < 2) {
-        Some(c) => Err(format!("chain {:?} needs at least two topics", c.name)),
-        None => Ok(()),
+    for c in chains {
+        if c.topics.len() < 2 {
+            return Err(format!("chain {:?} needs at least two topics", c.name));
+        }
+        if let Some(d) = &c.deadline
+            && d.constraints_ns.len() != c.topics.len() - 1
+        {
+            return Err(format!(
+                "chain {:?} has {} stages but {} constraints",
+                c.name,
+                c.topics.len() - 1,
+                d.constraints_ns.len()
+            ));
+        }
     }
+    Ok(())
 }
 
 /// `latest_nodes` as regular expressions over whole node names.
@@ -39,6 +52,9 @@ struct ChainWin {
     e2e: LatAcc,
     steps: Vec<LatAcc>,
     broken: u64,
+    /// One per stage when the chain has a deadline.
+    early: Vec<EarlyStage>,
+    misses: u64,
 }
 
 #[derive(Default)]
@@ -129,46 +145,75 @@ impl Chains {
         }
     }
 
-    /// A lineage publish on `topics[k]`, `k > 0`, with the origin it reached or none.
+    /// A lineage publish on `topics[k]` with the origin it reached or none.
     pub fn step(&mut self, chain: usize, k: usize, t: u64, origin: Option<u64>) {
         let last = self.specs[chain].topics.len() - 1;
+        let Some(o) = origin else {
+            self.win[chain].broken += 1;
+            return;
+        };
+        let elapsed = t.saturating_sub(o);
+        self.reached(chain, k, elapsed);
+        if k > 0 {
+            let w = &mut self.win[chain];
+            w.steps[k - 1].add(elapsed);
+            if k == last {
+                w.e2e.add(elapsed);
+            }
+        }
+    }
+
+    /// One instance's publish on `topics[k]`, `elapsed` after its source's: the start of stage
+    /// `k`, checked against its constraint, or on the last topic the end, against the deadline.
+    /// One comparison: the constraints were computed offline.
+    fn reached(&mut self, chain: usize, k: usize, elapsed: u64) {
+        let Some(d) = &self.specs[chain].deadline else {
+            return;
+        };
         let w = &mut self.win[chain];
-        match origin {
-            Some(o) => {
-                w.steps[k - 1].add(t.saturating_sub(o));
-                if k == last {
-                    w.e2e.add(t.saturating_sub(o));
+        match w.early.get_mut(k) {
+            Some(s) => {
+                if i64::try_from(elapsed).unwrap_or(i64::MAX) > s.constraint_ns {
+                    s.alarms += 1;
+                    s.worst_ns = s.worst_ns.max(Some(elapsed));
                 }
             }
-            None => w.broken += 1,
+            None => {
+                if elapsed > d.deadline_ns {
+                    w.misses += 1;
+                }
+            }
         }
     }
 
     /// A publish on `topics[k]` of a `first` chain; the source's time when it is a step.
     pub fn first(&mut self, chain: usize, k: usize, t: u64) -> Option<u64> {
         let last = self.specs[chain].topics.len() - 1;
-        let w = &mut self.win[chain];
-        let run = &mut self.runs[chain];
         if k == 0 {
-            if run.is_some() {
-                w.broken += 1;
+            if self.runs[chain].is_some() {
+                self.win[chain].broken += 1;
             }
-            *run = Some(Run {
+            self.runs[chain] = Some(Run {
                 t0: t,
                 next: 1,
                 last: t,
             });
+            self.reached(chain, 0, 0);
             return None;
         }
-        let r = run.as_mut().filter(|r| r.next == k && t > r.last)?;
+        let r = self.runs[chain]
+            .as_mut()
+            .filter(|r| r.next == k && t > r.last)?;
         let t0 = r.t0;
-        w.steps[k - 1].add(t - t0);
         r.next += 1;
         r.last = t;
+        let w = &mut self.win[chain];
+        w.steps[k - 1].add(t - t0);
         if k == last {
             w.e2e.add(t - t0);
-            *run = None;
+            self.runs[chain] = None;
         }
+        self.reached(chain, k, t - t0);
         Some(t0)
     }
 
@@ -184,6 +229,11 @@ impl Chains {
                 e2e: w.e2e.lat(),
                 steps: w.steps.iter().map(LatAcc::lat).collect(),
                 broken: w.broken,
+                early: s.deadline.as_ref().map(|d| ChainEarly {
+                    deadline_ns: d.deadline_ns,
+                    misses: w.misses,
+                    stages: w.early.clone(),
+                }),
             })
             .collect()
     }
@@ -194,6 +244,16 @@ impl Chains {
             .iter()
             .map(|s| ChainWin {
                 steps: vec![LatAcc::default(); s.topics.len() - 1],
+                early: s
+                    .deadline
+                    .iter()
+                    .flat_map(|d| &d.constraints_ns)
+                    .map(|&c| EarlyStage {
+                        constraint_ns: c,
+                        alarms: 0,
+                        worst_ns: None,
+                    })
+                    .collect(),
                 ..ChainWin::default()
             })
             .collect();

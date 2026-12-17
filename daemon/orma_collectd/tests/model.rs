@@ -1925,6 +1925,7 @@ fn chain(name: &str, topics: &[&str], mode: ChainMode) -> ChainSpec {
             .map(std::string::ToString::to_string)
             .collect(),
         mode,
+        deadline: None,
     }
 }
 
@@ -2035,6 +2036,92 @@ fn first_chains_take_the_next_publish_and_a_restart_breaks_the_run() {
     assert_eq!((s0.n, s0.max_ns), (2, 10 * MS));
     let e2e = c.e2e.clone().unwrap();
     assert_eq!((e2e.n, e2e.max_ns, e2e.mean_ns), (2, 30 * MS, 19 * MS));
+}
+
+fn with_deadline(mut spec: ChainSpec, deadline_ms: u64, constraints_ms: &[i64]) -> ChainSpec {
+    spec.deadline = Some(ChainDeadline {
+        deadline_ns: deadline_ms * MS,
+        constraints_ns: constraints_ms.iter().map(|c| c * MS as i64).collect(),
+    });
+    spec
+}
+
+fn stages(c: &Chain) -> Vec<(i64, u64, Option<u64>)> {
+    let e = c.early.as_ref().unwrap();
+    e.stages
+        .iter()
+        .map(|s| (s.constraint_ns, s.alarms, s.worst_ns))
+        .collect()
+}
+
+/// Steps 2, 10, 20 ms: a constraint below zero alarms on each source publish, the start of
+/// stage 1 on its constraint is not late, stage 2 is late in all nine instances, and every end
+/// is after the deadline. The `/c` that reached no source is not checked.
+#[test]
+fn lineage_chains_check_each_stage_start_and_the_end() {
+    let mut h = H::offline();
+    let latest = orma_collectd::model::chain::latest_nodes(&["/d".into()]).unwrap();
+    let spec = chain("perception", &["/a", "/b", "/c", "/d"], ChainMode::Lineage);
+    h.m.set_flows(vec![with_deadline(spec, 19, &[-1, 2, 9])], latest);
+    pipeline(&mut h, 9);
+    h.publish(
+        300,
+        301,
+        T0 + 950 * MS,
+        0xb0,
+        0xb1,
+        9999,
+        wall(T0 + 949 * MS),
+    );
+    let w = h.window(T0 + W);
+    let c = &w.chains[0];
+    assert_eq!(
+        stages(c),
+        [
+            (-(MS as i64), 9, Some(0)),
+            (2 * MS as i64, 0, None),
+            (9 * MS as i64, 9, Some(10 * MS))
+        ]
+    );
+    assert_eq!(c.early.as_ref().unwrap().misses, 9);
+    let w = h.window(T0 + 2 * W);
+    assert_eq!(stages(&w.chains[0])[2].1, 0, "counts are per window");
+}
+
+/// Sources at 1, 100 and 200 ms; the runs from 1 and 200 end 8 and 30 ms after them, the one
+/// from 100 breaks. A constraint below zero alarms on every source publish.
+#[test]
+fn first_chains_check_each_stage_start_and_the_end() {
+    let mut h = H::offline();
+    let topics = ["/obstacle", "/trajectory", "/cmd"];
+    let react = with_deadline(chain("react", &topics, ChainMode::First), 20, &[0, 7]);
+    let tight = with_deadline(chain("tight", &topics, ChainMode::First), 20, &[-1, 30]);
+    let plain = chain("plain", &topics, ChainMode::First);
+    h.m.set_flows(vec![react, tight, plain], Vec::new());
+    first_mode(&mut h);
+    let w = h.window(T0 + W);
+    assert_eq!(
+        stages(&w.chains[0]),
+        [(0, 0, None), (7 * MS as i64, 1, Some(10 * MS))]
+    );
+    assert_eq!(w.chains[0].early.as_ref().unwrap().misses, 1);
+    assert_eq!(
+        stages(&w.chains[1]),
+        [(-(MS as i64), 3, Some(0)), (30 * MS as i64, 0, None)]
+    );
+    assert_eq!(w.chains[2].early, None);
+    assert_eq!((w.chains[0].count, w.chains[0].broken), (2, 1));
+}
+
+#[test]
+fn a_deadline_needs_a_constraint_per_stage() {
+    let spec = chain("p", &["/a", "/b", "/c"], ChainMode::Lineage);
+    let err = orma_collectd::model::chain::check(&[with_deadline(spec.clone(), 10, &[1])]);
+    assert_eq!(
+        err.unwrap_err(),
+        "chain \"p\" has 2 stages but 1 constraints"
+    );
+    assert!(orma_collectd::model::chain::check(&[with_deadline(spec, 10, &[1, 2])]).is_ok());
 }
 
 #[test]

@@ -858,6 +858,21 @@ def cmd_analyze(args):
     os.execvp("orma-analyze", ["orma-analyze", os.path.abspath(args.dir)] + chains)
 
 
+def cmd_deadline(args):
+    from orma_cli import deadline
+
+    if args.deadline_ms <= 0 or args.bin_us <= 0:
+        raise OrmaError("--deadline-ms and --bin-us must be above 0")
+    args.deadline_ns = round(args.deadline_ms * 1e6)
+    args.bin_ns = args.bin_us * 1000
+    try:
+        return (
+            deadline.build(args) if args.deadline_command == "build" else deadline.evaluation(args)
+        )
+    except ValueError as e:
+        raise OrmaError(str(e)) from None
+
+
 def cmd_report(args):
     from orma_cli import report
 
@@ -1044,6 +1059,15 @@ def chain_arg(text):
         raise argparse.ArgumentTypeError(str(e)) from None
 
 
+def chain_file(path):
+    """The chains of an `orma deadline build` file."""
+    try:
+        with open(path) as f:
+            return json.load(f)["chains"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise argparse.ArgumentTypeError(f"{path}: {e}") from None
+
+
 def add_monitor_options(p, chains=True):
     p.add_argument("--gpu", action="store_const", const=True, help="CUDA driver calls")
     p.add_argument("--dds", action="store_const", const=True, help="DDS write calls")
@@ -1058,6 +1082,14 @@ def add_monitor_options(p, chains=True):
         action="append",
         metavar="NAME=T1,T2,...[:first]",
         help="an end-to-end chain over these topics; replaces the chains",
+    )
+    p.add_argument(
+        "--chain-file",
+        dest="chains",
+        type=chain_file,
+        action="extend",
+        metavar="FILE",
+        help="chains with a deadline, from orma deadline build",
     )
     p.add_argument(
         "--latest-node",
@@ -1247,6 +1279,32 @@ def parser():
     a.add_argument("dir")
     a.add_argument("--chain", action="append", default=[], metavar="NAME=T1,T2,...[:first]")
     a.set_defaults(run=cmd_analyze)
+
+    x = sub.add_parser("deadline", help="early deadline miss constraints of a chain")
+    dsub = x.add_subparsers(dest="deadline_command", required=True)
+    for name, text in (
+        ("build", "the stage constraints, as a file for record --chain-file"),
+        ("eval", "early alarms on held-out instances, per threshold"),
+    ):
+        d = dsub.add_parser(name, help=text)
+        d.add_argument("csv", metavar="CHAINS_CSV", help="analysis/chains.csv of orma analyze")
+        d.add_argument("--chain", type=chain_arg, required=True, metavar="NAME=T1,T2,...[:first]")
+        d.add_argument("--deadline-ms", type=float, required=True, metavar="MS")
+        d.add_argument("--bin-us", type=int, default=100, metavar="US", help="default 100")
+        d.set_defaults(run=cmd_deadline)
+    build, evaluate = dsub.choices["build"], dsub.choices["eval"]
+    build.add_argument("--threshold", required=True, metavar="TH|MIN-MAX:job|MIN-MAX:time")
+    build.add_argument("-o", dest="output", required=True, metavar="FILE")
+    evaluate.add_argument(
+        "--threshold",
+        dest="thresholds",
+        action="append",
+        required=True,
+        metavar="TH|MIN-MAX:job|MIN-MAX:time",
+    )
+    evaluate.add_argument(
+        "--train", type=float, default=0.5, metavar="SHARE", help="built on, default 0.5"
+    )
 
     x = sub.add_parser("report", help="one HTML page of a recording: summary, tails, timeline")
     x.add_argument("dir")

@@ -1245,7 +1245,7 @@ impl Model {
                 if let Some(o) = origin {
                     origins.push((c, o));
                 }
-                if k > 0 && fresh {
+                if fresh {
                     self.chains.step(c, k, t, origin);
                 }
                 origin.filter(|_| k > 0 && fresh)

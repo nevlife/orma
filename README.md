@@ -10,7 +10,7 @@ orma는 ROS 2 시스템의 트레이싱과 모니터링 도구다. flux를 사�
 | --- | --- | --- |
 | 모니터링 | 토픽과 flux 채널의 빈도, latency, 손실, 콜백 실행 시간, 노드별 CPU, 장비 상태 | `orma node`, `orma topic`, `orma span`, `orma top`, rqt 플러그인 |
 | 트레이싱 | 메시지가 늦어진 구간(transport, wakeup, dispatch, callback, scheduling) | `orma record`, `orma analyze` |
-| chain, 반응 시간 | 토픽 순서의 단계별 latency와 e2e, 테스트 메시지에 대한 첫 출력까지의 시간 | `orma record --chain`, `orma analyze --chain`, `orma react`, rqt |
+| chain, 반응 시간 | 토픽 순서의 단계별 latency와 e2e, 단계별 조기 deadline miss 탐지, 테스트 메시지에 대한 첫 출력까지의 시간 | `orma record --chain`, `orma analyze --chain`, `orma deadline`, `orma react`, rqt |
 | 경보 | window마다 임계값 규칙 검사, `/diagnostics` 발행 | `orma_diagnostics` 노드 |
 
 - ROS 토픽과 flux 채널을 같은 latency 구간으로 측정한다.

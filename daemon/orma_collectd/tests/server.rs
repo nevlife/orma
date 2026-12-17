@@ -677,6 +677,7 @@ fn chain_of(name: &str, topics: &[&str]) -> ChainSpec {
             .map(std::string::ToString::to_string)
             .collect(),
         mode: ChainMode::Lineage,
+        deadline: None,
     }
 }
 
@@ -737,6 +738,60 @@ fn chains_and_latest_nodes_are_checked_and_reach_the_model() {
     );
     c.stop(&id);
     until(|| server.seen.0.lock().unwrap().chains.len() == 1);
+}
+
+/// A window whose chain has alarms on stage 1 only: one `chain_early_miss` line names it.
+#[test]
+fn early_alarms_in_a_window_become_event_lines() {
+    let dir = scratch("early");
+    let server = Server::start(&dir, config(&dir));
+    let stage = |constraint_ns, alarms, worst_ns| EarlyStage {
+        constraint_ns,
+        alarms,
+        worst_ns,
+    };
+    server.seen.0.lock().unwrap().window_chains = vec![Chain {
+        name: "plan".into(),
+        mode: ChainMode::First,
+        topics: vec!["/a".into(), "/b".into(), "/c".into()],
+        count: 4,
+        e2e: None,
+        steps: vec![None, None],
+        broken: 0,
+        early: Some(ChainEarly {
+            deadline_ns: 30_000_000,
+            misses: 2,
+            stages: vec![stage(0, 0, None), stage(12_000_000, 2, Some(15_500_000))],
+        }),
+    }];
+    let mut c = server.client("orma");
+    c.request(ClientOp::Subscribe {
+        streams: vec![Stream::Window, Stream::EventLine],
+    })
+    .unwrap();
+    c.until(|m| matches!(m, ServerMessage::EventLine(l) if l.kind == "chain_early_miss"));
+    let line = c
+        .lines
+        .iter()
+        .find(|l| l.kind == "chain_early_miss")
+        .unwrap();
+    assert_eq!(line.level, Level::Warn);
+    assert_eq!(
+        line.text,
+        "chain plan stage 1 (/b -> /c): 2 started more than 12000.0 us after the source, \
+         the latest at 15500.0 us; deadline 30000.0 us"
+    );
+    c.until(|m| matches!(m, ServerMessage::Window(_)));
+    let lines = c
+        .lines
+        .iter()
+        .filter(|l| l.kind == "chain_early_miss")
+        .count();
+    assert_eq!(
+        lines,
+        c.windows.len(),
+        "one line per window, none for stage 0"
+    );
 }
 
 #[test]
