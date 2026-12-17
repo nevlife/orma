@@ -214,6 +214,8 @@ def start_record(fake):
     process = subprocess.Popen(orma("record"), stdout=subprocess.PIPE, text=True)
     assert process.stdout.readline() == "recording r-fake-1 in /tmp/r-fake-1\n"
     assert process.stdout.readline().startswith("r-fake-1 0s 0B events")
+    event = json.loads((GOLDEN / "server" / "event_line.json").read_text())
+    assert process.stdout.readline() == f"[warn] {event['kind']}: {event['text']}\n"
     return process
 
 
@@ -232,7 +234,7 @@ def test_record_ctrl_c_stops(fake, env, capsys):
     ops = [without_id(r) for r in fake.requests()]
     assert ops[1:] == [
         {"op": "record_start"},
-        {"op": "subscribe", "streams": ["state", "window"]},
+        {"op": "subscribe", "streams": ["state", "window", "event_line"]},
         {"op": "record_stop", "record_id": "r-fake-1"},
         {"op": "record_show", "record_id": "r-fake-1"},
         {"op": "bye"},

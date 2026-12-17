@@ -299,7 +299,7 @@ window 381  1s
 orma record [--pid PID]... [--method M] [--kind events|windows] [options]
 ```
 
-- foreground에서는 window마다 상태를 한 줄 출력한다. Ctrl-C를 누르면 기록을 멈추고, 마무리한 뒤 검증 표를 출력한다.
+- foreground에서는 window마다 상태를 한 줄 출력하고, 기록 중에 나온 경고와 오류(이벤트 손실, 조기 deadline miss 등)도 출력한다. Ctrl-C를 누르면 기록을 멈추고, 마무리한 뒤 검증 표를 출력한다.
 - 기록은 orma-collectd가 보유하므로, 터미널을 닫거나 클라이언트가 죽어도 기록은 한도까지 계속된다.
 - `--no-follow`를 주면 시작한 뒤 즉시 반환한다.
 
@@ -470,7 +470,7 @@ orma record --max-duration 600 --chain-file plan.json
 
 - `--chain-file`로 준 chain은 orma-collectd가 chain 토픽의 발행마다 단계의 시작을 제한과 비교한다.
 - window의 `chains[].early`에 deadline, deadline을 넘긴 instance 수(`misses`), 단계별 제한, 경보 수(`alarms`), 가장 늦은 시작(`worst_ns`)이 실린다.
-- 경보가 있던 단계마다 window당 `chain_early_miss` event line 하나가 나온다.
+- 경보가 있던 단계마다 window당 `chain_early_miss` event line 하나가 나온다. `orma record`가 기록 중에 출력한다. `--no-follow`로 시작한 기록의 경보는 `windows.jsonl`의 `chains[].early`에서 본다.
 
 제약:
 

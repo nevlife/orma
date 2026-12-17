@@ -504,6 +504,10 @@ def select(c, args, options=(), **names):
     )
 
 
+def print_event(m):
+    print(f"[{m['level']}] {m['kind']}: {m['text']}", flush=True)
+
+
 def watch(c, show):
     """Each window's header, then what `show` prints of it or `none`, until Ctrl-C."""
     try:
@@ -517,7 +521,7 @@ def watch(c, show):
                     show(m)
                 print(out.getvalue() or "  none\n")
             elif m["type"] == "event_line":
-                print(f"[{m['level']}] {m['kind']}: {m['text']}")
+                print_event(m)
             sys.stdout.flush()
     except KeyboardInterrupt:
         return 0
@@ -786,10 +790,13 @@ def recording(state, record_id):
 
 
 def wait_end(c, record_id, status):
-    """Until the recording leaves `recording`, or leaves the state after being in it."""
+    """Until the recording leaves `recording`, or leaves the state after being in it. Prints the
+    warnings and errors meanwhile."""
     seen = False
     while True:
         m = c.next_message()
+        if m["type"] == "event_line" and m["level"] != "info":
+            print_event(m)
         if m["type"] not in ("state", "window"):
             continue
         r = recording(c.state, record_id)
@@ -816,7 +823,7 @@ def cmd_record(args):
         print(f"recording {record_id} in {reply['dir']}", flush=True)
         if args.no_follow:
             return 0
-        c.request("subscribe", streams=["state", "window"])
+        c.request("subscribe", streams=["state", "window", "event_line"])
         try:
             r = wait_end(c, record_id, True)
         except KeyboardInterrupt:
