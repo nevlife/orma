@@ -283,6 +283,18 @@ pub fn flux_record_drop(ctx: ProbeContext) -> u32 {
     0
 }
 
+// held_drop(channel, slot, reason)
+#[uprobe]
+pub fn flux_held_drop(ctx: ProbeContext) -> u32 {
+    let ev = orma_ev_flux_held_drop {
+        channel: a(&ctx, 0),
+        slot: w(&ctx, 1),
+        reason: w(&ctx, 2) as i32,
+    };
+    hot(ORMA_EV_FLUX_HELD_DROP, &ev);
+    0
+}
+
 // gpu_wedged(result): once per process, so it rides with the discovery probes.
 #[uprobe]
 pub fn flux_gpu_wedged(ctx: ProbeContext) -> u32 {

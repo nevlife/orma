@@ -1,6 +1,8 @@
 //! One record at a time, in time order.
 
-use orma_common::events::{ORMA_FLUX_CLAIM_BACKPRESSURE, ORMA_FLUX_LOAN_TOO_LARGE};
+use orma_common::events::{
+    ORMA_FLUX_CLAIM_BACKPRESSURE, ORMA_FLUX_HELD_DROP_NO_SLOT, ORMA_FLUX_LOAN_TOO_LARGE,
+};
 use orma_common::shm::*;
 use orma_proto::msg::{Aggregate, DeliveryPath, FlowKind, Method, PublishAbi, Transport};
 
@@ -425,6 +427,14 @@ impl Model {
                     if result >= ORMA_FLUX_LOAN_TOO_LARGE {
                         *w.drop_publish.get_or_insert(0) += 1;
                     }
+                }
+            }
+            // As flux's own `dropped`: a callback that failed published nothing on purpose.
+            E::HeldDrop { channel, reason } => {
+                if reason == ORMA_FLUX_HELD_DROP_NO_SLOT
+                    && let Some(topic) = self.channels.get(&(pid, channel)).map(|c| c.topic)
+                {
+                    *self.flux_win(topic).drop_publish.get_or_insert(0) += 1;
                 }
             }
             E::GpuWedged { result } => self.proc_mut(pid).gpu_wedged = Some(result),

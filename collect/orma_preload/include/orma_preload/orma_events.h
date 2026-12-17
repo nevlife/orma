@@ -197,6 +197,9 @@
 // Once per process, when a sticky CUDA error wedges its GPU; a flux build before it has none.
 #define ORMA_EV_FLUX_GPU_WEDGED 144
 
+// A commit held for its callback's end was dropped; a flux build before it has none.
+#define ORMA_EV_FLUX_HELD_DROP 145
+
 #define ORMA_EV_SCHED_SWITCH 192
 
 #define ORMA_EV_SCHED_WAKEUP 193
@@ -271,6 +274,10 @@
 #define ORMA_FLUX_REFUSED_FENCE 4
 
 #define ORMA_FLUX_REFUSED_GPU_WEDGED 5
+
+#define ORMA_FLUX_HELD_DROP_NO_SLOT 0
+
+#define ORMA_FLUX_HELD_DROP_CALLBACK_FAILED 1
 
 #define ORMA_FLUX_RECORD_CACHE_FULL 0
 
@@ -699,6 +706,12 @@ typedef struct orma_ev_flux_gpu_wedged {
   int32_t result;
   uint32_t pad;
 } orma_ev_flux_gpu_wedged;
+
+typedef struct orma_ev_flux_held_drop {
+  uint64_t channel;
+  uint32_t slot;
+  int32_t reason;
+} orma_ev_flux_held_drop;
 
 // `writer` is the DDS writer handle or object the call took.
 typedef struct orma_ev_dds_write {

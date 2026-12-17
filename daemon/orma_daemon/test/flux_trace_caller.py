@@ -20,6 +20,9 @@ V, U32, I32, U64, I64, S = (
     ctypes.c_char_p,
 )
 CH, EX, EP = 0xC4A1, 0xE7EC, 0xE4D0
+# flux passes nanoseconds; ormad reports the message's stamp word, nanosec above sec.
+STAMP_NS = 0x1234_0000_5678
+STAMP_WORD = STAMP_NS % 10**9 << 32 | STAMP_NS // 10**9
 # Each call: function, arguments, how many times, the payload fields ormad must report.
 CALLS = [
     (
@@ -47,22 +50,22 @@ CALLS = [
     ("loan_end", [V(CH), U32(3), I32(1)], 5, {"channel": CH, "slot": 3, "result": 1}),
     (
         "commit",
-        [V(CH), U64(77), U32(3), U64(4096), I32(1), U64(0x1234_0000_5678)],
+        [V(CH), U64(77), U32(3), U64(4096), I32(1), U64(STAMP_NS)],
         6,
         {
             "channel": CH,
             "ticket": 77,
             "nbytes": 4096,
-            "stamp": 0x1234_0000_5678,
+            "stamp": STAMP_WORD,
             "slot": 3,
             "woke": 1,
         },
     ),
     (
         "take",
-        [V(CH), U64(77), U32(3), U64(2), U64(0x1234_0000_5678)],
+        [V(CH), U64(77), U32(3), U64(2), U64(STAMP_NS)],
         7,
-        {"channel": CH, "ticket": 77, "lost": 2, "stamp": 0x1234_0000_5678, "slot": 3},
+        {"channel": CH, "ticket": 77, "lost": 2, "stamp": STAMP_WORD, "slot": 3},
     ),
     ("release", [V(CH), U64(77), I32(1)], 8, {"channel": CH, "ticket": 77, "held": 1}),
     ("refused", [V(CH), I32(4)], 9, {"channel": CH, "reason": 4}),
@@ -110,8 +113,9 @@ CALLS = [
         {"channel": CH, "ticket": 0, "count": 5, "reason": 0},
     ),
     ("gpu_wedged", [I32(700)], 1, {"result": 700}),
+    ("held_drop", [V(CH), U32(3), I32(1)], 15, {"channel": CH, "slot": 3, "reason": 1}),
 ]
-# A flux build from before GPU wedging has no gpu_wedged.
+# An older flux build has no gpu_wedged or no held_drop.
 CALLS = [c for c in CALLS if hasattr(lib, "flux_trace_" + c[0])]
 
 print(os.getpid(), flush=True)

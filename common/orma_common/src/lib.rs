@@ -166,6 +166,7 @@ mod plain {
         orma_ev_flux_py_ready,
         orma_ev_flux_record_drop,
         orma_ev_flux_gpu_wedged,
+        orma_ev_flux_held_drop,
         orma_ev_sched_switch,
         orma_ev_sched_wakeup,
         orma_ev_dds_write,

@@ -580,6 +580,8 @@ sequenceDiagram
 
 flux_bag recorder가 프레임을 bag에 쓰지 못하고 버리면 `flux_record_drop`이 나온다. orma는 이것을 기록 손실로 표시한다.
 
+콜백이 끝날 때까지 발행을 붙잡는 발행자(`commit_after_callback`)가 프레임을 버리면 `flux_held_drop(channel, slot, reason)`이 나온다. orma는 슬롯이 모자라 버린 것(`reason` 0)을 토픽의 publish drop으로 센다. 콜백이 실패해 버린 것(`reason` 1)은 세지 않는다. 이 함수가 없는 이전 flux build에서는 `probes_missing`에 남는다.
+
 sticky CUDA error가 프로세스의 GPU를 멈추면 `flux_gpu_wedged(result)`가 프로세스마다 한 번 나온다. `result`는 그 `CUresult`다.
 
 - 그 뒤 GPU 채널의 claim, loan, take는 `CLAIM_GPU_WEDGED`, `LOAN_GPU_WEDGED`, `REFUSED_GPU_WEDGED`로 실패하고, orma는 토픽의 publish drop으로 센다.

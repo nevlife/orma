@@ -294,6 +294,11 @@ fn layouts() -> Vec<Layout> {
             reason
         }),
         layout!(orma_ev_flux_gpu_wedged { result, pad }),
+        layout!(orma_ev_flux_held_drop {
+            channel,
+            slot,
+            reason
+        }),
         layout!(orma_ev_sched_switch {
             prev_state,
             next_tid,

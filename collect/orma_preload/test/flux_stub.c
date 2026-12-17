@@ -7,14 +7,14 @@
 #define TRACE __attribute__((visibility("default"), noinline))
 
 // Calls that reached each function, so that no two bodies are the same and get merged.
-static uint64_t counts[17];
+static uint64_t counts[18];
 
 #define BODY(tag) __atomic_fetch_add(&counts[tag], 1, __ATOMIC_RELAXED)
 
 TRACE uint64_t stub_calls(void)
 {
   uint64_t n = 0;
-  for (int i = 0; i < 17; i++) {
+  for (int i = 0; i < 18; i++) {
     n += counts[i];
   }
   return n;
@@ -140,6 +140,12 @@ TRACE void flux_trace_gpu_wedged(int32_t result)
   BODY(16);
 }
 
+TRACE void flux_trace_held_drop(const void * channel, uint32_t slot, int32_t reason)
+{
+  (void)channel, (void)slot, (void)reason;
+  BODY(17);
+}
+
 TRACE void stub_wedge(int32_t result)
 {
   flux_trace_gpu_wedged(result);
@@ -152,7 +158,7 @@ TRACE void stub_wedge(int32_t result)
 
 // First a pass of EX on entry 1 that delivers nothing. Each round: a wait and wake of EX, then its
 // callback on entry 1, which publishes and runs EX2's callback on entry 3 nested inside it. The
-// other functions once. 10 + 10 * rounds calls.
+// other functions once. 11 + 10 * rounds calls.
 TRACE void stub_run(int rounds)
 {
   flux_trace_channel_init(CH, 7, 8, "/flux.seg", 1, 4, 4096, 0);
@@ -177,4 +183,5 @@ TRACE void stub_run(int rounds)
   flux_trace_py_gil(0);
   flux_trace_py_ready(CH, 9);
   flux_trace_record_drop(CH, 0, 3, 0);
+  flux_trace_held_drop(CH, 1, 1);
 }

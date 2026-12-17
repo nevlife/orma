@@ -107,6 +107,7 @@ const FLUX: &[(&str, &[(&str, usize)])] = &[
         &[("channel", 8), ("ticket", 8), ("count", 4), ("reason", 4)],
     ),
     ("gpu_wedged", &[("result", 4), ("pad", 4)]),
+    ("held_drop", &[("channel", 8), ("slot", 4), ("reason", 4)]),
 ];
 
 /// The string fields of each flux event with strings, in record order.

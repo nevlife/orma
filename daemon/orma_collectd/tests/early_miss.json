@@ -1,0 +1,21 @@
+[
+  {
+    "deadline_ns": 10000000,
+    "constraints_ns": [0, 2000000, 5000000, 8000000],
+    "instances": [
+      {"steps_ns": [1000000, 3000000, 6000000, 9000000], "first_alarm": null, "miss": false},
+      {"steps_ns": [2000000, 5000000, 8000000, 10000000], "first_alarm": null, "miss": false},
+      {"steps_ns": [2000001, 3000000, 6000000, 10000000], "first_alarm": 1, "miss": false},
+      {"steps_ns": [1000000, 5000001, 9000000, 10000001], "first_alarm": 2, "miss": true},
+      {"steps_ns": [1000000, 3000000, 12000000, 13000000], "first_alarm": 3, "miss": true},
+      {"steps_ns": [1000000, 3000000, 6000000, 30000000], "first_alarm": null, "miss": true}
+    ]
+  },
+  {
+    "deadline_ns": 10000000,
+    "constraints_ns": [-1, 20000000, 20000000, 20000000],
+    "instances": [
+      {"steps_ns": [1000000, 2000000, 3000000, 4000000], "first_alarm": 0, "miss": false}
+    ]
+  }
+]
