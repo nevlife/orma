@@ -209,6 +209,14 @@ FLUX_POINT(
   orma_emit_flux_record_drop(&ev);
 }
 
+FLUX_POINT(
+  held_drop, ORMA_EV_FLUX_HELD_DROP, (const void * channel, uint32_t slot, int32_t reason),
+  (channel, slot, reason))
+{
+  orma_ev_flux_held_drop ev = {.channel = ORMA_U64(channel), .slot = slot, .reason = reason};
+  orma_emit_flux_held_drop(&ev);
+}
+
 FLUX_POINT(gpu_wedged, ORMA_EV_FLUX_GPU_WEDGED, (int32_t result), (result))
 {
   orma_ev_flux_gpu_wedged ev = {.result = result};

@@ -566,6 +566,13 @@ pub const CATALOG: &[EventInfo] = &[
         true
     ),
     ev!(
+        ORMA_EV_FLUX_HELD_DROP,
+        "flux_held_drop",
+        orma_ev_flux_held_drop,
+        0,
+        true
+    ),
+    ev!(
         ORMA_EV_SCHED_SWITCH,
         "sched_switch",
         orma_ev_sched_switch,

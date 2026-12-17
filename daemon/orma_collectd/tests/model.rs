@@ -1145,6 +1145,18 @@ fn flux_pairs_by_segment_and_ticket_and_counts_its_own_losses() {
         loan_end,
         &[],
     );
+    // A held commit that gave its slot up is a publish drop; one of a failed callback is not.
+    for (at, reason) in [
+        (712, ORMA_FLUX_HELD_DROP_NO_SLOT),
+        (714, ORMA_FLUX_HELD_DROP_CALLBACK_FAILED),
+    ] {
+        let drop = orma_ev_flux_held_drop {
+            channel: 0xa1,
+            slot: 0,
+            reason,
+        };
+        h.ev(1200, 1200, T0 + at * MS, ORMA_EV_FLUX_HELD_DROP, drop, &[]);
+    }
     let wedged = orma_ev_flux_gpu_wedged {
         result: 700,
         pad: 0,
@@ -1167,7 +1179,7 @@ fn flux_pairs_by_segment_and_ticket_and_counts_its_own_losses() {
     assert_eq!(t.hop.as_ref().unwrap().n, 38);
     assert_eq!(
         (t.drops.publish, t.drops.record, t.drops.ambiguous),
-        (Some(3), Some(3), None)
+        (Some(4), Some(3), None)
     );
     assert_eq!(t.publishers, vec!["n:1200:0:1".to_string()]);
     // The stamps are the commit times, so the age is 0 at the commit and the take delay after.
@@ -2111,6 +2123,53 @@ fn first_chains_check_each_stage_start_and_the_end() {
     );
     assert_eq!(w.chains[2].early, None);
     assert_eq!((w.chains[0].count, w.chains[0].broken), (2, 1));
+}
+
+/// The verdicts of `early_miss.json`, which the CLI's own test holds `orma deadline eval`
+/// to as well: one instance per window, its first alarm and whether it missed.
+#[test]
+fn live_alarms_agree_with_the_offline_evaluation() {
+    let cases: serde_json::Value = serde_json::from_str(include_str!("early_miss.json")).unwrap();
+    let int = |v: &serde_json::Value| v.as_i64().unwrap();
+    for case in cases.as_array().unwrap() {
+        let topics = ["/t0", "/t1", "/t2", "/t3", "/t4"];
+        let mut spec = chain("c", &topics, ChainMode::First);
+        spec.deadline = Some(ChainDeadline {
+            deadline_ns: case["deadline_ns"].as_u64().unwrap(),
+            constraints_ns: case["constraints_ns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(int)
+                .collect(),
+        });
+        let mut h = H::offline();
+        h.m.set_flows(vec![spec], Vec::new());
+        for (pid, topic) in (100..).zip(topics) {
+            h.node(pid, 0xa0, &topic[1..], "/");
+            h.publisher(pid, 0xb0, 0xa0, 0xb1, topic);
+        }
+        for (i, instance) in (0..).zip(case["instances"].as_array().unwrap()) {
+            let t0 = T0 + i * W;
+            let steps = instance["steps_ns"].as_array().unwrap();
+            let starts = std::iter::once(0).chain(steps.iter().map(|s| s.as_u64().unwrap()));
+            for (pid, at) in (100..).zip(starts) {
+                h.publish(pid, pid, t0 + at, 0xb0, 0xb1, t0.cast_signed(), 0);
+            }
+            let w = h.window(t0 + W);
+            let first = stages(&w.chains[0]).iter().position(|s| s.1 > 0);
+            let want = instance["first_alarm"]
+                .as_u64()
+                .map(|k| usize::try_from(k).unwrap());
+            assert_eq!(first, want, "{instance}");
+            let misses = w.chains[0].early.as_ref().unwrap().misses;
+            assert_eq!(
+                misses,
+                u64::from(instance["miss"].as_bool().unwrap()),
+                "{instance}"
+            );
+        }
+    }
 }
 
 #[test]

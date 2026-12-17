@@ -1253,6 +1253,9 @@ mod tests {
         fs::copy(&exe, &lib).unwrap();
         let (key, old) = read();
         assert!(opens(&old, key));
+        // ctime moves once a kernel tick, so a copy made within one would carry the old one's. No
+        // rebuild is that quick.
+        std::thread::sleep(std::time::Duration::from_millis(20));
         fs::remove_file(&lib).unwrap();
         fs::copy(&exe, &lib).unwrap();
         let (again, new) = read();

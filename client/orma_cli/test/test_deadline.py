@@ -5,6 +5,7 @@ import json
 from fractions import Fraction
 
 import pytest
+from conftest import ORMA
 from orma_cli import deadline
 from orma_cli.cli import main
 
@@ -113,6 +114,19 @@ def test_outcomes_count_the_first_alarm():
     assert deadline.metrics(never) == (1.0, None, None, None)
     late = deadline.evaluate([[5, 12, 13]], 10, [0, 20, 11])
     assert (late["tp"], late["after"], late["leads"]) == (1, 1, [1])
+
+
+def test_the_evaluation_agrees_with_the_live_alarms():
+    """The verdicts orma-collectd's tests/model.rs holds the live check to."""
+    path = ORMA / "daemon" / "orma_collectd" / "tests" / "early_miss.json"
+    for case in json.loads(path.read_text()):
+        for instance in case["instances"]:
+            r = deadline.evaluate(
+                [instance["steps_ns"]], case["deadline_ns"], case["constraints_ns"]
+            )
+            first = next((k for k, n in enumerate(r["stages"]) if n), None)
+            assert first == instance["first_alarm"], instance
+            assert r["tp"] + r["fn"] == instance["miss"], instance
 
 
 def chains_csv(tmp_path):

@@ -341,6 +341,12 @@ pub const PROGS: &[Prog] = &[
         Hot,
         Sym::Name("flux_trace_record_drop"),
     ),
+    p(
+        "flux_held_drop",
+        Lib::Flux,
+        Hot,
+        Sym::Name("flux_trace_held_drop"),
+    ),
     // The rcl_executor core, which waits and claims without rcl_wait and the rclcpp executor
     // tracepoints (docs/instrumentation.md 2.12). Only its processes map the file.
     Prog {

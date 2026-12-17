@@ -150,6 +150,13 @@ LTTNG_UST_TRACEPOINT_EVENT(
   flux, gpu_wedged, LTTNG_UST_TP_ARGS(int32_t, result_arg),
   LTTNG_UST_TP_FIELDS(lttng_ust_field_integer(int32_t, result, result_arg)))
 
+LTTNG_UST_TRACEPOINT_EVENT(
+  flux, held_drop,
+  LTTNG_UST_TP_ARGS(const void *, channel_arg, uint32_t, slot_arg, int32_t, reason_arg),
+  LTTNG_UST_TP_FIELDS(lttng_ust_field_integer_hex(uintptr_t, channel, (uintptr_t)channel_arg)
+                        lttng_ust_field_integer(uint32_t, slot, slot_arg)
+                          lttng_ust_field_integer(int32_t, reason, reason_arg)))
+
 #endif  // ORMA_FLUX_TP_H
 
 #include <lttng/tracepoint-event.h>

@@ -128,6 +128,8 @@ pub const ORMA_EV_FLUX_PY_READY: u16 = 142;
 pub const ORMA_EV_FLUX_RECORD_DROP: u16 = 143;
 /// Once per process, when a sticky CUDA error wedges its GPU; a flux build before it has none.
 pub const ORMA_EV_FLUX_GPU_WEDGED: u16 = 144;
+/// A commit held for its callback's end was dropped; a flux build before it has none.
+pub const ORMA_EV_FLUX_HELD_DROP: u16 = 145;
 
 // Kernel scheduler (design 2.3).
 pub const ORMA_EV_SCHED_SWITCH: u16 = 192;
@@ -175,6 +177,8 @@ pub const ORMA_FLUX_REFUSED_CONTENDED: i32 = 2;
 pub const ORMA_FLUX_REFUSED_BAD_FRAME: i32 = 3;
 pub const ORMA_FLUX_REFUSED_FENCE: i32 = 4;
 pub const ORMA_FLUX_REFUSED_GPU_WEDGED: i32 = 5;
+pub const ORMA_FLUX_HELD_DROP_NO_SLOT: i32 = 0;
+pub const ORMA_FLUX_HELD_DROP_CALLBACK_FAILED: i32 = 1;
 pub const ORMA_FLUX_RECORD_CACHE_FULL: i32 = 0;
 pub const ORMA_FLUX_RECORD_WRITE_FAILED: i32 = 1;
 pub const ORMA_FLUX_RECORD_OVERRUN: i32 = 2;
@@ -682,6 +686,14 @@ pub struct orma_ev_flux_record_drop {
 pub struct orma_ev_flux_gpu_wedged {
     pub result: i32,
     pub pad: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct orma_ev_flux_held_drop {
+    pub channel: u64,
+    pub slot: u32,
+    pub reason: i32,
 }
 
 /// `writer` is the DDS writer handle or object the call took.

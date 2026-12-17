@@ -208,6 +208,10 @@ pub enum E {
     GpuWedged {
         result: i32,
     },
+    HeldDrop {
+        channel: u64,
+        reason: i32,
+    },
     SchedSwitch {
         next_tid: u32,
         cpu: u32,
@@ -568,6 +572,13 @@ pub fn decode(r: &Record<'_>) -> Option<E> {
         ORMA_EV_FLUX_GPU_WEDGED => E::GpuWedged {
             result: r.payload::<orma_ev_flux_gpu_wedged>().result,
         },
+        ORMA_EV_FLUX_HELD_DROP => {
+            let p: orma_ev_flux_held_drop = r.payload();
+            E::HeldDrop {
+                channel: p.channel,
+                reason: p.reason,
+            }
+        }
         ORMA_EV_SCHED_SWITCH => {
             let p: orma_ev_sched_switch = r.payload();
             E::SchedSwitch {
