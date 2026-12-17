@@ -216,6 +216,7 @@ pub fn parse_chain(spec: &str) -> Result<ChainSpec, String> {
         name: name.into(),
         topics: topics.split(',').map(str::to_string).collect(),
         mode,
+        deadline: None,
     };
     chain::check(std::slice::from_ref(&c))?;
     Ok(c)

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// `[major, minor]`.
 pub type Version = [u16; 2];
-pub const PROTO: Version = [1, 15];
+pub const PROTO: Version = [1, 16];
 pub const META_SCHEMA: u32 = 1;
 pub const HIST_LOG2: &str = "log2";
 
@@ -173,6 +173,18 @@ types! {
         pub name: String,
         pub topics: Vec<String>,
         pub mode: ChainMode,
+        /// Early deadline miss detection (design 20.14). Proto 1.16.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub deadline: Option<ChainDeadline>,
+    }
+
+    /// An end-to-end deadline from the source's publish to the publish on the last topic, and
+    /// one constraint per stage: the stage from `topics[k]` to `topics[k + 1]` is late when the
+    /// publish on `topics[k]` comes more than `constraints_ns[k]` after the source's publish. A
+    /// constraint below zero says the deadline is missed at the chosen probability even at once.
+    pub struct ChainDeadline {
+        pub deadline_ns: u64,
+        pub constraints_ns: Vec<i64>,
     }
 
     pub struct Targets {
@@ -754,6 +766,24 @@ types! {
         pub e2e: Option<Lat>,
         pub steps: Vec<Option<Lat>>,
         pub broken: u64,
+        /// With a `deadline` in the chain's spec. Proto 1.16.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub early: Option<ChainEarly>,
+    }
+
+    /// Over the window: `misses` instances whose end came after the deadline, and per stage the
+    /// publishes on its first topic that came after its constraint.
+    pub struct ChainEarly {
+        pub deadline_ns: u64,
+        pub misses: u64,
+        pub stages: Vec<EarlyStage>,
+    }
+
+    pub struct EarlyStage {
+        pub constraint_ns: i64,
+        pub alarms: u64,
+        /// The latest of those publishes, from the source's publish.
+        pub worst_ns: Option<u64>,
     }
 
     pub struct HostWindow {

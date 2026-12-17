@@ -111,7 +111,7 @@ def generate_launch_description():
 | `record` | 참이면 launch 시작 시 기록을 시작한다. 기본값은 거짓 |
 | `stop_on_shutdown` | 참(기본)이면 launch 종료 시 기록을 멈추고, 거짓이면 기록이 한도까지 계속된다 |
 
-그 밖의 인자는 5절 기록 옵션의 필드 이름이다: `kind`, `dir`, `name`, `max_duration_s`, `max_bytes`, `split_bytes`, `split_duration_s`, `cache_bytes`, `compression`, `bandwidth`, `sched`, `malloc`, `gpu`, `dds`, `rmw`, `futex`, `chains`, `latest_nodes`. `chains`는 `{"name": ..., "topics": [...], "mode": "lineage"}`의 목록이다.
+그 밖의 인자는 5절 기록 옵션의 필드 이름이다: `kind`, `dir`, `name`, `max_duration_s`, `max_bytes`, `split_bytes`, `split_duration_s`, `cache_bytes`, `compression`, `bandwidth`, `sched`, `malloc`, `gpu`, `dds`, `rmw`, `futex`, `chains`, `latest_nodes`. `chains`는 `{"name": ..., "topics": [...], "mode": "lineage"}`의 목록이고, 항목에 `deadline`(7절의 조기 deadline miss 탐지)을 넣을 수 있다.
 
 ## 4. 모니터링
 
@@ -319,6 +319,7 @@ orma record [--pid PID]... [--method M] [--kind events|windows] [options]
 | `--malloc` | 콜백별 할당(`preload`) | 비활성화 |
 | `--gpu`, `--dds`, `--rmw`, `--futex` | 2절의 선택 수집 | 비활성화 |
 | `--chain NAME=T1,T2,...[:first]` | 잴 chain(7절, 여러 번 지정 가능, `meta.json`에 기록) | 없음 |
+| `--chain-file FILE` | `orma deadline build`가 쓴 파일의 chain(deadline 포함, 7절) | 없음 |
 | `--latest-node RE` | 최신 입력으로 잇는 노드(7절, 여러 번 지정 가능) | 없음 |
 
 - 한도는 반드시 지정한다. 0이나 무한은 받지 않는다. 길이의 상한은 `~/.config/orma/collectd.toml`의 `max_duration_s`다(기본 7일).
@@ -422,6 +423,62 @@ chain을 잇는 방식은 둘이다.
 - 입력이 여럿인 노드의 출력을 각 입력 토픽에서 가장 최근에 받은 메시지와 잇는다. RE는 노드 이름 전체에 맞춘다.
 - stamp로 입력 하나가 정해지면 그 연결을 먼저 사용하고, stamp가 모호하거나 맞지 않는 경우에만 최신 입력으로 잇는다.
 - 입력을 모았다가 나중에 처리하는 노드에서는 연결이 틀리므로, 고른 노드에만 사용한다.
+
+### 조기 deadline miss 탐지
+
+chain에 e2e deadline을 주면, 단계가 시작될 때마다 첫 토픽의 발행부터 그때까지 걸린 시간을 그 단계의 제한과 비교한다. 제한을 넘으면 chain이 끝나기 전에 경보를 낸다. 방법은 Toba, Baruah, Azumi, "Enhancing Deadline Miss Early Detection for DAG Tasks with Variable Probabilistic Thresholds"(ACM TECS 2026)를 따른다. 경보는 보고만 하고 다른 동작을 일으키지 않는다.
+
+- 단계 k는 `topics[k]`의 발행부터 `topics[k+1]`의 발행까지다. 단계의 시작은 `topics[k]`의 발행이고, 단계 시간에는 전송, 대기, 실행이 함께 들어 있다.
+- 분기와 합류가 없는 chain(토픽 순서)만 다룬다.
+
+```bash
+orma record --max-duration 600 --chain plan=/planning/trajectory,/control/cmd,/control/command:first
+orma analyze <directory>
+orma deadline eval <directory>/analysis/chains.csv --chain plan=/planning/trajectory,/control/cmd,/control/command:first \
+     --deadline-ms 30 --threshold 1.0 --threshold 0.95 --threshold 0.8-1.0:time
+orma deadline build <directory>/analysis/chains.csv --chain plan=/planning/trajectory,/control/cmd,/control/command:first \
+     --deadline-ms 30 --threshold 0.8-1.0:time -o plan.json
+orma record --max-duration 600 --chain-file plan.json
+```
+
+| 옵션 | 뜻 | 기본 |
+| --- | --- | --- |
+| `CHAINS_CSV` | `orma analyze`가 쓴 `analysis/chains.csv` | 필수 |
+| `--chain NAME=T1,T2,...[:first]` | 그 CSV의 chain. 이름과 방식이 CSV와 같아야 한다 | 필수 |
+| `--deadline-ms MS` | 첫 토픽의 발행부터 마지막 토픽의 발행까지의 deadline | 필수 |
+| `--threshold` | 아래 표. `eval`은 여러 번 지정 가능 | 필수 |
+| `--bin-us US` | 분포의 칸 크기 | 100 |
+| `--train SHARE` | `eval`에서 제한을 만드는 데 쓸 앞쪽 몫. 나머지로 평가한다 | 0.5 |
+| `-o FILE` | `build`의 결과 파일 | 필수 |
+
+| threshold | 뜻 |
+| --- | --- |
+| `TH` | 모든 단계에 같은 확률. 1.0이면 deadline에서 남은 단계의 최댓값 합을 뺀 값이 제한이다 |
+| `MIN-MAX:job` | 첫 단계는 MIN, 마지막 단계는 MAX. 그 사이는 남은 단계 수에 따라 올라간다 |
+| `MIN-MAX:time` | 같은 방식이고, 단계마다 평균 시간을 작업량으로 쓴다 |
+
+`build`의 계산:
+
+1. 첫 토픽의 발행마다 단계 시간을 구한다. 마지막 단계까지 이어진 것만 쓴다. lineage chain에서 같은 단계가 여러 번 나오면 가장 이른 것을 쓴다.
+2. 단계마다 시간을 `--bin-us` 칸의 분포로 만든다. 칸 안의 시간은 칸의 윗 끝으로 올린다.
+3. 단계 k부터 끝까지 남은 시간의 분포를 합성곱으로 구한다. 단계 시간은 서로 독립이라고 가정한다.
+4. 단계 k의 제한은 그 시각에 시작해도 남은 시간이 deadline 안에 들 확률이 그 단계의 threshold 이상인 가장 늦은 시각이다. 0보다 작으면 그 threshold로는 처음부터 deadline을 지킬 수 없다는 뜻이다.
+
+`eval`의 출력은 threshold마다 한 줄이다. `TP`(경보, 실제로 늦음), `FP`(경보, 늦지 않음), `TN`, `FN`(경보 없이 늦음), accuracy, precision, recall, F-measure, 맞은 경보가 chain 끝보다 얼마나 앞섰는지(p50, 최소), 이미 deadline이 지난 뒤에 난 맞은 경보 수, 단계별 제한(ms)과 단계별 첫 경보 수다. 끝까지 이어지지 않은 instance는 평가에서 빠지고, 그 수를 따로 출력한다.
+
+실시간:
+
+- `--chain-file`로 준 chain은 orma-collectd가 chain 토픽의 발행마다 단계의 시작을 제한과 비교한다.
+- window의 `chains[].early`에 deadline, deadline을 넘긴 instance 수(`misses`), 단계별 제한, 경보 수(`alarms`), 가장 늦은 시작(`worst_ns`)이 실린다.
+- 경보가 있던 단계마다 window당 `chain_early_miss` event line 하나가 나온다.
+
+제약:
+
+- orma-collectd는 window가 닫힐 때 그 window의 이벤트를 처리한다. 경보는 window 길이(기본 1 s) 이상 늦게 나온다.
+- 첫 단계의 시작은 첫 토픽의 발행이라 걸린 시간이 늘 0이다. 첫 단계의 경보는 제한이 0보다 작을 때만 나고, 그때는 모든 instance가 경보다.
+- `first` chain에서 끝나기 전에 첫 토픽이 다시 발행된 instance(broken)는 분포와 평가에 들지 않는다. 오래 걸린 instance가 빠지므로 분포가 짧은 쪽으로 치우친다.
+- 실시간 경보 수는 단계마다 센다. 한 instance가 두 단계에서 경보를 내면 둘로 센다.
+- rqt의 chain 칸은 deadline을 다루지 않는다.
 
 ### `orma react`
 

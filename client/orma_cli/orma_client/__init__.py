@@ -10,7 +10,7 @@ import struct
 import subprocess
 import time
 
-PROTO = [1, 15]
+PROTO = [1, 16]
 MAX_LENGTH = 16 << 20
 KIND_JSON = 1
 UNIT = "orma-collectd.service"

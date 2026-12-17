@@ -279,6 +279,25 @@
     }
   ],
   "flows": [],
+  "chains": [
+    {
+      "name": "plan2cmd",
+      "mode": "first",
+      "topics": ["/planning/trajectory", "/control/cmd", "/control/command/control_cmd"],
+      "count": 30,
+      "e2e": null,
+      "steps": [null, null],
+      "broken": 0,
+      "early": {
+        "deadline_ns": 30000000,
+        "misses": 1,
+        "stages": [
+          {"constraint_ns": 2500000, "alarms": 0, "worst_ns": null},
+          {"constraint_ns": 17400000, "alarms": 2, "worst_ns": 21300000}
+        ]
+      }
+    }
+  ],
   "host": {
     "cpu_mhz": [
       2201,

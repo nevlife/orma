@@ -655,6 +655,24 @@ def test_record_sends_the_new_options(fake):
     }  # fmt: skip
 
 
+def test_record_sends_the_chains_of_a_chain_file(fake, tmp_path):
+    chain = {"name": "c", "topics": ["/a", "/b"], "mode": "first"}
+    chain["deadline"] = {"deadline_ns": 4000000, "constraints_ns": [-1000]}
+    path = tmp_path / "c.json"
+    path.write_text(json.dumps({"chains": [chain], "threshold": "1.0"}))
+    assert main(["record", "--no-follow", "--chain", "p=/x,/y", "--chain-file", str(path)]) == 0
+    start = next(without_id(r) for r in fake.requests() if r["op"] == "record_start")
+    assert start["chains"] == [{"name": "p", "topics": ["/x", "/y"], "mode": "lineage"}, chain]
+
+
+def test_a_bad_chain_file_is_a_usage_error(tmp_path, capsys):
+    path = tmp_path / "c.json"
+    path.write_text("[]")
+    with pytest.raises(SystemExit):
+        main(["record", "--chain-file", str(path)])
+    assert f"{path}: list indices" in capsys.readouterr().err
+
+
 def test_bad_chain_is_a_usage_error(capsys):
     with pytest.raises(SystemExit):
         main(["record", "--chain", "x=/a"])

@@ -396,6 +396,31 @@ impl Core {
         self.broadcast(&state, |_| true);
     }
 
+    /// A line per chain stage whose start came after its constraint in the window (design
+    /// 20.14). The model checks each publish; this reports the window's count and the latest.
+    fn early_lines(&mut self, chains: &[Chain]) {
+        let us = |ns: i128| format!("{:.1} us", ns as f64 / 1e3);
+        for c in chains {
+            let Some(e) = &c.early else {
+                continue;
+            };
+            for (k, s) in e.stages.iter().enumerate().filter(|(_, s)| s.alarms > 0) {
+                let text = format!(
+                    "chain {} stage {k} ({} -> {}): {} started more than {} after the source, \
+                     the latest at {}; deadline {}",
+                    c.name,
+                    c.topics[k],
+                    c.topics[k + 1],
+                    s.alarms,
+                    us(s.constraint_ns.into()),
+                    us(s.worst_ns.unwrap_or_default().into()),
+                    us(e.deadline_ns.into())
+                );
+                self.event_line(Level::Warn, "chain_early_miss", text, Vec::new());
+            }
+        }
+    }
+
     fn event_line(&mut self, level: Level, kind: &str, text: String, ids: Vec<String>) {
         let line = ServerMessage::EventLine(EventLine {
             t_real_ns: sys::real_ns(),
@@ -923,6 +948,7 @@ impl Core {
         self.ingest
             .set_lttng_span(std::mem::take(&mut self.lt.span_ns));
         let mut w = self.ingest.window(now, real, window_ns, true);
+        self.early_lines(&w.chains);
         self.devices.fill(&mut w, sys::mono_ns());
         for f in self.shm.files.values().filter(|f| f.preload()) {
             let id = f.entity();

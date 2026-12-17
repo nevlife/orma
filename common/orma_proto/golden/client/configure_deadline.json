@@ -1,0 +1,12 @@
+{
+  "op": "configure",
+  "id": 6,
+  "chains": [
+    {
+      "name": "plan2cmd",
+      "topics": ["/planning/trajectory", "/control/cmd", "/control/command/control_cmd"],
+      "mode": "first",
+      "deadline": {"deadline_ns": 30000000, "constraints_ns": [-1000000, 17400000]}
+    }
+  ]
+}
