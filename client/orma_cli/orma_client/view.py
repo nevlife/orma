@@ -11,6 +11,8 @@ INFRA_SERVICES = re.compile(
     r"|describe_parameters|list_parameters|get_type_description)"
 )
 UNLINKED = "unlinked"
+# Messages a window boundary can move between a publish count and a take count.
+RATIO_SLACK = 2
 
 
 def pid_of(entity_id):
@@ -235,3 +237,51 @@ def find_paths(w, start, end, via=(), max_nodes=16, skip_nodes=(), skip_topics=(
         complete = complete and not stack
     found.sort(key=lambda p: (p["unknown"], len(p["nodes"]), p["topics"]))
     return found, complete
+
+
+def message_size(t):
+    """Bytes per message: bandwidth over the publish rate, with `--bandwidth` only."""
+    if t.get("bw_bps") is None or not t.get("pub_hz"):
+        return None
+    return t["bw_bps"] / t["pub_hz"]
+
+
+def counts(w, t, s):
+    """Publishes of the topic's observed publishers and takes of the subscription in window `w`,
+    and whether the window counts: both measured and the subscription connected (`lost` is not
+    null) or taking. None for a count not measured."""
+    secs = w["window_ns"] / 1e9
+    published = None if t is None or t["pub_hz"] is None else t["pub_hz"] * secs
+    received = None if s["recv_hz"] is None else s["recv_hz"] * secs
+    usable = published is not None and received is not None
+    return published, received, usable and (s["lost"] is not None or received > 0)
+
+
+def ratio(published, received):
+    """Takes over publishes, or None where publishes are not known or fewer than the takes by
+    more than a boundary moves: a publisher orma does not observe sends to the subscription."""
+    if published is None or received is None or published <= 0:
+        return None
+    if received > published * 1.02 + RATIO_SLACK:
+        return None
+    return min(1.0, received / published)
+
+
+class Ratio:
+    """Takes over publishes of one subscription over many windows. A run of usable windows
+    counts from its second window: the subscription may have connected partway into the first."""
+
+    def __init__(self):
+        self.published = self.received = 0.0
+        self.windows = 0
+        self._was_usable = False
+
+    def add(self, published, received, usable):
+        if usable and self._was_usable:
+            self.published += published
+            self.received += received
+            self.windows += 1
+        self._was_usable = usable
+
+    def value(self):
+        return ratio(self.published, self.received) if self.windows else None

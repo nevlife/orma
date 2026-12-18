@@ -75,9 +75,10 @@ def test_initial_state(gui, fake):
         "10.0", "10.0", "1.0ms", "1.6ms", "2.1ms", "2.0ms", "-", "-", "-", "-",
     ]  # fmt: skip
     assert column(gui.monitor.topics, 0) == ["/scan", "/image"]
-    assert table_texts(gui.monitor.subscriptions)[0][:5] == [
-        "/scan", "/camera/driver", "10.0", "0.0", "0",
+    assert table_texts(gui.monitor.subscriptions)[0][:6] == [
+        "/scan", "/camera/driver", "10.0", "100.0", "0.0", "0",
     ]  # fmt: skip
+    assert table_texts(gui.monitor.topics)[0][4:6] == ["281.2KiB/s", "28.1KiB"]
     assert column(gui.monitor.executors, 1) == ["rclcpp"]
     assert column(gui.monitor.threads, 0) == ["4025"]
     assert column(gui.monitor.missing, 2) == ["rclcpp_intra_publish"]

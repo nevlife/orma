@@ -54,6 +54,9 @@ class Recording:
         self.subscribers = {}
         self.callbacks = {}
         self.flows = set()
+        self.pss = set()
+        # Per subscription, window index to (published, received, usable).
+        self.counts = {}
 
     def put(self, key, value):
         values = self.series.setdefault(key, [])
@@ -72,6 +75,9 @@ class Recording:
             self.comm[p["pid"]] = p["comm"]
             self.put(f"cpu:{p['pid']}", p["cpu_pct"])
             self.put(f"rss:{p['pid']}", (p["rss_bytes"] or 0) / 2**20)
+            if p.get("pss_bytes") is not None:
+                self.pss.add(p["pid"])
+                self.put(f"pss:{p['pid']}", p["pss_bytes"] / 2**20)
         for n in w["nodes"]:
             node = norm(n["id"])
             self.node[node], self.node_pid[node] = n["fqn"], n["pid"]
@@ -82,11 +88,17 @@ class Recording:
             self.topic[t["id"]] = t["name"]
             self.publishers.setdefault(t["id"], set()).update(norm(p) for p in t["publishers"])
             self.put(f"hz:{t['id']}", t["pub_hz"])
+            size = view.message_size(t)
+            self.put(f"size:{t['id']}", None if size is None else size / 2**10)
+        topics = {t["id"]: t for t in w["topics"]}
         for s in w["subscriptions"]:
             node = norm(s["node"])
             key = f"{s['topic']}#{node}"
             self.subscribers.setdefault(s["topic"], set()).add(node)
             self.put(f"recv:{key}", s["recv_hz"])
+            self.counts.setdefault(key, {})[len(self.t) - 1] = view.counts(
+                w, topics.get(s["topic"]), s
+            )
             self.put(f"lost:{key}", s["lost"])
             self.put(f"hop:{key}", ms(s["hop"]))
             self.put(f"take:{key}", ms(s.get("deliver")))
@@ -116,6 +128,12 @@ class Recording:
         if net:
             self.put("host:rx", sum(n.get("rx_bps") or 0 for n in net) * 8 / 1e6)
             self.put("host:tx", sum(n.get("tx_bps") or 0 for n in net) * 8 / 1e6)
+            faults = ("rx_drops", "tx_drops", "rx_errors", "tx_errors")
+            self.put("host:net_faults", sum(n[k] for n in net for k in faults))
+        udp = host.get("udp")
+        if udp:
+            self.put("host:udp_rcvbuf", udp["rcvbuf_errors"])
+            self.put("host:udp_in", udp["in_errors"])
         usage = host.get("usage") or {}
         self.put("host:cpu_all", usage.get("cpu_pct"))
         m = usage.get("memory")
@@ -249,14 +267,35 @@ def publisher(rec, tid, node, index):
     }
 
 
+def receive_ratio(by_window, n):
+    """Per window the takes over the publishes in %, and over the whole recording the ratio
+    and the counts it came from (orma_client.view.Ratio)."""
+    total, per_window = view.Ratio(), []
+    for i in range(n):
+        published, received, usable = by_window.get(i, (None, None, False))
+        total.add(published, received, usable)
+        r = view.ratio(published, received) if usable else None
+        per_window.append(None if r is None else r1(r * 100))
+    value = total.value()
+    return per_window, {
+        "pct": None if value is None else round(value * 100, 2),
+        "published": round(total.published),
+        "received": round(total.received),
+        "windows": total.windows,
+    }
+
+
 def subscriber(rec, tid, node, index, rates, usual):
     key = f"{tid}#{node}"
     recv, lost = rec.get(f"recv:{key}"), rec.get(f"lost:{key}")
     cbs = rec.taking(tid, node)
+    ratio, total = receive_ratio(rec.counts.get(key, {}), len(rec.t))
     return {
         "node": rec.owner(node),
         "proc": index.get(rec.pid(node)),
         "recv": recv,
+        "ratio": ratio,
+        "total": total,
         "lost": lost,
         "hop": rec.get(f"hop:{key}"),
         "take": rec.get(f"take:{key}"),
@@ -274,6 +313,8 @@ def page_data(rec, meta):
             "name": rec.process(p),
             "cpu": rec.get(f"cpu:{p}"),
             "rss": rec.get(f"rss:{p}"),
+            "mem": rec.get(f"pss:{p}" if p in rec.pss else f"rss:{p}"),
+            "mem_kind": "PSS" if p in rec.pss else "RSS",
             "nodes": sorted(rec.node[n] for n, pid in rec.node_pid.items() if pid == p),
         }
         for p in pids
@@ -290,6 +331,7 @@ def page_data(rec, meta):
                 "name": name,
                 "median": round(median, 1),
                 "hz": rates,
+                "size": rec.get(f"size:{tid}"),
                 "dips": dipped,
                 "states": states,
                 "periodic": periodic,
@@ -316,7 +358,11 @@ def page_data(rec, meta):
     for key in sorted(k for k in rec.series if k.startswith("gpu:")):
         if any(v is not None for v in rec.get(key)):
             system.append({"key": key, "values": rec.get(key)})
-    for key in ("host:shm", "host:disk_read", "host:disk_write", "host:rx", "host:tx"):
+    for key in ("host:shm", "host:disk_read", "host:disk_write", "host:rx", "host:tx") + (
+        "host:net_faults",
+        "host:udp_rcvbuf",
+        "host:udp_in",
+    ):
         if key in rec.series:
             system.append({"key": key, "values": rec.get(key)})
     system.append({"key": "collectd", "values": rec.get("orma:collectd")})

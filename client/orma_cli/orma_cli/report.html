@@ -65,7 +65,10 @@ td canvas.spark { width: 360px; height: 34px; display: block; }
 <span class="k" style="background:#fb8c00"></span>75~100
 <span class="k" style="background:#d50000"></span>100 이상
 <span class="k" style="background:repeating-linear-gradient(45deg,#fff 0 3px,#000 3px 4px)"></span>process 없음</div>
-<div class="heatwrap" id="procwrap"><div id="procs" class="heat"></div></div></section>
+<div class="heatwrap" id="procwrap"><div id="procs" class="heat"></div></div>
+<h3>process 메모리</h3>
+<div class="note">PSS를 기록했으면 PSS(<code>orma record --pss</code>, 5 s마다), 아니면 RSS. 가장 컸던 값 순서.</div>
+<div id="memory"></div></section>
 
 <h2>3. topic Hz</h2>
 <section><div class="note legend stick">한 줄 = topic 하나, 한 칸 = 1 s. 색 = topic Hz 중앙값 대비:
@@ -101,7 +104,9 @@ document.getElementById("info").textContent = `${I.host}, CPU ${I.cpus}개, 커�
 const SYS = { "host:cpu_all": [`호스트 전체 CPU (최대 ${I.cpus * 100} %)`, "%", I.cpus * 100], "host:mem": ["메모리 사용", "%", 100],
   "host:shm": ["/dev/shm 할당 크기", "MiB"], "host:disk_read": ["디스크 읽기", "MiB/s"], "host:disk_write": ["디스크 쓰기", "MiB/s"],
   cpu: [`관측 process CPU 합 (최대 ${I.cpus * 100} %)`, "%"], clock: ["CPU 클럭 평균", "MHz"], temp: ["최고 온도", "C"],
-  "host:rx": ["네트워크 수신", "Mbit/s"], "host:tx": ["네트워크 송신", "Mbit/s"], collectd: ["orma-collectd CPU", "%"] };
+  "host:rx": ["네트워크 수신", "Mbit/s"], "host:tx": ["네트워크 송신", "Mbit/s"], collectd: ["orma-collectd CPU", "%"],
+  "host:net_faults": ["네트워크 drop과 error (interface 합, 1 s 구간 증가분)", "개"],
+  "host:udp_rcvbuf": ["UDP 수신 버퍼 넘침 RcvbufErrors (1 s 구간 증가분)", "개"], "host:udp_in": ["UDP 수신 오류 InErrors (1 s 구간 증가분)", "개"] };
 const GPU = { util: ["사용률", "%"], mem: ["메모리 사용", "%"], clock: ["클럭", "MHz"], power: ["전력", "W"] };
 D.system.forEach(s => { const g = s.key.split(":"); [s.name, s.unit, s.max] = g[0] === "gpu" ? [`GPU ${g[1]} ${GPU[g[2]][0]}`, GPU[g[2]][1]] : SYS[s.key]; });
 
@@ -315,11 +320,14 @@ charts(document.getElementById("system"), D.system.map(s => ({ name: esc(s.name)
 heat("procwrap", "procs", D.processes.map(p => ({ label: esc(p.name), values: p.cpu, p })), cpuColor, (r, i) => {
   const p = r.p, others = D.processes.filter(q => q !== p).map(q => [q, q.cpu[i] || 0]).sort((a, b) => b[1] - a[1]).slice(0, 3);
   return `${tag("process", p.name)}<br><span class="dim">${when(i)}</span><br>${swatch(cpuColor(p.cpu[i]))}` +
-    (p.cpu[i] == null ? "process 없음" : `CPU <b>${fmt(p.cpu[i])}</b> % (코어 1개 기준)<br>RSS ${fmt(p.rss[i])} MiB`) +
+    (p.cpu[i] == null ? "process 없음" : `CPU <b>${fmt(p.cpu[i])}</b> % (코어 1개 기준)<br>${p.mem_kind} ${fmt(p.mem[i])} MiB`) +
     (p.nodes.length ? `<div class="sec">node</div>${p.nodes.map(n => esc(nodeName(n))).join("<br>")}` : "") +
     `<div class="sec">CPU를 많이 쓴 다른 process</div><table>${others.map(([q, v]) => `<tr><td>${esc(q.name)}</td><td><b>${fmt(v)}</b> %</td></tr>`).join("")}</table>` +
     `<div class="sec">시스템</div><table>${sysRows(i)}</table>`;
 });
+
+const peak = p => Math.max(0, ...p.mem.filter(v => v != null));
+charts(document.getElementById("memory"), [...D.processes].sort((a, b) => peak(b) - peak(a)).map(p => ({ name: `${tag("process", p.name)} ${p.mem_kind}`, unit: "MiB", series: [{ values: p.mem }] })), []);
 
 // 3. Topic rates.
 heat("topicwrap", "topicheat", D.topics.map(t => ({ label: esc(t.name), values: t.states, t })), v => STATE[v], (r, i) => {
@@ -332,9 +340,9 @@ heat("topicwrap", "topicheat", D.topics.map(t => ({ label: esc(t.name), values: 
     p.callbacks.forEach(c => { s += `${tag("callback", c.label)}<br>&nbsp;&nbsp;callback max duration <b>${fmt(c.max[i])}</b> ms<br>&nbsp;&nbsp;callback Hz <b>${fmt(c.hz[i])}</b><br>`; });
   });
   if (t.subscribers.length) {
-    s += `<div class="sec">구독</div><table><tr class="dim"><td>node</td><td>수신 topic Hz</td><td>lost</td><td>판정</td></tr>`;
+    s += `<div class="sec">구독</div><table><tr class="dim"><td>node</td><td>수신 topic Hz</td><td>수신/발행</td><td>lost</td><td>판정</td></tr>`;
     t.subscribers.forEach(u => {
-      s += `<tr><td>${esc(nodeName(u.node))}</td><td><b>${fmt(u.recv[i])}</b></td><td>${u.lost[i] == null ? "값 없음" : u.lost[i] + "개"}</td><td>${swatch(VERDICT[u.verdict[i]])}${VERDICT_NAME[u.verdict[i]].split(":")[0]}</td></tr>`;
+      s += `<tr><td>${esc(nodeName(u.node))}</td><td><b>${fmt(u.recv[i])}</b></td><td>${u.ratio[i] == null ? "-" : fmt(u.ratio[i]) + " %"}</td><td>${u.lost[i] == null ? "값 없음" : u.lost[i] + "개"}</td><td>${swatch(VERDICT[u.verdict[i]])}${VERDICT_NAME[u.verdict[i]].split(":")[0]}</td></tr>`;
     });
     s += "</table>";
   } else s += `<div class="sec">구독</div>기록된 구독 없음`;
@@ -359,16 +367,21 @@ function panelRows(t) {
     if (!p.callbacks.length) rows.push({ who: "발행 callback: 기록 없음" });
     p.upstream.forEach(u => rows.push({ name: `입력 ${tag("topic", u.name)} topic Hz`, unit: "Hz", series: [{ values: u.hz }] }));
   });
+  if (t.size.some(v => v != null)) rows.push({ name: "메시지 크기 (bandwidth / topic Hz)", unit: "KiB", series: [{ values: t.size }] });
   rows.push({ head: "2. 구독마다 제대로 받았나" },
     { how: [["수신 topic Hz = 발행 topic Hz", "정상", "#bdbdbd"],
       ["발행 topic Hz < 중앙값의 50%", "발행이 적음 (구독 쪽 문제 아님)", "#ffffff"],
       ["수신 topic Hz < 발행의 50%, lost 0개", "밀림: 메시지가 아직 큐에 남아 있음", "#fb8c00"],
       ["수신 topic Hz > 발행의 1.5배", "몰림: 큐에 쌓였던 메시지를 한꺼번에 수신", "#000000"],
       ["lost 1개 이상인 1 s 구간이 2개 이상 연속", "버려짐: 큐가 넘쳐 메시지가 버려짐", "#d50000"],
-      ["발행 → 수신 max 지연 ↑", "메시지가 큐에서 기다림 (executor가 다른 callback 실행 중이거나 네트워크 지연)"]] });
+      ["발행 → 수신 max 지연 ↑", "메시지가 큐에서 기다림 (executor가 다른 callback 실행 중이거나 네트워크 지연)"],
+      ["수신/발행 < 100 %", "발행된 메시지 일부를 받지 못함. 전송 중 손실과 수신 큐(history depth) 넘침을 합친 값이라 어느 단계에서 버려졌는지는 나누지 않음"]] });
   if (!t.subscribers.length) rows.push({ who: "기록된 구독 없음" });
   t.subscribers.forEach(u => {
-    rows.push({ who: `구독 ${tag("node", nodeName(u.node))}` });
+    const tot = u.total, whole = tot.pct == null ? (tot.windows ? "- (발행 수보다 많이 받음: orma가 보지 않는 발행자가 있음)" : "- (발행과 수신을 함께 잰 구간 없음)")
+      : `${tot.pct} % (발행 ${tot.published}개, 수신 ${tot.received}개, ${tot.windows} s)`;
+    rows.push({ who: `구독 ${tag("node", nodeName(u.node))} 기록 전체의 수신/발행: ${esc(whole)}` });
+    rows.push({ name: "수신/발행 비율 (1 s 구간)", unit: "%", max: 100, series: [{ values: u.ratio }] });
     rows.push({ name: "수신 topic Hz", unit: "Hz", key: `<span class="k" style="background:#111;height:3px"></span>수신 topic Hz <span class="k" style="background:repeating-linear-gradient(90deg,#888 0 5px,#fff 5px 9px);height:3px;border:0"></span>발행 topic Hz`, series: [{ values: t.hz, color: "#888", dash: [5, 4] }, { values: u.recv }],
       value: i => `${fmt(u.recv[i])} / ${fmt(t.hz[i])} Hz` });
     rows.push({ name: "판정", key: VKEY, strip: u.verdict, colors: VERDICT, names: Object.fromEntries(Object.entries(VERDICT_NAME).map(([k, v]) => [k, v.split(":")[0]])) });

@@ -755,10 +755,39 @@ def test_topic_hz(fake, env):
 
 
 def test_topic_bw_and_delay(fake, env):
-    assert ["/image", "178.0MiB/s"] in topic_lines("bw", "/image")
+    assert ["/image", "178.0MiB/s", "5.9MiB"] in topic_lines("bw", "/image")
     assert ["topic", "hop", "p50", "hop", "p90", "hop", "p99", "hop", "max"] in topic_lines(
         "delay", "/scan"
     )
+
+
+def test_topic_loss(fake, env):
+    rows = topic_lines("loss", "/scan")
+    assert [
+        "topic",
+        "node",
+        "pid",
+        "published",
+        "taken",
+        "taken",
+        "%",
+        "lost",
+        "since",
+        "start",
+        "%",
+    ] in rows
+    assert ["/scan", "/camera/driver", "4021", "10", "10", "100.0", "0", "-", "(0/0)"] in rows
+
+
+def test_topic_loss_since_the_start(capsys):
+    w = json.loads((GOLDEN / "server" / "window.json").read_text())
+    totals = {}
+    for taken_hz in (0.0, 9.0, 8.0):
+        w["subscriptions"][0]["recv_hz"] = taken_hz
+        w["subscriptions"][0]["lost"] = None if taken_hz == 0 else 1
+        cli.print_topic_loss(w, ["/scan"], totals)
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1].split()[3:] == ["10", "8", "80.0", "1", "80.0", "(8/10)"]
 
 
 def test_path_names_what_it_did_not_find(fake, env, capsys):

@@ -110,6 +110,10 @@ HEAD_TIPS = {
     "rmw publish": "Time inside the rmw_publish call (rmw)",
     "rmw take": "Time inside the rmw_take_with_info calls that took a message (rmw)",
     "loss %": "Messages published but not taken by this subscription, of all",
+    "recv/pub": "Takes over the publishes of the observed publishers in the last window; - when "
+    "not connected or when it took more than they sent. Transport loss and queue overflow "
+    "together",
+    "msg size": "Bytes per message: bandwidth over pub Hz (bandwidth)",
     "lost": "Messages published but not taken by this subscription",
     "intra %": "Messages taken through rclcpp intra-process, not DDS",
     "wake": "Publish to the subscriber thread's wake (rcl_wait return)",
