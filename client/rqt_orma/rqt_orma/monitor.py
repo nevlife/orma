@@ -148,6 +148,22 @@ def usage_rows(w):
         swap, total = m["swap_total_bytes"] - m["swap_free_bytes"], m["swap_total_bytes"]
         pct = swap * 100 / total if total else None
         rows.append(("swap", ["swap used", pct_bar(pct, f"{size(swap)} of {size(total)}")]))
+        if m.get("shmem_bytes") is not None:
+            rows.append(("shmem", ["shmem (tmpfs, shared)", size(m["shmem_bytes"])]))
+    return rows
+
+
+def shm_rows(w):
+    """`/dev/shm` by the name's owner; smallest and largest are of the segments."""
+    s = (cli.host_of(w).get("usage") or {}).get("dev_shm")
+    if s is None:
+        return []
+    total = "all (first files only)" if s["truncated"] else "all"
+    rows = [("", [total, str(s["files"]), size(s["bytes"]), size(s["allocated_bytes"]), ""])]
+    for g in s["groups"]:
+        span = f"{size(g['min_file_bytes'])} .. {size(g['max_file_bytes'])}"
+        cells = [g["name"], str(g["files"]), size(g["bytes"]), size(g["allocated_bytes"]), span]
+        rows.append((g["name"], cells))
     return rows
 
 
@@ -232,6 +248,9 @@ class HostView(QWidget):
             "Disk", [("disk", "nvme0n1"), ("read", "000.0MiB/s"), ("write", "000.0MiB/s")]
         )
         self.thermal = Readout("Temperature", [("zone", "soc0-thermal"), ("", "000.0 C")])
+        heads = [("/dev/shm", "all (first files only)"), ("files", "00000")]
+        heads += [("size", "000.0MiB"), ("allocated", "000.0MiB")]
+        self.shm = Readout("Shared memory", heads + [("segments", "000.0KiB .. 000.0MiB")])
         heads = [("interface", "tailscale0"), ("rx", "000.0MiB/s"), ("tx", "000.0MiB/s")]
         heads += [("rx pps", "00000.0"), ("tx pps", "00000.0"), ("drops+errors", "000000")]
         self.net = Readout("Network", heads)
@@ -244,7 +263,8 @@ class HostView(QWidget):
         layout.addWidget(self.cpus, 0, 2, 2, 1)
         layout.addWidget(self.disks, 1, 0, 1, 2)
         layout.addWidget(self.net, 2, 0, 1, 2)
-        layout.setRowStretch(3, 1)
+        layout.addWidget(self.shm, 3, 0, 1, 2)
+        layout.setRowStretch(4, 1)
         layout.setColumnStretch(3, 1)
 
     def show_window(self, w):
@@ -253,6 +273,7 @@ class HostView(QWidget):
         self.disks.set_rows(disk_rows(w))
         self.thermal.set_rows(thermal_rows(w))
         self.net.set_rows(net_rows(w))
+        self.shm.set_rows(shm_rows(w))
         self.idle.setText(idle_interfaces(w))
 
 

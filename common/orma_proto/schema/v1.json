@@ -1203,6 +1203,44 @@
       ],
       "type": "string"
     },
+    "DevShm": {
+      "description": "The files of `/dev/shm` at the window's end (design 20.3). `bytes` is their size,\n`allocated_bytes` the pages they hold (`st_blocks`); a segment mapped but not written\nholds fewer. At most 4096 files are looked at; `truncated` says there were\nmore.",
+      "properties": {
+        "allocated_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "files": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "groups": {
+          "description": "By the name's owner: `fastdds`, `flux`, `orma`, `iceoryx`, `other`; those with a file.",
+          "items": {
+            "$ref": "#/$defs/ShmGroup"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "files",
+        "bytes",
+        "allocated_bytes",
+        "truncated",
+        "groups"
+      ],
+      "type": "object"
+    },
     "Disk": {
       "description": "`/proc/diskstats` over the window.",
       "properties": {
@@ -2080,6 +2118,15 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "shmem_bytes": {
+          "description": "`Shmem`: tmpfs, `/dev/shm` and shared anonymous memory. Proto 1.18.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "swap_free_bytes": {
           "format": "uint64",
@@ -3031,7 +3078,32 @@
             }
           ]
         },
+        "rss_anon_bytes": {
+          "description": "`RssAnon`, `RssFile` and `RssShmem` of `/proc/<pid>/status`, which add up to\n`rss_bytes`. Proto 1.18; recordings from before read null.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "rss_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rss_file_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rss_shmem_bytes": {
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -3909,6 +3981,58 @@
         }
       ]
     },
+    "ShmGroup": {
+      "description": "`min_file_bytes` and `max_file_bytes` are over the group's segments only: for `fastdds`\nthe `fastrtps_<id>` and `fastdds_<id>` files, not its ports, locks and semaphores.",
+      "properties": {
+        "allocated_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "files": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_file_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "min_file_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "segments": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "files",
+        "bytes",
+        "allocated_bytes",
+        "segments"
+      ],
+      "type": "object"
+    },
     "ShmUse": {
       "properties": {
         "bytes": {
@@ -4563,6 +4687,17 @@
             ]
           },
           "type": "array"
+        },
+        "dev_shm": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DevShm"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Proto 1.18; recordings from before read null."
         },
         "disks": {
           "description": "Whole disks: not partitions, loop, ram or zram devices, or an eMMC's boot areas.",

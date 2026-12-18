@@ -1,11 +1,13 @@
-//! The whole machine's CPU, memory and disk use (design 20.3), from `/proc` and `/sys/block`.
-//! Reading them arms nothing, so the `host` stream may run while nobody watches windows.
+//! The whole machine's CPU, memory and disk use (design 20.3), from `/proc` and `/sys/block`,
+//! and the files of `/dev/shm`. Reading them arms nothing, so the `host` stream may run while
+//! nobody watches windows.
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use orma_proto::msg::{Disk, Memory, Usage};
+use orma_proto::msg::{DevShm, Disk, Memory, ShmGroup, Usage};
 
 /// Block devices that are memory, not disks.
 const NOT_DISKS: [&str; 3] = ["loop", "ram", "zram"];
@@ -13,6 +15,20 @@ const NOT_DISKS: [&str; 3] = ["loop", "ram", "zram"];
 const EMMC_AREAS: [&str; 2] = ["boot", "rpmb"];
 /// `/proc/diskstats` counts 512-byte sectors whatever the device's sector size.
 const SECTOR: f64 = 512.0;
+/// One `lstat` each: a bound on the cost when something leaves files behind.
+const DEV_SHM_MAX_FILES: usize = 4096;
+/// Group names by file name prefix; Fast DDS 2.x names its files `fastrtps_`, 3.x `fastdds_`,
+/// and its named semaphores are `sem.` and the same. iceoryx 1 is `iceoryx_mgmt`, iceoryx2
+/// `iox2_`.
+const SHM_GROUPS: [(&str, &[&str]); 4] = [
+    (
+        "fastdds",
+        &["fastrtps_", "fastdds_", "sem.fastrtps_", "sem.fastdds_"],
+    ),
+    ("flux", &["flux."]),
+    ("orma", &["orma."]),
+    ("iceoryx", &["iceoryx", "iox"]),
+];
 
 /// Busy and total jiffies by CPU number. Busy leaves out idle and iowait; total leaves out guest
 /// and `guest_nice`, which user and nice already hold.
@@ -64,7 +80,87 @@ fn meminfo(text: &str) -> Option<Memory> {
         available_bytes: kib("MemAvailable:")?,
         swap_total_bytes: kib("SwapTotal:")?,
         swap_free_bytes: kib("SwapFree:")?,
+        shmem_bytes: kib("Shmem:"),
     })
+}
+
+fn shm_group(name: &str) -> &'static str {
+    SHM_GROUPS
+        .iter()
+        .find(|(_, prefixes)| prefixes.iter().any(|p| name.starts_with(p)))
+        .map_or("other", |(group, _)| group)
+}
+
+/// A file that holds data, not a port, lock or semaphore: Fast DDS's `<domain>_<hex id>`
+/// segments; for the other groups every file.
+fn shm_segment(group: &str, name: &str) -> bool {
+    if group != "fastdds" {
+        return true;
+    }
+    name.split_once('_')
+        .is_some_and(|(_, id)| !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Name, size and allocated size of each regular file, the first `DEV_SHM_MAX_FILES`.
+fn dev_shm(files: impl Iterator<Item = (String, u64, u64)>, truncated: bool) -> DevShm {
+    let mut total = DevShm {
+        files: 0,
+        bytes: 0,
+        allocated_bytes: 0,
+        truncated,
+        groups: Vec::new(),
+    };
+    let mut groups: BTreeMap<&str, ShmGroup> = BTreeMap::new();
+    for (name, bytes, allocated) in files {
+        let group = shm_group(&name);
+        let g = groups.entry(group).or_insert_with(|| ShmGroup {
+            name: group.into(),
+            files: 0,
+            bytes: 0,
+            allocated_bytes: 0,
+            segments: 0,
+            min_file_bytes: None,
+            max_file_bytes: None,
+        });
+        for (files, b, a) in [
+            (
+                &mut total.files,
+                &mut total.bytes,
+                &mut total.allocated_bytes,
+            ),
+            (&mut g.files, &mut g.bytes, &mut g.allocated_bytes),
+        ] {
+            *files += 1;
+            *b += bytes;
+            *a += allocated;
+        }
+        if shm_segment(group, &name) {
+            g.segments += 1;
+            g.min_file_bytes = Some(g.min_file_bytes.map_or(bytes, |m| m.min(bytes)));
+            g.max_file_bytes = Some(g.max_file_bytes.map_or(bytes, |m| m.max(bytes)));
+        }
+    }
+    total.groups = groups.into_values().collect();
+    total
+}
+
+fn read_dev_shm(root: &Path) -> Option<DevShm> {
+    let entries = fs::read_dir(root.join("dev/shm")).ok()?;
+    let mut files = Vec::new();
+    let mut truncated = false;
+    for e in entries.flatten() {
+        if files.len() == DEV_SHM_MAX_FILES {
+            truncated = true;
+            break;
+        }
+        // A file removed since the listing is left out.
+        let Ok(m) = e.metadata() else { continue };
+        if m.is_file() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            files.push((name, m.len(), m.blocks() * 512));
+        }
+    }
+    Some(dev_shm(files.into_iter(), truncated))
 }
 
 /// `/sys/block` holds whole devices only; partitions are below them.
@@ -124,6 +220,7 @@ impl Counters {
             cpus,
             memory,
             disks,
+            dev_shm: None,
         }
     }
 }
@@ -161,15 +258,17 @@ impl Sampler {
         let end = Counters::take(&self.root, at_ns);
         let memory =
             meminfo(&fs::read_to_string(self.root.join("proc/meminfo")).unwrap_or_default());
-        let usage = match &self.prev {
+        let mut usage = match &self.prev {
             Some(prev) => prev.until(&end, memory),
             None => Usage {
                 cpu_pct: None,
                 cpus: Vec::new(),
                 memory,
                 disks: Vec::new(),
+                dev_shm: None,
             },
         };
+        usage.dev_shm = read_dev_shm(&self.root);
         self.prev = Some(end);
         usage
     }
@@ -264,6 +363,72 @@ SwapFree:        2097148 kB
             (d.name.as_str(), d.read_bps, d.write_bps),
             ("nvme0n1", 1000.0 * 512.0 * 2.0, 2000.0 * 512.0 * 2.0)
         );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn dev_shm_by_owner() {
+        let root = tree("shm");
+        fs::write(
+            root.join("proc/meminfo"),
+            MEMINFO.to_owned() + "Shmem: 2 kB\n",
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("dev/shm/dir")).unwrap();
+        let files = [
+            ("fastrtps_0a1b2c3d4e5f6071", 512 << 10),
+            ("fastrtps_0a1b2c3d4e5f6071_el", 0),
+            ("fastrtps_port7411", 4096),
+            ("sem.fastrtps_port7411_mutex", 32),
+            ("fastdds_ffee", 2 << 20),
+            ("flux.v11.d0.cam", 100),
+            ("orma.42.7", 10),
+            ("iox2_x", 1),
+            ("bob", 7),
+        ];
+        for (name, len) in files {
+            fs::File::create(root.join("dev/shm").join(name))
+                .unwrap()
+                .set_len(len)
+                .unwrap();
+        }
+        let u = Sampler::new(&root).sample(1);
+        assert_eq!(u.memory.unwrap().shmem_bytes, Some(2048));
+        let shm = u.dev_shm.unwrap();
+        assert_eq!((shm.files, shm.truncated), (9, false), "not the directory");
+        assert_eq!(shm.bytes, (512 << 10) + 4096 + 32 + (2 << 20) + 118);
+        let by: BTreeMap<&str, &ShmGroup> =
+            shm.groups.iter().map(|g| (g.name.as_str(), g)).collect();
+        let names: Vec<&str> = by.keys().copied().collect();
+        assert_eq!(names, ["fastdds", "flux", "iceoryx", "orma", "other"]);
+        let f = by["fastdds"];
+        assert_eq!(
+            (f.files, f.segments),
+            (5, 2),
+            "ports, locks, semaphores aside"
+        );
+        assert_eq!(
+            (f.min_file_bytes, f.max_file_bytes),
+            (Some(512 << 10), Some(2 << 20))
+        );
+        assert_eq!((by["other"].files, by["other"].bytes), (1, 7));
+        assert!(
+            f.allocated_bytes < f.bytes,
+            "a file set to a length holds no pages"
+        );
+        assert_eq!(meminfo(MEMINFO).unwrap().shmem_bytes, None);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn dev_shm_stops_at_its_bound() {
+        let root = tree("shm_bound");
+        fs::create_dir_all(root.join("dev/shm")).unwrap();
+        for i in 0..=DEV_SHM_MAX_FILES {
+            fs::File::create(root.join(format!("dev/shm/f{i}"))).unwrap();
+        }
+        let shm = read_dev_shm(&root).unwrap();
+        assert_eq!((shm.files, shm.truncated), (DEV_SHM_MAX_FILES as u64, true));
         fs::remove_dir_all(&root).unwrap();
     }
 

@@ -19,6 +19,9 @@
       "cpu_pct": 23.5,
       "rss_bytes": 104857600,
       "pss_bytes": null,
+      "rss_anon_bytes": 62914560,
+      "rss_file_bytes": 25165824,
+      "rss_shmem_bytes": 16777216,
       "shared_cpu_pct": 4.5,
       "threads": [],
       "nodes": [],
@@ -360,7 +363,8 @@
         "total_bytes": 66282291200,
         "available_bytes": 50331648000,
         "swap_total_bytes": 33141145600,
-        "swap_free_bytes": 33141145600
+        "swap_free_bytes": 33141145600,
+        "shmem_bytes": 1342177280
       },
       "disks": [
         {
@@ -368,7 +372,33 @@
           "read_bps": 4096.0,
           "write_bps": 1048576.0
         }
-      ]
+      ],
+      "dev_shm": {
+        "files": 6,
+        "bytes": 2690100,
+        "allocated_bytes": 1335296,
+        "truncated": false,
+        "groups": [
+          {
+            "name": "fastdds",
+            "files": 5,
+            "bytes": 2688052,
+            "allocated_bytes": 1331200,
+            "segments": 2,
+            "min_file_bytes": 524512,
+            "max_file_bytes": 2097376
+          },
+          {
+            "name": "orma",
+            "files": 1,
+            "bytes": 2048,
+            "allocated_bytes": 4096,
+            "segments": 1,
+            "min_file_bytes": 2048,
+            "max_file_bytes": 2048
+          }
+        ]
+      }
     }
   },
   "agent": {

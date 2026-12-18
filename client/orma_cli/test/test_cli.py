@@ -504,7 +504,24 @@ def test_the_machine_usage():
     rows = printed(cli.print_host, w)
     assert rows[2] == ["cpu", "use:", "187.5%", "of", "400%"]
     assert rows[3] == "memory: 14.9GiB of 61.7GiB used (24.1%), swap 0B of 30.9GiB".split()
-    assert rows[4:7] == [["disks"], ["disk", "read", "write"], ["nvme0n1", "4.0KiB/s", "1.0MiB/s"]]
+    assert rows[4] == ["/dev/shm:", "-"]
+    assert rows[5:8] == [["disks"], ["disk", "read", "write"], ["nvme0n1", "4.0KiB/s", "1.0MiB/s"]]
+
+
+def test_shared_memory_by_owner():
+    w = window_1_8()
+    w["host"]["usage"] = json.loads((GOLDEN / "server" / "window_jetson.json").read_text())["host"][
+        "usage"
+    ]
+    rows = printed(cli.print_host, w)
+    assert rows[3][-2:] == ["shmem", "1.2GiB"]
+    assert rows[4] == "/dev/shm: 6 files, 2.6MiB, 1.3MiB allocated".split()
+    assert rows[5:9] == [
+        ["shm"],
+        ["shm", "files", "size", "allocated", "segments", "smallest", "largest"],
+        ["fastdds", "5", "2.6MiB", "1.3MiB", "2", "512.2KiB", "2.0MiB"],
+        ["orma", "1", "2.0KiB", "4.0KiB", "1", "2.0KiB", "2.0KiB"],
+    ]
 
 
 def test_a_host_without_a_memory_bus_shows_a_dash():

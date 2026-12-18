@@ -155,6 +155,34 @@ pub fn statm_rss(text: &str) -> Option<u64> {
     Some(pages * crate::sys::page_size())
 }
 
+/// Resident memory in bytes from `status`, which, as `statm`, prints counters the kernel keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rss {
+    pub total: u64,
+    pub anon: u64,
+    pub file: u64,
+    pub shmem: u64,
+}
+
+pub fn status_rss(text: &str) -> Option<Rss> {
+    let kib = |key: &str| -> Option<u64> {
+        let v: u64 = text
+            .lines()
+            .find_map(|l| l.strip_prefix(key))?
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()?;
+        Some(v * 1024)
+    };
+    Some(Rss {
+        total: kib("VmRSS:")?,
+        anon: kib("RssAnon:")?,
+        file: kib("RssFile:")?,
+        shmem: kib("RssShmem:")?,
+    })
+}
+
 /// PSS in bytes from `smaps_rollup`, a walk of every page table of the target under its
 /// `mmap_lock`: only when a client asks for PSS.
 pub fn rollup_pss(text: &str) -> Option<u64> {
@@ -409,6 +437,21 @@ pub fn ros(pid: u32) -> Option<Ros> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rss_parts_from_status() {
+        let text = "Name:\tx\nVmRSS:\t    300 kB\nRssAnon:\t    100 kB\nRssFile:\t    \
+                    150 kB\nRssShmem:\t     50 kB\n";
+        let r = status_rss(text).unwrap();
+        assert_eq!(
+            (r.total, r.anon, r.file, r.shmem),
+            (300 << 10, 100 << 10, 150 << 10, 50 << 10)
+        );
+        assert_eq!(status_rss("VmRSS:\t1 kB\n"), None);
+        let me = std::process::id();
+        let r = status_rss(&fs::read_to_string(proc_path(me, "status")).unwrap()).unwrap();
+        assert_eq!(r.total, r.anon + r.file + r.shmem);
+    }
 
     #[test]
     fn kept_files_reread_and_let_go() {

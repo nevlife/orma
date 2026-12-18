@@ -84,6 +84,7 @@ def test_report_shows_the_machine_usage(tmp_path):
     (tmp_path / "meta.json").write_text(json.dumps(meta))
     lines = [window(i * 1_000_000_000, 10.0, 20.0) for i in range(3)]
     del lines[2]["snap"]["host"]["usage"]  # a window from before proto 1.15
+    lines[1]["snap"]["host"]["usage"]["dev_shm"] = {"files": 2, "bytes": 3 << 20, "allocated_bytes": 1 << 20, "truncated": False, "groups": []}  # fmt: skip
     (tmp_path / "windows.jsonl").write_text("".join(json.dumps(w) + "\n" for w in lines))
     out = tmp_path / "report.html"
     report.write(str(tmp_path), str(out))
@@ -94,9 +95,11 @@ def test_report_shows_the_machine_usage(tmp_path):
     assert system["host:cpu_all"] == [151.0, None]
     assert system["host:mem"] == [25.0, None]
     assert system["host:disk_read"] == [2.0, None] and system["host:disk_write"] == [0.0, None]
+    assert system["host:shm"] == [1.0, None]
     # The page names each key and its unit; the CPU and memory scales top at CPUs x 100 and 100.
     names = re.search(r"const SYS = \{(.*?)\};", page, re.S).group(1)
     assert re.search(r'"host:cpu_all": \[`[^`]*`, "%", I\.cpus \* 100\]', names)
     assert re.search(r'"host:mem": \["[^"]*", "%", 100\]', names)
     assert re.search(r'"host:disk_read": \["[^"]*", "MiB/s"\]', names)
     assert re.search(r'"host:disk_write": \["[^"]*", "MiB/s"\]', names)
+    assert re.search(r'"host:shm": \["[^"]*", "MiB"\]', names)
