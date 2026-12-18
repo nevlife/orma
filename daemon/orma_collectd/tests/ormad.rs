@@ -475,6 +475,7 @@ fn ormad_windows_end_the_windows() {
         gpu: None,
         dds: None,
         rmw: None,
+        loss: None,
         futex: None,
         chains: None,
         latest_nodes: None,
@@ -584,6 +585,7 @@ fn an_lttng_file_lends_its_current_callbacks_and_is_no_source() {
         gpu: Some(true),
         dds: None,
         rmw: None,
+        loss: None,
         futex: None,
         chains: None,
         latest_nodes: None,
@@ -875,16 +877,23 @@ fn gpu_dds_and_futex_probes_follow_the_recordings_that_ask() {
             dds: Some(on),
             rmw: Some(on),
             futex: Some(on),
+            loss: Some(on),
             ..options(&dir)
         });
         recs.push((id, d));
     }
-    for set in [ProbeSet::Gpu, ProbeSet::Dds, ProbeSet::Rmw, ProbeSet::Futex] {
+    for set in [
+        ProbeSet::Gpu,
+        ProbeSet::Dds,
+        ProbeSet::Rmw,
+        ProbeSet::Futex,
+        ProbeSet::Loss,
+    ] {
         until(|| fake.has(|o| attached(o, set, false, &[TRACED])));
     }
     {
         let seen = server.seen.0.lock().unwrap();
-        assert!(seen.gpu);
+        assert!(seen.gpu && seen.loss);
         assert_eq!(seen.futex, Sel::pids([TRACED]));
     }
     let mut events = batch(TRACED, 2);
@@ -915,4 +924,5 @@ fn gpu_dds_and_futex_probes_follow_the_recordings_that_ask() {
     assert_eq!(meta(&recs[0].1).counts[&entity].events, 2);
     assert_eq!(meta(&recs[1].1).counts[&entity].events, 5);
     until(|| !server.seen.0.lock().unwrap().gpu);
+    assert!(!server.seen.0.lock().unwrap().loss);
 }

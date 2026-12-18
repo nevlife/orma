@@ -228,6 +228,16 @@ pub enum E {
         take: bool,
         taken: bool,
     },
+    /// A Fast DDS reader (`history` false) or its history was made (design 20.15).
+    DdsReader {
+        object: u64,
+        history: bool,
+    },
+    DdsLoss {
+        object: u64,
+        history: bool,
+        count: u64,
+    },
     CudaCall(orma_ev_cuda_call),
     SpanBegin {
         key: u64,
@@ -593,6 +603,21 @@ pub fn decode(r: &Record<'_>) -> Option<E> {
             duration: r.payload::<orma_ev_dds_write>().duration_ns,
         },
         ORMA_EV_CUDA_CALL => E::CudaCall(r.payload()),
+        ORMA_EV_DDS_READER => {
+            let d = r.payload::<orma_ev_dds_reader>();
+            E::DdsReader {
+                object: d.object,
+                history: d.kind == ORMA_DDS_HISTORY,
+            }
+        }
+        ORMA_EV_DDS_LOSS => {
+            let d = r.payload::<orma_ev_dds_loss>();
+            E::DdsLoss {
+                object: d.object,
+                history: d.kind == ORMA_DDS_HISTORY,
+                count: u64::from(d.count),
+            }
+        }
         ORMA_EV_RMW_CALL => {
             let c = r.payload::<orma_ev_rmw_call>();
             E::RmwCall {

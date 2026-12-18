@@ -772,6 +772,52 @@ static void check_rmw(void)
   CHECK(c.handle == 0 && c.op == ORMA_RMW_CALL_TAKE && c.ret != 0 && c.duration_ns > 0);
 }
 
+typedef void (*reader_fn)(
+  uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
+typedef void (*history_fn)(uintptr_t, uintptr_t, uintptr_t, uintptr_t);
+
+// Fast DDS 2's reader constructors are recorded with the option off, as init events; its losses
+// only with it on. The stub is check_dds's, loaded global.
+static void check_loss(void)
+{
+  const char * (*stub_last)(void) = (const char * (*)(void))dlsym(RTLD_DEFAULT, "stub_last");
+  reader_fn reader = (reader_fn)dlsym(
+    RTLD_DEFAULT,
+    "_ZN8eprosima7fastdds3dds14DataReaderImplC1EPNS1_14SubscriberImplERKNS1_11TypeSupportEPNS1_"
+    "16TopicDescriptionERKNS1_13DataReaderQosEPNS1_18DataReaderListenerESt10shared_ptrINS_"
+    "8fastrtps4"
+    "rtps12IPayloadPoolEE");
+  history_fn history = (history_fn)dlsym(
+    RTLD_DEFAULT,
+    "_ZN8eprosima7fastdds3dds6detail17DataReaderHistoryC1ERKNS1_11TypeSupportERKNS1_"
+    "16TopicDescriptionERKNS1_13DataReaderQosE");
+  uintptr_t (*update)(uintptr_t, int32_t) = (uintptr_t(*)(uintptr_t, int32_t))dlsym(
+    RTLD_DEFAULT, "_ZN8eprosima7fastdds3dds14DataReaderImpl25update_sample_lost_statusEi");
+  uintptr_t (*remove)(uintptr_t, uintptr_t) = (uintptr_t(*)(uintptr_t, uintptr_t))dlsym(
+    RTLD_DEFAULT,
+    "_ZN8eprosima7fastdds3dds6detail17DataReaderHistory17remove_change_subEPNS_8fastrtps4rtps13"
+    "CacheChange_tE");
+  CHECK(ours((void *)reader, NULL) && ours((void *)history, NULL));
+  CHECK(ours((void *)update, NULL) && ours((void *)remove, NULL));
+  reader(0xA000, 1, 2, 3, 4, 5, 0x7007);
+  CHECK(strstr(stub_last(), "DataReaderImplC1") != NULL);
+  history(0xA100, 1, 2, 3);
+  CHECK(count_records(ORMA_EV_DDS_READER) == 2);
+  for (int on = 0; on < 2; on++) {
+    __atomic_store_n(&header->options, on ? ORMA_OPTION_LOSS : 0, __ATOMIC_RELAXED);
+    CHECK(update(0xA000, 3) == 0xA003 && update(0xA000, 0) == 0xA000);
+    CHECK(remove(0xA100, 0x1) == 1 && strstr(stub_last(), "remove_change_sub") != NULL);
+    CHECK(count_records(ORMA_EV_DDS_LOSS) == (on ? 2u : 0u));
+  }
+  __atomic_store_n(&header->options, 0, __ATOMIC_RELAXED);
+  const orma_thread_slot * s = slot_of((uint32_t)gettid());
+  CHECK(records(s, ORMA_EV_DDS_READER, 0xA000) == 1 && records(s, ORMA_EV_DDS_READER, 0xA100) == 1);
+  orma_ev_dds_loss l;
+  memcpy(&l, last_record(s, ORMA_EV_DDS_LOSS) + 1, sizeof l);
+  CHECK(l.object == 0xA100 && l.kind == ORMA_DDS_HISTORY && l.count == 1);
+  CHECK(records(s, ORMA_EV_DDS_LOSS, 0xA000) == 1);
+}
+
 // Spans need no option; the key of an end is the address its begin named.
 static void check_spans(void)
 {
@@ -869,6 +915,7 @@ static void check_collect(const char * cuda_stub, const char * dds_stub, const c
   check_dds(dds_stub);
   check_delivery(delivery_stub);
   check_rmw();
+  check_loss();
 }
 
 int main(int argc, char ** argv)

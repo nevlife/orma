@@ -504,6 +504,7 @@ impl Daemon {
                 Set::Bandwidth,
                 Set::Dds,
                 Set::Rmw,
+                Set::Loss,
             ] {
                 sets.entry(set).or_default().add(&s.target);
             }
@@ -808,6 +809,7 @@ fn set_of(s: ProbeSet) -> Set {
         ProbeSet::Dds => Set::Dds,
         ProbeSet::Futex => Set::Futex,
         ProbeSet::Rmw => Set::Rmw,
+        ProbeSet::Loss => Set::Loss,
     }
 }
 

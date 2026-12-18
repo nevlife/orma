@@ -317,6 +317,12 @@ fn layouts() -> Vec<Layout> {
             taken,
             pad
         }),
+        layout!(orma_ev_dds_reader { object, kind, pad }),
+        layout!(orma_ev_dds_loss {
+            object,
+            kind,
+            count
+        }),
         layout!(orma_ev_cuda_call {
             duration_ns,
             bytes,

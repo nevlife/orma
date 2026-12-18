@@ -54,7 +54,7 @@ TOPIC_HEADS += ["ambiguous"] + lat_heads("hop ") + ["age\np99", "pub to DDS\np99
 TOPIC_HEADS += ["rmw publish\np99"]
 SUB_HEADS = ["topic", "node", "recv Hz", "recv/pub\n%", "loss %", "lost", "intra %"]
 SUB_HEADS += lat_heads("hop ")
-SUB_HEADS += lat_heads("wake ") + ["rmw take\np99"]
+SUB_HEADS += lat_heads("wake ") + ["rmw take\np99", "DDS lost", "evicted"]
 EXECUTOR_HEADS = ["process", "kind", "nodes", "callbacks", "busy %", "on-CPU %"]
 EXECUTOR_HEADS += lat_heads("wait ") + lat_heads("dispatch ")
 THREAD_HEADS = ["tid", "process", "name", "policy", "CPU %", "in cb\n%"] + lat_heads("sched ")
@@ -453,12 +453,14 @@ class MonitorView(QTabWidget):
                     + [warn_if(s["lost"]), num(s["intra_pct"])]
                     + self.since.lat(s["id"], "hop", s["hop"])
                     + self.since.lat(s["id"], "wake", s["wake"])
-                    + [p99(s.get("rmw_take"))],
+                    + [p99(s.get("rmw_take"))]
+                    + [warn_if(s.get("transport_lost")), warn_if(s.get("history_evicted"))],
                 )
                 for s in w["subscriptions"]
             ],
         )
-        hide_empty(self.subscriptions, [len(SUB_HEADS) - 1])
+        n = len(SUB_HEADS)
+        hide_empty(self.subscriptions, [n - 3, n - 2, n - 1])
 
     def _fill_executors(self, w):
         comms = {p["pid"]: f"{p['comm']} ({p['pid']})" for p in w["processes"]}

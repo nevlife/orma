@@ -16,6 +16,7 @@ pub enum Set {
     Dds,
     Futex,
     Rmw,
+    Loss,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,7 +90,7 @@ const fn cxx(name: &'static str, point: &'static str, sym: Sym, cond: Cond) -> P
     }
 }
 
-use Set::{Bandwidth, Dds, Discovery, Gpu, Hot, Rmw};
+use Set::{Bandwidth, Dds, Discovery, Gpu, Hot, Loss, Rmw};
 
 // CUDA driver functions by entry program (design 20.1): the `_v2` names cuda.h maps the API to,
 // with their per-thread default stream variants. The names without `_v2` take 32-bit sizes and
@@ -209,6 +210,13 @@ const CYCLONE_WRITE: &[&str] = &[
 /// `DataWriter::write` overloads: `(void*)` and `(void*, WriteParams&)` in Fast DDS 2 (rmw calls
 /// the latter), `(const void*)` and its siblings in Fast DDS 3.
 const FASTDDS_WRITE: Sym = Sym::Prefix("_ZN8eprosima7fastdds3dds10DataWriter5writeE", true);
+
+/// Fast DDS 2's one-argument `DataReaderHistory::remove_change_sub` (design 20.15); the take path
+/// calls the two-argument one.
+const FASTDDS_HISTORY_REMOVE: Sym = Sym::Name(
+    "_ZN8eprosima7fastdds3dds6detail17DataReaderHistory17remove_change_subEPNS_8fastrtps4rtps13\
+     CacheChange_tE",
+);
 
 pub const PROGS: &[Prog] = &[
     // Discovery: init, registration and fini, every process (design 6.1).
@@ -729,6 +737,47 @@ pub const PROGS: &[Prog] = &[
             Sym::Name("rmw_take_with_info"),
         )
     },
+    // Fast DDS reader losses (design 20.15). The constructors name the readers whenever init
+    // events are on; they run once per reader.
+    Prog {
+        point: "dds_reader",
+        ..p(
+            "fastdds_reader_new",
+            Lib::Fastrtps,
+            Discovery,
+            Sym::Prefix("_ZN8eprosima7fastdds3dds14DataReaderImplC", false),
+        )
+    },
+    Prog {
+        point: "dds_reader",
+        ..p(
+            "fastdds_history_new",
+            Lib::Fastrtps,
+            Discovery,
+            Sym::Prefix("_ZN8eprosima7fastdds3dds6detail17DataReaderHistoryC", false),
+        )
+    },
+    Prog {
+        point: "dds_loss",
+        ..p(
+            "fastdds_sample_lost",
+            Lib::Fastrtps,
+            Loss,
+            Sym::Prefix(
+                "_ZN8eprosima7fastdds3dds14DataReaderImpl25update_sample_lost_statusE",
+                false,
+            ),
+        )
+    },
+    Prog {
+        point: "dds_loss",
+        ..p(
+            "fastdds_history_remove",
+            Lib::Fastrtps,
+            Loss,
+            FASTDDS_HISTORY_REMOVE,
+        )
+    },
 ];
 
 pub const SCHED_PROGS: [&str; 2] = ["sched_switch", "sched_wakeup"];
@@ -767,6 +816,7 @@ pub fn naming(event: u16) -> bool {
                 | ORMA_EV_RCLCPP_CALLBACK_OWNER
                 | ORMA_EV_FLUX_CHANNEL_INIT
                 | ORMA_EV_FLUX_ENDPOINT_INIT
+                | ORMA_EV_DDS_READER
     )
 }
 
@@ -896,5 +946,31 @@ mod tests {
         assert!(!naming(ORMA_EV_FUTEX_WAIT));
         assert!(!naming(ORMA_EV_RCL_EXECUTOR_CLAIM));
         assert!(!naming(ORMA_EV_RCL_EXECUTOR_COMPLETE));
+        assert!(naming(ORMA_EV_DDS_READER));
+        assert!(!naming(ORMA_EV_DDS_LOSS));
+    }
+
+    /// Against the Fast DDS of the ROS install on this host, when there is one (design 20.15).
+    #[test]
+    fn the_loss_programs_find_one_function_each_in_fast_dds() {
+        let path = "/opt/ros/jazzy/lib/libfastrtps.so.2.14.6";
+        if !std::path::Path::new(path).exists() {
+            eprintln!("skipped: no {path}");
+            return;
+        }
+        let (_, file) = crate::libs::read(Lib::Fastrtps, std::path::Path::new("/"), path).unwrap();
+        let points = ["dds_reader", "dds_loss"];
+        let progs: Vec<&Prog> = PROGS.iter().filter(|p| points.contains(&p.point)).collect();
+        assert_eq!(progs.len(), 4);
+        for p in progs {
+            let offsets = match p.sym {
+                Sym::Name(n) => vec![file.symbols[n]],
+                Sym::Prefix(prefix, all) => {
+                    crate::libs::by_prefix(&file.symbols, prefix, all).unwrap()
+                }
+                _ => unreachable!("{}", p.name),
+            };
+            assert_eq!(offsets.len(), 1, "{}", p.name);
+        }
     }
 }

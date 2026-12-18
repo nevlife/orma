@@ -826,6 +826,7 @@ pub fn set_name(s: Set) -> &'static str {
         Set::Gpu => "gpu",
         Set::Dds => "dds",
         Set::Rmw => "rmw",
+        Set::Loss => "loss",
         Set::Futex => "futex",
     }
 }

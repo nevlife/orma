@@ -100,6 +100,7 @@ fn armed_follows_clients_selection_and_recordings() {
         gpu: None,
         dds: None,
         rmw: None,
+        loss: None,
         futex: None,
         chains: None,
         latest_nodes: None,
@@ -117,12 +118,14 @@ fn armed_follows_clients_selection_and_recordings() {
         gpu: Some(true),
         dds: Some(true),
         rmw: Some(true),
+        loss: Some(true),
         futex: None,
         chains: None,
         latest_nodes: None,
     }))
     .unwrap();
-    until(|| options() == ORMA_OPTION_MALLOC | ORMA_OPTION_GPU | ORMA_OPTION_DDS | ORMA_OPTION_RMW);
+    let all = ORMA_OPTION_MALLOC | ORMA_OPTION_GPU | ORMA_OPTION_DDS | ORMA_OPTION_RMW;
+    until(|| options() == all | ORMA_OPTION_LOSS);
     gui.request(ClientOp::Select(Select {
         selection: Selection {
             all: false,

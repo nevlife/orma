@@ -91,6 +91,8 @@ impl Model {
                     | E::DdsSize { .. }
                     | E::DdsWrite { .. }
                     | E::RmwCall { .. }
+                    | E::DdsReader { .. }
+                    | E::DdsLoss { .. }
                     | E::ShmPayload
                     | E::IpcPublish { .. }
             )
@@ -125,7 +127,27 @@ impl Model {
                 let owner = self.owner(pid, Some(node));
                 self.topics[topic].subscribers.insert(owner);
                 self.known_subs.insert(SubKey { topic, owner });
+                if let Some(made) = self.dds_made.remove(&(pid, tid)) {
+                    for object in made {
+                        self.dds_objects.insert((pid, object), handle);
+                    }
+                    self.dds_subs.insert(SubKey { topic, owner });
+                }
             }
+            E::DdsReader { object, history } => {
+                let made = self.dds_made.entry((pid, tid)).or_default();
+                // A reader the rmw made for itself (ros_discovery_info) or for a service inits
+                // no subscription; the next reader of the thread starts over.
+                if !history {
+                    made.clear();
+                }
+                made.push(object);
+            }
+            E::DdsLoss {
+                object,
+                history,
+                count,
+            } => self.dds_loss(pid, object, history, count),
             E::RmwTopic { rmw, topic } => {
                 let topic = self.topic(Transport::Ros, &topic);
                 self.rmw_topics.insert((pid, rmw), topic);

@@ -41,6 +41,8 @@
 // `rmw_publish` and `rmw_take_with_info` calls (design 20.13).
 #define ORMA_OPTION_RMW 8
 
+#define ORMA_OPTION_LOSS 16
+
 // Byte offsets of the OFD locks: the writer holds a read lock on the first while it lives, a
 // reader a write lock on the second while it reads.
 #define ORMA_LOCK_ALIVE 0

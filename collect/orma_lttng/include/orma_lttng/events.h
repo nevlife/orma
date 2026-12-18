@@ -61,6 +61,8 @@
   X0(rclpy_publish_enter, orma_ev_handle)                                        \
   X0(cuda_call, orma_ev_cuda_call)                                               \
   X0(rmw_call, orma_ev_rmw_call)                                                 \
+  X0(dds_reader, orma_ev_dds_reader)                                             \
+  X0(dds_loss, orma_ev_dds_loss)                                                 \
   X1(span_begin, orma_ev_span, name)                                             \
   X0(span_end, orma_ev_span)
 

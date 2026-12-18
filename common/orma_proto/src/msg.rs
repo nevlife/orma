@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// `[major, minor]`.
 pub type Version = [u16; 2];
-pub const PROTO: Version = [1, 18];
+pub const PROTO: Version = [1, 19];
 pub const META_SCHEMA: u32 = 1;
 pub const HIST_LOG2: &str = "log2";
 
@@ -48,7 +48,9 @@ enums! {
     pub enum LttngState { Available, Absent }
     pub enum Level { Info, Warn, Error }
     pub enum CheckStatus { Pass, Fail, Unknown }
-    pub enum ProbeSet { Discovery, Hot, Sched, Bandwidth, RclcppSymbols, Names, Gpu, Dds, Futex, Rmw }
+    pub enum ProbeSet {
+        Discovery, Hot, Sched, Bandwidth, RclcppSymbols, Names, Gpu, Dds, Futex, Rmw, Loss,
+    }
     pub enum PublishAbi { Rmw, Rcl }
     /// The uprobes on a process's executor: `rcl_wait` and the rclcpp executor tracepoints, and
     /// with `rcl_executor` also the anchors of the `rcl_executor` core it maps.
@@ -156,6 +158,9 @@ types! {
         /// rmw publish and take calls (design 20.13). Proto 1.14.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub rmw: Option<bool>,
+        /// Fast DDS reader losses (design 20.15). Proto 1.19.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub loss: Option<bool>,
         /// Futex waits of the selected threads (design 20.4). Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub futex: Option<bool>,
@@ -244,6 +249,9 @@ types! {
         /// Proto 1.14.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub rmw: Option<bool>,
+        /// Proto 1.19.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub loss: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub chains: Option<Vec<ChainSpec>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -328,6 +336,9 @@ types! {
         /// Proto 1.14.
         #[serde(default)]
         pub rmw: bool,
+        /// Proto 1.19.
+        #[serde(default)]
+        pub loss: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub chains: Vec<ChainSpec>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -741,6 +752,13 @@ types! {
         /// The `rmw_take_with_info` calls that took a message. Proto 1.14 (design 20.13).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub rmw_take: Option<Lat>,
+        /// Samples Fast DDS counted lost on the way (its sample lost status), and samples its
+        /// history removed before they were taken, over the window; null without `loss` or
+        /// without a Fast DDS reader orma saw made. Proto 1.19 (design 20.15).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub transport_lost: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub history_evicted: Option<u64>,
     }
 
     pub struct Flow {

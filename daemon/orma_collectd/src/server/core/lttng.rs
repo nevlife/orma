@@ -334,6 +334,7 @@ mod tests {
         fn set_sched(&mut self, _: Sel) {}
         fn set_hot(&mut self, _: Sel) {}
         fn set_pss(&mut self, _: bool) {}
+        fn set_loss(&mut self, _: bool) {}
         fn set_expected_hz(&mut self, _: BTreeMap<String, f64>) {}
         fn set_lttng_span(&mut self, _: u64) {}
         fn unowned(&self) -> BTreeSet<u32> {

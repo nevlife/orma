@@ -67,11 +67,14 @@ delivery probes: 4021 (camera_node) loan+zenoh_shm, 4107 (python3) broker+loan+z
 | CUDA driver API 호출 | `--gpu` | O | O | O | `orma node cb`의 CUDA 열, `orma node cuda`, rqt의 GPU tab |
 | DDS write 호출 | `--dds` | O | O | O | `orma topic delay`의 DDS 열 |
 | rmw publish와 take 호출 | `--rmw` | O | O | O | `orma topic delay`의 `rmw calls` 표 |
+| Fast DDS 수신 손실(전송 중 손실, history에서 밀려남) | `--loss` | O | O | O | `orma topic loss --loss`, rqt Subscriptions tab의 `DDS lost`, `evicted` 열 |
 | futex 대기 | `--futex` | ormad | ormad | ormad | `orma node cb`의 futex 열, rqt의 Threads tab |
 | span(`liborma_span`) | 항상 | O | O | O | `orma span`(8절) |
 | 장비 상태(CPU 사용률, 메모리, 디스크, clock, 온도, 네트워크, GPU, Jetson의 메모리 버스) | 항상 | 방식과 무관 | 방식과 무관 | 방식과 무관 | `orma top` |
 
 - futex 대기는 방식과 관계없이 ormad가 커널 tracepoint로 잰다. ormad가 없으면 열이 `-`로 나온다.
+- `--loss`는 Fast DDS 2.x 구독만 센다. 구독이 받지 못한 샘플을 두 단계로 나눈다. `transport_lost`는 DDS가 받기 전에 잃은 샘플이다(SHM segment나 port가 넘침, UDP 손실, 조각 일부를 잃은 큰 메시지). `history_evicted`는 받았지만 take가 늦어 구독의 history depth를 넘어 밀려난 샘플이다. 수집 지점과 한계는 [instrumentation.md](instrumentation.md) 5.6에 있다.
+  - Cyclone DDS의 sample lost는 전송 중 손실을 세지 않는다. UDP 수신 버퍼가 넘쳤는지는 `orma top`의 `rcvbuf errors`(`/proc/net/snmp`)로 본다. rmw_zenoh와 Cyclone DDS에서는 `orma topic loss`의 `taken %`만 쓸 수 있다.
 - CUDA 열은 `libcuda.so.1` 호출에 걸린 시간이고, GPU 안의 kernel 실행 시간은 재지 않는다. 비동기 launch는 즉시 반환하므로, 기다린 시간은 sync 열과 동기 copy에 나타난다.
 
 ## 3. preload, lttng 방식으로 실행
@@ -111,7 +114,7 @@ def generate_launch_description():
 | `record` | 참이면 launch 시작 시 기록을 시작한다. 기본값은 거짓 |
 | `stop_on_shutdown` | 참(기본)이면 launch 종료 시 기록을 멈추고, 거짓이면 기록이 한도까지 계속된다 |
 
-그 밖의 인자는 5절 기록 옵션의 필드 이름이다: `kind`, `dir`, `name`, `max_duration_s`, `max_bytes`, `split_bytes`, `split_duration_s`, `cache_bytes`, `compression`, `bandwidth`, `sched`, `malloc`, `pss`, `gpu`, `dds`, `rmw`, `futex`, `chains`, `latest_nodes`. `chains`는 `{"name": ..., "topics": [...], "mode": "lineage"}`의 목록이고, 항목에 `deadline`(7절의 조기 deadline miss 탐지)을 넣을 수 있다.
+그 밖의 인자는 5절 기록 옵션의 필드 이름이다: `kind`, `dir`, `name`, `max_duration_s`, `max_bytes`, `split_bytes`, `split_duration_s`, `cache_bytes`, `compression`, `bandwidth`, `sched`, `malloc`, `pss`, `gpu`, `dds`, `rmw`, `futex`, `loss`, `chains`, `latest_nodes`. `chains`는 `{"name": ..., "topics": [...], "mode": "lineage"}`의 목록이고, 항목에 `deadline`(7절의 조기 deadline miss 탐지)을 넣을 수 있다.
 
 ## 4. 모니터링
 
@@ -255,7 +258,7 @@ orma topic hz TOPIC... [--window S]
 orma topic bw TOPIC... [--window S]
 orma topic delay TOPIC... [--window S] [--dds] [--rmw]
 orma topic path TOPIC... [--window S]
-orma topic loss TOPIC... [--window S]
+orma topic loss TOPIC... [--window S] [--loss]
 ```
 
 ```text
@@ -273,7 +276,7 @@ window 381  1s
 | `bw` | 초당 발행 bytes, 메시지 하나의 크기(`msg size`, 초당 bytes / 발행 Hz) |
 | `delay` | transport latency(발행에서 take까지) p50, p90, p99, max. `--dds`면 열 둘 추가, `--rmw`면 표 하나 추가(아래) |
 | `path` | 표 셋(아래) |
-| `loss` | 구독마다 이 window의 발행 수(`published`), take 수(`taken`), take 수 / 발행 수(`taken %`), `lost`, 명령을 시작한 뒤의 take 수 / 발행 수(`since start %`, 괄호 안은 take 수와 발행 수)(아래) |
+| `loss` | 구독마다 이 window의 발행 수(`published`), take 수(`taken`), take 수 / 발행 수(`taken %`), `lost`, 명령을 시작한 뒤의 take 수 / 발행 수(`since start %`, 괄호 안은 take 수와 발행 수)(아래). `--loss`면 Fast DDS가 센 이 window의 `dds lost`(`transport_lost`), `evicted`(`history_evicted`)와 `since start %`와 같은 window의 합(`since start dds/evicted`)도 나온다 |
 
 `delay --dds`가 추가하는 열:
 
@@ -296,7 +299,7 @@ window 381  1s
 - 발행 수는 그 토픽의 관측하는 발행자 전부의 발행 수 합이다. 발행자가 여럿이면 모두 더한다. 관측하지 않는 발행자가 하나라도 있으면 그 토픽의 발행 Hz가 `-`이므로 `taken %`도 `-`다.
 - 구독이 발행자와 연결되지 않은 window(`lost`가 `-`이고 take도 없는 window)는 세지 않는다. 늦게 시작한 구독은 연결된 window부터 센다. `since start %`는 연결이 이어진 window들의 첫 window를 빼고 센다. 첫 window에는 도중에 연결된 구독의 일부 시간만 들어가기 때문이다.
 - take 수가 발행 수보다 window 경계 오차(2개와 2%)보다 많으면 `-`다. orma가 관측하지 않는 발행자(다른 호스트의 발행자, 고르지 않은 프로세스)가 그 구독에 보낸 경우다. 경계 오차 안에서 더 많으면 100%로 둔다.
-- **이 비율은 받지 못한 메시지 전체다. DDS 전송 중 손실(Fast DDS SHM segment 덮어쓰기, UDP 수신 버퍼 넘침)과 구독의 history depth를 넘어 take 전에 밀려난 메시지가 함께 들어가고, 어느 단계에서 버려졌는지는 나누지 않는다.**
+- **이 비율은 받지 못한 메시지 전체다. DDS 전송 중 손실(Fast DDS SHM segment 덮어쓰기, UDP 수신 버퍼 넘침)과 구독의 history depth를 넘어 take 전에 밀려난 메시지가 함께 들어가고, 어느 단계에서 버려졌는지는 나누지 않는다.** Fast DDS 구독은 `--loss`로 나눈다.
 - Humble(rcl ABI)에서는 take가 없던 window의 `lost`가 `-`이므로 그 window를 세지 않는다. 그래서 받은 것이 하나도 없는 window가 있으면 비율이 실제보다 높게 나온다.
 
 `orma topic`의 동작:
@@ -331,12 +334,13 @@ orma record [--pid PID]... [--method M] [--kind events|windows] [options]
 | `--sched`, `--no-sched` | 콜백 안 CPU와 scheduling latency | ormad가 있으면 활성화 |
 | `--malloc` | 콜백별 할당(`preload`) | 비활성화 |
 | `--pss` | 프로세스별 PSS(4절, 5 s마다) | 비활성화 |
-| `--gpu`, `--dds`, `--rmw`, `--futex` | 2절의 선택 수집 | 비활성화 |
-| `--full` | 위의 선택 수집(`--bandwidth`부터 `--futex`까지)을 모두 활성화한다. `--no-sched`처럼 따로 끈 것은 꺼진 채로 둔다 | 비활성화 |
+| `--gpu`, `--dds`, `--rmw`, `--futex`, `--loss` | 2절의 선택 수집 | 비활성화 |
+| `--full` | 위의 선택 수집(`--bandwidth`부터 `--loss`까지)을 모두 활성화한다. `--no-sched`처럼 따로 끈 것은 꺼진 채로 둔다 | 비활성화 |
 | `--chain NAME=T1,T2,...[:first]` | 잴 chain(7절, 여러 번 지정 가능, `meta.json`에 기록) | 없음 |
 | `--chain-file FILE` | `orma deadline build`가 쓴 파일의 chain(deadline 포함, 7절) | 없음 |
 | `--latest-node RE` | 최신 입력으로 잇는 노드(7절, 여러 번 지정 가능) | 없음 |
 
+- `--full`은 이 호스트에서 동작하지 않는 수집도 켠다. 기록은 실패하지 않는다. ormad가 없으면 `sched`, `futex`, `bandwidth`의 값은 비어(`-`) 기록되고, `preload`가 아닌 프로세스의 `malloc`도 비어 기록된다. 이때 경고는 나오지 않고 `meta.json`의 `options`에는 켠 값(`true`)으로 남는다.
 - 한도는 반드시 지정한다. 0이나 무한은 받지 않는다. 길이의 상한은 `~/.config/orma/collectd.toml`의 `max_duration_s`다(기본 7일).
 - 디스크 여유 공간이 하한(기본 max(2 GiB, 파일 시스템의 5%), `disk_floor_bytes`) 아래로 내려가면 기록은 `disk_floor`로 종료된다. 시작 시 여유 공간이 하한 + 1 GiB보다 적으면 시작하지 않는다.
 - 기록은 동시에 4개까지 실행 가능하다.
@@ -393,7 +397,7 @@ orma report <directory> [-o report.html]
 - `report`는 기록 하나를 HTML 파일 한 개로 출력한다. 기본 위치는 `<directory>/report.html`이다. 위에서부터 시스템 리소스(호스트 전체 CPU, 메모리 사용률, 관측 프로세스 CPU 합, 클럭, 온도, GPU, `/dev/shm` 할당 크기, 디스크, 네트워크)의 시계열, 프로세스별 CPU 히트맵, 토픽별 발행 빈도 히트맵(평소 빈도 대비 떨어진 구간 표시), 토픽 표 순서다. 토픽을 누르면 그 토픽의 빈도와 발행 노드의 프로세스 CPU, 발행 콜백의 실행 시간과 빈도, 그 노드의 입력 토픽 빈도를 같은 시간축에 보인다. 외부 파일 없이 브라우저로 열린다.
   - 시스템 리소스에는 interface의 drop과 error 합, UDP `RcvbufErrors`와 `InErrors`의 window별 증가분도 있다. UDP로 받는 DDS(Cyclone DDS, 다른 호스트의 Fast DDS)에서 수신 버퍼가 넘치면 `RcvbufErrors`가 오른다.
   - 프로세스 CPU 아래에 프로세스별 메모리 그래프가 있다. PSS를 기록했으면(`--pss`) PSS, 아니면 RSS다.
-  - 토픽 패널에는 메시지 크기(`--bandwidth`로 기록했을 때)와, 구독마다 window별 수신/발행 비율과 기록 전체의 수신/발행(`orma topic loss`의 `since start %`와 같은 규칙)이 있다. 이 비율도 전송 손실과 history 넘침을 합친 값이다.
+  - 토픽 패널에는 메시지 크기(`--bandwidth`로 기록했을 때)와, 구독마다 window별 수신/발행 비율과 기록 전체의 수신/발행(`orma topic loss`의 `since start %`와 같은 규칙)이 있다. 이 비율도 전송 손실과 history 넘침을 합친 값이다. `--loss`로 기록했으면 구독 패널에 Fast DDS의 전송 중 손실과 history에서 밀려난 수가 따로 나온다.
 - `export`는 `windows.jsonl`을 CSV로 변환하고 `meta.json`을 복사한다. `--metric`으로 `processes`, `threads`, `nodes`, `executors`, `callbacks`, `topics`, `subscriptions`, `flows`, `spans`, `chains`, `host`, `agent` 중에서 고르고, 생략하면 전부 내보낸다.
   - `host`의 id는 `cpu:<n>`, `thermal:<zone>`, `throttle:<name>`, `net:<interface>`, `udp`, `gpu:<index>`, `memory`, `shm`, `shm:<소유자>`다. `memory`는 `/proc/meminfo`의 값(`shmem_bytes` 포함), `shm`은 `/dev/shm` 전체, `shm:<소유자>`는 `orma top`의 `shm` 표의 행이다.
   - `processes`에는 `rss_bytes`를 나눈 `rss_anon_bytes`, `rss_file_bytes`, `rss_shmem_bytes`(`/proc/<pid>/status`의 `RssAnon`, `RssFile`, `RssShmem`)가 있다. `rss_shmem_bytes`는 그 프로세스가 매핑해 접근한 공유 메모리 page다. 여러 프로세스가 같은 segment를 매핑하면 각 프로세스에 모두 들어간다.
@@ -648,7 +652,7 @@ rqt --standalone rqt_orma.plugin.Orma
 - rqt 메뉴: Plugins > Introspection > orma
 - CLI와 같은 orma-collectd에 연결되므로 선택, 기록, 상태를 공유한다.
 - 플러그인을 닫아도 기록은 계속된다.
-- Subscriptions 표의 `recv/pub %`는 `orma topic loss`의 `taken %`(이 window)이고, Topics 표의 `msg size`는 `orma topic bw`의 `msg size`다.
+- Subscriptions 표의 `recv/pub %`는 `orma topic loss`의 `taken %`(이 window)이고, `DDS lost`와 `evicted`는 `--loss`(Selection tab의 `loss`)의 값이다. Topics 표의 `msg size`는 `orma topic bw`의 `msg size`다.
 - Monitor tab의 Host tab과 Spans tab은 `orma top`, `orma span`과 같은 열을 보인다. Host tab에는 CPU별 사용률과 clock 표, 디스크 표, `/dev/shm`의 소유자별 표(Shared memory)가 있다. 다른 호스트를 볼 때도 Host tab의 값은 그 호스트의 값이다. GPU tab에는 엔진 표, 프로세스별 CUDA 표와 copy 메모리 종류 표(`orma node cuda`와 같은 열)도 있다. Processes tree에는 CUDA api, CUDA sync, futex 열이, Topics 표에는 DDS 열과 rmw publish 열이, Subscriptions 표에는 rmw take 열이, Threads 표에는 futex p99 열이 있다.
 - Selection tab의 `gpu`, `dds`, `rmw`, `futex` 체크로 선택 수집을 활성화하고 비활성화한다. `Chains (--chain)` 칸은 CLI 형식의 chain을 공백으로 나눠 받고, 비우면 chain을 지운다.
 - 기록 시작 form에는 `--gpu`, `--dds`, `--rmw`, `--futex` 체크와 `--chain`, `--latest-node` 칸이 있다(칸은 공백으로 구분).

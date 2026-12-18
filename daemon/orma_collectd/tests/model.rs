@@ -1797,6 +1797,57 @@ fn rmw_calls_count_on_the_topic_and_each_subscription_that_took() {
 }
 
 #[test]
+fn fast_dds_losses_reach_the_subscription_whose_reader_was_made_on_its_thread() {
+    let mut h = H::offline();
+    h.m.set_loss(true);
+    let made = |h: &mut H, t: u64, object: u64, kind: u32| {
+        let p = orma_ev_dds_reader {
+            object,
+            kind,
+            pad: 0,
+        };
+        h.ev(200, 200, t, ORMA_EV_DDS_READER, p, &[]);
+    };
+    // ros_discovery_info's reader, made at the context's init with no subscription after it.
+    made(&mut h, INIT - 20, 0x900, ORMA_DDS_READER);
+    made(&mut h, INIT - 19, 0x910, ORMA_DDS_HISTORY);
+    made(&mut h, INIT - 10, 0x1000, ORMA_DDS_READER);
+    made(&mut h, INIT - 9, 0x1010, ORMA_DDS_HISTORY);
+    for pid in [200, 300] {
+        h.node(pid, 0xc0, "listener", "/");
+        h.subscription(pid, 0xd0, 0xc0, "/chatter");
+    }
+    let lost = |h: &mut H, t: u64, object: u64, kind: u32, count: u32| {
+        let p = orma_ev_dds_loss {
+            object,
+            kind,
+            count,
+        };
+        h.ev(200, 201, t, ORMA_EV_DDS_LOSS, p, &[]);
+    };
+    lost(&mut h, T0 + MS, 0x1000, ORMA_DDS_READER, 3);
+    for i in 0..4 {
+        lost(&mut h, T0 + (2 + i) * MS, 0x1010, ORMA_DDS_HISTORY, 1);
+    }
+    lost(&mut h, T0 + 8 * MS, 0x900, ORMA_DDS_READER, 7);
+    lost(&mut h, T0 + 9 * MS, 0x5555, ORMA_DDS_HISTORY, 1);
+    let w = h.window(T0 + W);
+    let s = sub(&w, CHATTER, 200);
+    assert_eq!((s.transport_lost, s.history_evicted), (Some(3), Some(4)));
+    let other = sub(&w, CHATTER, 300);
+    assert_eq!(
+        (other.transport_lost, other.history_evicted),
+        (None, None),
+        "no Fast DDS reader seen"
+    );
+    let w = h.window(T0 + 2 * W);
+    assert_eq!(sub(&w, CHATTER, 200).transport_lost, Some(0));
+    h.m.set_loss(false);
+    let w = h.window(T0 + 3 * W);
+    assert_eq!(sub(&w, CHATTER, 200).history_evicted, None);
+}
+
+#[test]
 fn futex_waits_count_inside_the_callback_from_its_start() {
     let mut h = H::offline();
     h.m.set_probes(false, Sel::pids([900]));
