@@ -1148,7 +1148,7 @@ def add_monitor_options(p, chains=True):
     p.add_argument("--rmw", action="store_const", const=True, help="rmw publish and take calls")
     p.add_argument("--futex", action="store_const", const=True, help="futex waits (ormad)")
     p.add_argument(
-        "--loss", action="store_const", const=True, help="Fast DDS sample loss and history drops"
+        "--loss", action="store_const", const=True, help="DDS sample loss and history drops"
     )
     if not chains:
         return
@@ -1305,7 +1305,7 @@ def parser():
             )
         if name == "loss":
             x.add_argument(
-                "--loss", action="store_const", const=True, help="also Fast DDS's own counts"
+                "--loss", action="store_const", const=True, help="also the DDS's own counts"
             )
         x.set_defaults(run=cmd_topic_watch)
     x = tsub.add_parser("list", help="the topics of the observed processes")

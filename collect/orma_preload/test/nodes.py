@@ -154,9 +154,13 @@ def main():
     rmw_sub = [r[2] for r in d.get("rcl_subscription_init", "<QQQQ", 1) if r[4] == CHATTER]
     taken = {r[3] for r in d.get("rmw_take", "<QQqQII") if r[0] == rmw_sub[0] and r[4]}
     check(taken == STAMPS, f"rmw_take stamps {len(taken)}")
-    # Fast DDS 2.6 (Humble) and 2.14 (Jazzy) name the reader's constructor differently.
-    readers = Counter(r[1] for r in d.get("dds_reader", "<QI"))
-    check(readers[0] > 0 and readers[0] == readers[1], f"dds_reader kinds {dict(readers)}")
+    if os.environ.get("RMW_IMPLEMENTATION") == "rmw_cyclonedds_cpp":
+        readers = {r[3] for r in d.get("dds_endpoint", "<QII", 1) if r[1] == 2}
+        check("rt" + CHATTER in readers, f"dds_endpoint readers {readers}")
+    else:
+        # Fast DDS 2.6 (Humble) and 2.14 (Jazzy) name the reader's constructor differently.
+        readers = Counter(r[1] for r in d.get("dds_reader", "<QI"))
+        check(readers[0] > 0 and readers[0] == readers[1], f"dds_reader kinds {dict(readers)}")
 
     if kind == "cpp":
         sub_objects = set(obj.values())

@@ -86,11 +86,16 @@ typedef int32_t (*rmw_publish_fn)(const void *, const void *, void *);
 typedef int32_t (*rmw_take_fn)(const void *, void *, bool *, void *, void *);
 typedef void (*history_fn)(uintptr_t, uintptr_t, uintptr_t, uintptr_t);
 typedef uintptr_t (*update_lost_fn)(uintptr_t, int32_t);
+typedef int (*proxy_writer_fn)(
+  uintptr_t, uintptr_t, uintptr_t, uintptr_t, const uintptr_t *, uintptr_t, uintptr_t, int64_t,
+  int64_t);
+typedef void * (*rsample_fn)(void *, void *, const int64_t *);
 
 // A span pair, a host-to-device copy and a per-thread stream sync through cuGetProcAddress as
-// cudart takes it, a Cyclone and a Fast DDS write, an rmw publish and take, and a Fast DDS
-// history made and its reader's sample loss each round; one copy, one write, one publish and one
-// loss before the options are on, which no event follows.
+// cudart takes it, a Cyclone and a Fast DDS write, an rmw publish and take, a Fast DDS history made
+// and its reader's sample loss, and a Cyclone proxy writer made and a sample its defragmenter
+// completed each round; one copy, one write, one publish, one loss and one sample before the
+// options are on, which no event follows.
 static void collect(const char * cuda_stub, const char * dds_stub)
 {
   static const char outer[] = "outer";
@@ -119,12 +124,18 @@ static void collect(const char * cuda_stub, const char * dds_stub)
     "16TopicDescriptionERKNS1_13DataReaderQosE");
   update_lost_fn update_lost = (update_lost_fn)dlsym(
     RTLD_DEFAULT, "_ZN8eprosima7fastdds3dds14DataReaderImpl25update_sample_lost_statusEi");
+  proxy_writer_fn proxy_writer = (proxy_writer_fn)dlsym(RTLD_DEFAULT, "ddsi_new_proxy_writer");
+  rsample_fn rsample = (rsample_fn)dlsym(RTLD_DEFAULT, "nn_defrag_rsample");
+  static const char topic[] = "rt/big";
+  const uintptr_t plist[5] = {0, 0, 0, 0, (uintptr_t)topic};
+  const int64_t seq = 7;
   char buf[64] = {0};
   bool taken = false;
   htod(0, buf, sizeof buf);
   dds_write(0x1234, buf);
   rmw_publish((const void *)(uintptr_t)0x5150, buf, NULL);
   update_lost(0xA000, 2);
+  rsample((void *)0xD000, buf, &seq);
   *own_options() = ORMA_OPTION_GPU | ORMA_OPTION_DDS | ORMA_OPTION_RMW | ORMA_OPTION_LOSS;
   for (int i = 0; i < ROUNDS; i++) {
     orma_span_begin(outer);
@@ -138,6 +149,8 @@ static void collect(const char * cuda_stub, const char * dds_stub)
     rmw_take((const void *)(uintptr_t)0x5250, buf, &taken, NULL, NULL);
     history(0xA100, 0, 0, 0);
     update_lost(0xA000, 2);
+    proxy_writer(0, 0, 0, 0, plist, 0, 0, 7, 9);
+    rsample((void *)0xD000, buf, &seq);
     orma_span_end(outer);
   }
 }
@@ -265,6 +278,8 @@ int main(int argc, char ** argv)
     expect("orma:rmw_call", 2);
     expect("orma:dds_reader", 1);
     expect("orma:dds_loss", 1);
+    expect("orma:dds_endpoint", 1);
+    expect("orma:dds_sample", 1);
   }
 #if ORMA_FLUX
   const char * flux[] = {

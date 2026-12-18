@@ -826,6 +826,77 @@ static void check_loss(void)
   CHECK(records(s, ORMA_EV_DDS_LOSS, 0xA000) == 1);
 }
 
+typedef int (*proxy_writer_fn)(
+  uintptr_t, uintptr_t, uintptr_t, uintptr_t, const uintptr_t *, uintptr_t, uintptr_t, int64_t,
+  int64_t);
+typedef int32_t (*new_reader_fn)(
+  uintptr_t, uintptr_t, uintptr_t, uintptr_t, const char *, uintptr_t, uintptr_t, uintptr_t,
+  uintptr_t, uintptr_t);
+
+struct endpoint_find
+{
+  uint64_t object;
+  char got[64];
+};
+
+static void endpoint_one(const orma_record * r, void * arg)
+{
+  struct endpoint_find * f = arg;
+  orma_ev_dds_endpoint e;
+  memcpy(&e, r + 1, sizeof e);
+  if (r->event == ORMA_EV_DDS_ENDPOINT && e.object == f->object) {
+    snprintf(f->got, sizeof f->got, "%u %s", e.kind, (const char *)(r + 1) + sizeof e);
+  }
+}
+
+// The kind and topic of the endpoint event of `object`.
+static const char * endpoint_of(const orma_thread_slot * s, uint64_t object)
+{
+  static struct endpoint_find f;
+  f = (struct endpoint_find){.object = object};
+  each_record(s, endpoint_one, &f);
+  return f.got;
+}
+
+// Cyclone's reader and proxy writer defragmenters are recorded with the option off, as init events,
+// with their topics and the defragmenter's reliability; the completed samples only with it on. The
+// defragmenter made outside a proxy writer (the domain's own) is not recorded.
+static void check_cyclone_loss(void)
+{
+  const char * (*stub_last)(void) = (const char * (*)(void))dlsym(RTLD_DEFAULT, "stub_last");
+  new_reader_fn reader = (new_reader_fn)dlsym(RTLD_DEFAULT, "ddsi_new_reader");
+  proxy_writer_fn writer = (proxy_writer_fn)dlsym(RTLD_DEFAULT, "ddsi_new_proxy_writer");
+  void * (*defrag_new)(uintptr_t, int, uint32_t) =
+    (void * (*)(uintptr_t, int, uint32_t))dlsym(RTLD_DEFAULT, "nn_defrag_new");
+  void * (*rsample)(void *, void *, const int64_t *) =
+    (void * (*)(void *, void *, const int64_t *))dlsym(RTLD_DEFAULT, "nn_defrag_rsample");
+  CHECK(ours((void *)reader, NULL) && ours((void *)writer, NULL));
+  CHECK(ours((void *)defrag_new, NULL) && ours((void *)rsample, NULL));
+  CHECK(reader(1, 2, 3, 4, "rt/chatter", 6, 7, 8, 9, 0x10) == 0);
+  CHECK(strcmp(stub_last(), "ddsi_new_reader") == 0);
+  CHECK(defrag_new(0, 0, 4) == (void *)0xD000);
+  static const char topic[] = "rt/big";
+  const uintptr_t plist[5] = {0, 0, 0, 0, (uintptr_t)topic};
+  CHECK(writer(1, 2, 3, 4, plist, 6, 7, 7, 9) == 0 && writer(1, 2, 3, 4, plist, 6, 7, 8, 9) == 0);
+  CHECK(count_records(ORMA_EV_DDS_ENDPOINT) == 3);
+  const orma_thread_slot * s = slot_of((uint32_t)gettid());
+  CHECK(strcmp(endpoint_of(s, 0), "2 rt/chatter") == 0);
+  CHECK(strcmp(endpoint_of(s, 0xD000), "3 rt/big") == 0);
+  CHECK(strcmp(endpoint_of(s, 0xD001), "4 rt/big") == 0);
+  int rdata;
+  for (int on = 0; on < 2; on++) {
+    __atomic_store_n(&header->options, on ? ORMA_OPTION_LOSS : 0, __ATOMIC_RELAXED);
+    for (int64_t seq = 4; seq < 8; seq++) {
+      CHECK(rsample((void *)0xD000, &rdata, &seq) == ((seq & 1) ? &rdata : NULL));
+    }
+    CHECK(count_records(ORMA_EV_DDS_SAMPLE) == (on ? 2u : 0u));
+  }
+  __atomic_store_n(&header->options, 0, __ATOMIC_RELAXED);
+  orma_ev_dds_sample d;
+  memcpy(&d, last_record(s, ORMA_EV_DDS_SAMPLE) + 1, sizeof d);
+  CHECK(d.object == 0xD000 && d.seq == 7);
+}
+
 // Spans need no option; the key of an end is the address its begin named.
 static void check_spans(void)
 {
@@ -924,6 +995,7 @@ static void check_collect(const char * cuda_stub, const char * dds_stub, const c
   check_delivery(delivery_stub);
   check_rmw();
   check_loss();
+  check_cyclone_loss();
 }
 
 int main(int argc, char ** argv)

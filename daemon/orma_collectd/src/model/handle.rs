@@ -93,6 +93,8 @@ impl Model {
                     | E::RmwCall { .. }
                     | E::DdsReader { .. }
                     | E::DdsLoss { .. }
+                    | E::DdsEndpoint { .. }
+                    | E::DdsSample { .. }
                     | E::ShmPayload
                     | E::IpcPublish { .. }
             )
@@ -133,6 +135,14 @@ impl Model {
                     }
                     self.dds_subs.insert(SubKey { topic, owner });
                 }
+                if let Some(dds_topic) = self.cyclone_made.remove(&(pid, tid)) {
+                    let sub = SubKey { topic, owner };
+                    self.cyclone_readers
+                        .entry((pid, dds_topic))
+                        .or_default()
+                        .push(sub);
+                    self.cyclone_subs.insert(sub);
+                }
             }
             E::DdsReader { object, history } => {
                 let made = self.dds_made.entry((pid, tid)).or_default();
@@ -148,6 +158,12 @@ impl Model {
                 history,
                 count,
             } => self.dds_loss(pid, object, history, count),
+            E::DdsEndpoint {
+                object,
+                kind,
+                topic,
+            } => self.dds_endpoint(pid, tid, object, kind, topic),
+            E::DdsSample { object, seq } => self.dds_sample(pid, t, object, seq),
             E::RmwTopic { rmw, topic } => {
                 let topic = self.topic(Transport::Ros, &topic);
                 self.rmw_topics.insert((pid, rmw), topic);

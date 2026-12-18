@@ -1848,6 +1848,95 @@ fn fast_dds_losses_reach_the_subscription_whose_reader_was_made_on_its_thread() 
 }
 
 #[test]
+fn cyclone_skipped_samples_reach_the_subscriptions_of_the_writers_topic_in_its_process() {
+    let mut h = H::offline();
+    h.m.set_loss(true);
+    let endpoint = |h: &mut H, tid: u32, t: u64, object: u64, kind: u32, topic: &str| {
+        let p = orma_ev_dds_endpoint {
+            object,
+            kind,
+            pad: 0,
+        };
+        h.ev(200, tid, t, ORMA_EV_DDS_ENDPOINT, p, &[topic.as_bytes()]);
+    };
+    // ros_discovery_info's reader, made with no subscription after it.
+    endpoint(
+        &mut h,
+        200,
+        INIT - 20,
+        0,
+        ORMA_DDS_CYCLONE_READER,
+        "ros_discovery_info",
+    );
+    endpoint(
+        &mut h,
+        200,
+        INIT - 10,
+        0,
+        ORMA_DDS_CYCLONE_READER,
+        "rt/chatter",
+    );
+    for pid in [200, 300] {
+        h.node(pid, 0xc0, "listener", "/");
+        h.subscription(pid, 0xd0, 0xc0, "/chatter");
+    }
+    endpoint(
+        &mut h,
+        201,
+        INIT + 5,
+        0xB0,
+        ORMA_DDS_CYCLONE_BEST_EFFORT,
+        "rt/chatter",
+    );
+    endpoint(
+        &mut h,
+        201,
+        INIT + 6,
+        0xC0,
+        ORMA_DDS_CYCLONE_RELIABLE,
+        "rt/chatter",
+    );
+    endpoint(
+        &mut h,
+        201,
+        INIT + 7,
+        0xD0,
+        ORMA_DDS_CYCLONE_BEST_EFFORT,
+        "rt/other",
+    );
+    let sample = |h: &mut H, t: u64, object: u64, seq: u64| {
+        let p = orma_ev_dds_sample { object, seq };
+        h.ev(200, 201, t, ORMA_EV_DDS_SAMPLE, p, &[]);
+    };
+    // Best effort: 7, 8, 10 and 11 skipped; 8 completing late is too old to deliver.
+    for (i, seq) in [5, 6, 9, 8, 12].into_iter().enumerate() {
+        sample(&mut h, T0 + (1 + i as u64) * MS, 0xB0, seq);
+    }
+    // Reliable: 2 and 3 skipped, 2 retransmitted; 3 counts a second after it was skipped.
+    for (i, seq) in [1, 4, 2, 5].into_iter().enumerate() {
+        sample(&mut h, T0 + (10 + i as u64) * MS, 0xC0, seq);
+    }
+    sample(&mut h, T0 + 20 * MS, 0xD0, 1);
+    sample(&mut h, T0 + 21 * MS, 0xD0, 9);
+    sample(&mut h, T0 + 22 * MS, 0x5555, 9);
+    let w = h.window(T0 + W);
+    let s = sub(&w, CHATTER, 200);
+    assert_eq!((s.transport_lost, s.history_evicted), (Some(4), None));
+    let other = sub(&w, CHATTER, 300);
+    assert_eq!(
+        (other.transport_lost, other.history_evicted),
+        (None, None),
+        "no Cyclone reader seen"
+    );
+    sample(&mut h, T0 + W + 12 * MS, 0xC0, 6);
+    let w = h.window(T0 + 2 * W);
+    assert_eq!(sub(&w, CHATTER, 200).transport_lost, Some(1));
+    h.m.set_loss(false);
+    let w = h.window(T0 + 3 * W);
+    assert_eq!(sub(&w, CHATTER, 200).transport_lost, None);
+}
+
+#[test]
 fn futex_waits_count_inside_the_callback_from_its_start() {
     let mut h = H::offline();
     h.m.set_probes(false, Sel::pids([900]));

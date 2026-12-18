@@ -163,6 +163,7 @@ static bool init_event(uint16_t event)
     case ORMA_EV_FLUX_ENDPOINT_INIT:
     case ORMA_EV_FLUX_GPU_WEDGED:
     case ORMA_EV_DDS_READER:
+    case ORMA_EV_DDS_ENDPOINT:
       return true;
     default:
       return false;
@@ -398,6 +399,8 @@ PLAIN(cuda_call, ORMA_EV_CUDA_CALL, orma_ev_cuda_call)
 PLAIN(rmw_call, ORMA_EV_RMW_CALL, orma_ev_rmw_call)
 PLAIN(dds_reader, ORMA_EV_DDS_READER, orma_ev_dds_reader)
 PLAIN(dds_loss, ORMA_EV_DDS_LOSS, orma_ev_dds_loss)
+STRINGS(dds_endpoint, ORMA_EV_DDS_ENDPOINT, orma_ev_dds_endpoint, 1, const char * s0)
+PLAIN(dds_sample, ORMA_EV_DDS_SAMPLE, orma_ev_dds_sample)
 STRINGS(span_begin, ORMA_EV_SPAN_BEGIN, orma_ev_span, 1, const char * s0)
 PLAIN(span_end, ORMA_EV_SPAN_END, orma_ev_span)
 

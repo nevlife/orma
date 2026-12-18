@@ -88,6 +88,13 @@ def main():
         failed.append(f"dds_loss objects, kinds and counts {loss}")
     if stubs and [w[0] for w in words("dds_reader")] != [0xA100] * 3:
         failed.append(f"dds_reader objects {words('dds_reader')}")
+    # object, then kind and pad in one word; the topic.
+    topics = [f["s0"] for k, f in got if k == "orma:dds_endpoint"]
+    endpoints = [(w[0], w[1], t) for w, t in zip(words("dds_endpoint"), topics)]
+    if stubs and endpoints != [(0xD000, 3, '"rt/big"')] * 3:
+        failed.append(f"dds_endpoint objects, kinds and topics {endpoints}")
+    if stubs and [(w[0], w[1]) for w in words("dds_sample")] != [(0xD000, 7)] * 3:
+        failed.append(f"dds_sample objects and sequence numbers {words('dds_sample')}")
     if any(f.get("vpid") is None or f.get("vtid") is None for _, f in got):
         failed.append("an event without the vpid and vtid contexts")
     print(dict(kinds))
