@@ -12,6 +12,7 @@ def window(t_ns, rate, cpu):
         "t_mono_ns": t_ns,
         "snap": {
             "t_mono_ns": t_ns,
+            "window_ns": 1_000_000_000,
             "processes": [{"pid": 41, "comm": "planner", "cpu_pct": cpu, "rss_bytes": 1 << 20}],
             "nodes": [{"id": "n:41:777:aa", "fqn": "/planner", "pid": 41}],
             "topics": [
@@ -103,3 +104,59 @@ def test_report_shows_the_machine_usage(tmp_path):
     assert re.search(r'"host:disk_read": \["[^"]*", "MiB/s"\]', names)
     assert re.search(r'"host:disk_write": \["[^"]*", "MiB/s"\]', names)
     assert re.search(r'"host:shm": \["[^"]*", "MiB"\]', names)
+
+
+def write_recording(tmp_path, lines):
+    meta = {
+        "options": {"name": "run1", "method": "auto", "kind": "events"},
+        "host": {"hostname": "h", "arch": "x86_64", "cpus": 2, "kernel": "7.0"},
+        "started": {"mono_ns": 0, "real_ns": 0}, "ended": {"mono_ns": len(lines) * 10**9},
+        "end_reason": "user_stop", "counts": {}, "probes_missing": [],
+    }  # fmt: skip
+    (tmp_path / "meta.json").write_text(json.dumps(meta))
+    (tmp_path / "windows.jsonl").write_text("".join(json.dumps(w) + "\n" for w in lines))
+    out = tmp_path / "report.html"
+    report.write(str(tmp_path), str(out))
+    return json.loads(re.search(r"const D = (\{.*?\});\n", out.read_text(), re.S).group(1))
+
+
+def test_receive_ratio_counts_connected_windows_and_refuses_unseen_publishers(tmp_path):
+    """Takes over publishes over the windows where the subscription was connected, from the
+    second of them; `-` (null) where it took more than the observed publishers sent."""
+    lines = []
+    for i in range(6):
+        w = window(i * 1_000_000_000, 10.0, 20.0)
+        snap = w["snap"]
+        snap["topics"][0]["bw_bps"] = 20480.0
+        late = i < 3  # not connected yet: no takes, `lost` null
+        snap["subscriptions"] = [
+            {"topic": "topic:ros:/cmd", "node": "n:52:9:cc", "recv_hz": 0.0 if late else 8.0,
+             "lost": None if late else 2, "hop": None, "deliver": None},
+        ]  # fmt: skip
+        snap["processes"][0]["pss_bytes"] = (2 << 20) if i >= 2 else None
+        snap["host"]["net"] = [
+            {"name": "eth0", "rx_bps": 0.0, "tx_bps": 0.0, "rx_pps": 0.0, "tx_pps": 0.0,
+             "rx_drops": i, "tx_drops": 0, "rx_errors": 1, "tx_errors": 0},
+        ]  # fmt: skip
+        snap["host"]["udp"] = {
+            "in_errors": 3,
+            "rcvbuf_errors": 2,
+            "sndbuf_errors": 0,
+            "no_ports": 0,
+        }
+        lines.append(w)
+    data = write_recording(tmp_path, lines)
+    cmd = next(t for t in data["topics"] if t["name"] == "/cmd")
+    sub = cmd["subscribers"][0]
+    # Windows 1 to 5 are shown; 3 to 5 connected, counted from 4.
+    assert sub["ratio"] == [None, None, 80.0, 80.0, 80.0]
+    assert sub["total"] == {"pct": 80.0, "published": 20, "received": 16, "windows": 2}
+    assert cmd["size"] == [2.0] * 5, "20 KiB/s at 10 Hz"
+    # A subscription taking from a publisher orma does not observe: more takes than publishes.
+    per_window, total = report.receive_ratio({i: (0.0, 5.0, True) for i in range(5)}, 5)
+    assert per_window == [None] * 5 and total["pct"] is None and total["windows"] == 4
+    proc = data["processes"][0]
+    assert proc["mem_kind"] == "PSS" and proc["mem"][1:] == [2.0] * 4
+    system = {s["key"]: s["values"] for s in data["system"]}
+    assert system["host:net_faults"] == [2.0, 3.0, 4.0, 5.0, 6.0]
+    assert system["host:udp_rcvbuf"] == [2.0] * 5 and system["host:udp_in"] == [3.0] * 5

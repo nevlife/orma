@@ -691,7 +691,7 @@ def delay_cells(t, dds):
 # `orma topic` command: its columns, and the cells of one topic.
 TOPIC_COLUMNS = {
     "hz": (["pub Hz", "expected", "drops"], hz_cells),
-    "bw": (["bw"], lambda t, dds: [rate(t["bw_bps"])]),
+    "bw": (["bw", "msg size"], lambda t, dds: [rate(t["bw_bps"]), size(view.message_size(t))]),
     "delay": (["hop " + h for h in LAT_HEADS], delay_cells),
 }
 
@@ -754,12 +754,42 @@ def print_topic_paths(w, topics):
     table("subscriptions", heads + ["py convert p99", "hold p99"], subs)
 
 
+def percent(ratio):
+    return "-" if ratio is None else f"{ratio * 100:.1f}"
+
+
+def print_topic_loss(w, topics, totals):
+    """Per subscription: publishes of the observed publishers and takes in this window, and the
+    takes over the publishes since the start, accumulated in `totals` (orma_client.view.Ratio)."""
+    by_id = {t["id"]: t for t in w["topics"] if t["name"] in topics}
+    rows = []
+    for s in w["subscriptions"]:
+        t = by_id.get(s["topic"])
+        if t is None:
+            continue
+        published, taken, usable = view.counts(w, t, s)
+        total = totals.setdefault(s["id"], view.Ratio())
+        total.add(published, taken, usable)
+        now = view.ratio(published, taken) if usable else None
+        rows.append(
+            [t["name"], view.owner_label(w, s["node"]), view.pid_of(s["node"])]
+            + [num(published, "{:.0f}"), num(taken, "{:.0f}"), percent(now)]
+            + [num(s["lost"], "{}")]
+            + [f"{percent(total.value())} ({total.received:.0f}/{total.published:.0f})"]
+        )
+    heads = ["topic", "node", "pid", "published", "taken", "taken %", "lost", "since start %"]
+    table("subscriptions", heads, rows)
+
+
 def cmd_topic_watch(args):
     """Counted in the publishers and subscribers, not by subscribing as `ros2 topic` does."""
     with orma_client.connect() as c:
         select(c, args, ("dds", "rmw"), topic=exact(args.topics))
         if args.topic_command == "path":
             return watch(c, lambda w: print_topic_paths(w, args.topics))
+        if args.topic_command == "loss":
+            totals = {}
+            return watch(c, lambda w: print_topic_loss(w, args.topics, totals))
         return watch(c, lambda w: print_topic_window(w, args.topic_command, args.topics))
 
 
@@ -1251,6 +1281,7 @@ def parser():
         ("bw", "bytes published per second"),
         ("delay", "publish to take, with --dds the DDS write, with --rmw the rmw calls"),
         ("path", "takes and hop per delivery path, take to callback, message hold"),
+        ("loss", "takes over publishes per subscription: this window and since the start"),
     ):
         x = tsub.add_parser(name, help=text)
         x.add_argument("topics", nargs="+", metavar="TOPIC").completer = TOPICS

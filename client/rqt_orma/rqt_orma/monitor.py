@@ -48,10 +48,12 @@ from .readout import Readout
 
 TREE_HEADS = ["entity", "kind", "Hz", "expected"] + lat_heads() + ["CPU %"]
 TREE_HEADS += ["RSS", "CUDA api", "CUDA sync", "futex"]
-TOPIC_HEADS = ["topic", "transport", "pub Hz", "expected", "bandwidth", "drops", "record\ndrops"]
+TOPIC_HEADS = ["topic", "transport", "pub Hz", "expected", "bandwidth", "msg size", "drops"]
+TOPIC_HEADS += ["record\ndrops"]
 TOPIC_HEADS += ["ambiguous"] + lat_heads("hop ") + ["age\np99", "pub to DDS\np99", "DDS write\np99"]
 TOPIC_HEADS += ["rmw publish\np99"]
-SUB_HEADS = ["topic", "node", "recv Hz", "loss %", "lost", "intra %"] + lat_heads("hop ")
+SUB_HEADS = ["topic", "node", "recv Hz", "recv/pub\n%", "loss %", "lost", "intra %"]
+SUB_HEADS += lat_heads("hop ")
 SUB_HEADS += lat_heads("wake ") + ["rmw take\np99"]
 EXECUTOR_HEADS = ["process", "kind", "nodes", "callbacks", "busy %", "on-CPU %"]
 EXECUTOR_HEADS += lat_heads("wait ") + lat_heads("dispatch ")
@@ -420,6 +422,7 @@ class MonitorView(QTabWidget):
                     t["id"],
                     [t["name"], t["transport"], num(t["pub_hz"]), num(t["expected_hz"])]
                     + ["-" if t["bw_bps"] is None else size(t["bw_bps"]) + "/s"]
+                    + [size(view.message_size(t))]
                     + [warn_if(t["drops"]["publish"]), warn_if(t["drops"]["record"])]
                     + [warn_if(t["drops"]["ambiguous"])]
                     + self.since.lat(t["id"], "hop", t["hop"])
@@ -430,17 +433,23 @@ class MonitorView(QTabWidget):
             ],
         )
         n = len(TOPIC_HEADS)
-        hide_empty(self.topics, [4] + list(range(n - 3, n)))
+        hide_empty(self.topics, [4, 5] + list(range(n - 3, n)))
 
     def _fill_subscriptions(self, w):
-        topics = {t["id"]: t["name"] for t in w["topics"]}
+        topics = {t["id"]: t for t in w["topics"]}
+
+        def received(s):
+            published, taken, usable = view.counts(w, topics.get(s["topic"]), s)
+            r = view.ratio(published, taken) if usable else None
+            return num(None if r is None else r * 100)
+
         set_rows(
             self.subscriptions,
             [
                 (
                     s["id"],
-                    [topics[s["topic"]], view.owner_label(w, s["node"])]
-                    + [num(s["recv_hz"]), warn_if(s["loss_pct"], num(s["loss_pct"]))]
+                    [topics[s["topic"]]["name"], view.owner_label(w, s["node"])]
+                    + [num(s["recv_hz"]), received(s), warn_if(s["loss_pct"], num(s["loss_pct"]))]
                     + [warn_if(s["lost"]), num(s["intra_pct"])]
                     + self.since.lat(s["id"], "hop", s["hop"])
                     + self.since.lat(s["id"], "wake", s["wake"])
