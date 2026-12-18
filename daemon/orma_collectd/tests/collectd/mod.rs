@@ -58,6 +58,7 @@ pub struct Seen {
     pub nodes: Vec<Node>,
     pub unowned: std::collections::BTreeSet<u32>,
     pub gpu: bool,
+    pub pss: bool,
     pub futex: Sel,
     pub chains: Vec<ChainSpec>,
     pub latest_nodes: Vec<String>,
@@ -96,7 +97,9 @@ impl Model for Counting {
         self.0.lock().unwrap().sched = pids != Sel::None;
     }
     fn set_hot(&mut self, _: Sel) {}
-    fn set_pss(&mut self, _: bool) {}
+    fn set_pss(&mut self, on: bool) {
+        self.0.lock().unwrap().pss = on;
+    }
     fn unowned(&self) -> std::collections::BTreeSet<u32> {
         self.0.lock().unwrap().unowned.clone()
     }

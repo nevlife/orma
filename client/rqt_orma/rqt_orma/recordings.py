@@ -158,12 +158,15 @@ class RecordForm(QWidget):
         self.switches = {}
         extras = QGridLayout()
         defaults = (("bandwidth", True), ("gpu", True), ("dds", True), ("sched", False))
-        defaults += (("rmw", False), ("futex", False), ("malloc", False))
+        defaults += (("rmw", False), ("futex", False), ("malloc", False), ("pss", False))
         for i, (name, on) in enumerate(defaults):
             box = QCheckBox(name)
             box.setChecked(on)
             self.switches[name] = box
             extras.addWidget(box, i // 3, i % 3)
+        self.full = QPushButton("All (--full)")
+        self.full.clicked.connect(lambda: [b.setChecked(True) for b in self.switches.values()])
+        extras.addWidget(self.full, len(defaults) // 3, len(defaults) % 3)
         form.addRow("Extra collection", extras)
         self.chains = QLineEdit()
         self.chains.setPlaceholderText("NAME=TOPIC,TOPIC,...[:first], space-separated")

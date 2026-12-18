@@ -22,5 +22,6 @@
   "compression": "zstd",
   "bandwidth": true,
   "sched": false,
-  "malloc": true
+  "malloc": true,
+  "pss": true
 }

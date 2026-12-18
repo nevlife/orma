@@ -29,6 +29,7 @@ ALL_OPTIONS = [
     "--bandwidth",
     "--no-sched",
     "--malloc",
+    "--pss",
 ]  # fmt: skip
 COMMANDS = [
     (["record", "--no-follow"], ["record_start_default"]),
@@ -72,6 +73,15 @@ def test_name_targets_are_sent(fake, option):
     assert main(["record", "--no-follow", f"--{option}", "/x"]) == 0
     start = next(r for r in fake.requests() if r["op"] == "record_start")
     assert start["targets"] == {"all": False, "pids": [], option: "/x"}
+
+
+@pytest.mark.parametrize(
+    "extra,off", [([], None), (["--no-sched"], "sched")], ids=["full", "full_no_sched"]
+)
+def test_full_turns_on_every_collection_not_given_off(fake, extra, off):
+    assert main(["record", "--no-follow", "--full"] + extra) == 0
+    start = next(r for r in fake.requests() if r["op"] == "record_start")
+    assert {k: start.get(k) for k in cli.EXTRAS} == {k: k != off for k in cli.EXTRAS}
 
 
 @pytest.mark.parametrize("argv,names", COMMANDS, ids=lambda x: "_".join(x)[:40])

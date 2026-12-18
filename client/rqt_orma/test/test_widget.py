@@ -108,6 +108,7 @@ FORMS = {
         "bandwidth": True,
         "sched": False,
         "malloc": True,
+        "pss": True,
     },
 }
 
@@ -161,9 +162,8 @@ def test_an_untouched_form_sends_the_values_it_shows(gui, fake):
         86400, 8 << 30, 16 << 20,
     )  # fmt: skip
     assert "split_bytes" not in sent and "split_duration_s" not in sent
-    assert [sent[k] for k in ("bandwidth", "gpu", "dds", "sched", "rmw", "futex", "malloc")] == [
-        True, True, True, False, False, False, False,
-    ]  # fmt: skip
+    extras = ("bandwidth", "gpu", "dds", "sched", "rmw", "futex", "malloc", "pss")
+    assert [sent[k] for k in extras] == [True, True, True, False, False, False, False, False]
 
 
 def test_stop(gui, fake):
