@@ -3432,6 +3432,13 @@
             "null"
           ]
         },
+        "pss": {
+          "description": "As in `Configure`. Proto 1.17.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "rmw": {
           "description": "Proto 1.14.",
           "type": [

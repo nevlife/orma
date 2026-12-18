@@ -616,6 +616,8 @@ impl Core {
             _ => Sel::None,
         };
         self.ingest.set_probes(self.gpu_measured(), futex);
+        let pss = self.pss || self.active.iter().any(|r| r.options().pss == Some(true));
+        self.ingest.set_pss(pss);
         let (chains, latest) = self.flows();
         self.ingest.set_flows(chains, latest);
         self.send_plan(plan);
@@ -1589,7 +1591,6 @@ impl Core {
                     self.latest_nodes = c
                         .latest_nodes
                         .unwrap_or(std::mem::take(&mut self.latest_nodes));
-                    self.ingest.set_pss(self.pss);
                     if let Some(hz) = c.expected_hz {
                         self.ingest.set_expected_hz(hz);
                     }

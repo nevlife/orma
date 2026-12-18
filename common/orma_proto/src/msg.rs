@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// `[major, minor]`.
 pub type Version = [u16; 2];
-pub const PROTO: Version = [1, 16];
+pub const PROTO: Version = [1, 17];
 pub const META_SCHEMA: u32 = 1;
 pub const HIST_LOG2: &str = "log2";
 
@@ -231,6 +231,9 @@ types! {
         pub sched: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub malloc: Option<bool>,
+        /// As in `Configure`. Proto 1.17.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pss: Option<bool>,
         /// Proto 1.8, as in `Configure`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub gpu: Option<bool>,

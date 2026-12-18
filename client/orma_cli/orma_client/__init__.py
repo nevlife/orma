@@ -10,7 +10,7 @@ import struct
 import subprocess
 import time
 
-PROTO = [1, 16]
+PROTO = [1, 17]
 MAX_LENGTH = 16 << 20
 KIND_JSON = 1
 UNIT = "orma-collectd.service"
@@ -33,6 +33,7 @@ RECORD_OPTIONS = (
     "bandwidth",
     "sched",
     "malloc",
+    "pss",
     "gpu",
     "dds",
     "rmw",

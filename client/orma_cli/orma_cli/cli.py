@@ -816,6 +816,9 @@ def cmd_record(args):
     if args.all or args.pid or args.node or args.topic or args.exclude:
         targets = orma_client.targets(args.all, args.pid or (), args.node, args.topic, args.exclude)
     options = {k: getattr(args, k) for k in orma_client.RECORD_OPTIONS}
+    if args.full:
+        # An option given off (--no-sched) stays off.
+        options.update((k, True) for k in EXTRAS if options[k] is None)
     fields = orma_client.record_start(args.method, targets, **options)
     with orma_client.connect() as c:
         reply = c.request("record_start", **fields)
@@ -1270,7 +1273,9 @@ def parser():
     r.add_argument("--bandwidth", action="store_const", const=True)
     r.add_argument("--sched", action=argparse.BooleanOptionalAction)
     r.add_argument("--malloc", action="store_const", const=True)
+    r.add_argument("--pss", action="store_const", const=True, help="each process's PSS")
     add_monitor_options(r)
+    r.add_argument("--full", action="store_true", help=f"all of {', '.join(EXTRAS)}")
     r.add_argument("--no-follow", action="store_true")
     r.set_defaults(run=cmd_record)
     rsub = r.add_subparsers(dest="record_command")

@@ -3,7 +3,7 @@
   "id": 1,
   "proto": [
     1,
-    16
+    17
   ],
   "client": "orma-collectd",
   "pid": 3100

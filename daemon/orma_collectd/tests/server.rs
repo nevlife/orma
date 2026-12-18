@@ -269,6 +269,25 @@ fn a_recording_outlives_its_client_and_any_client_stops_it() {
 }
 
 #[test]
+fn a_recording_with_pss_reads_pss_until_it_ends() {
+    let dir = scratch("pss");
+    let server = Server::start(&dir, config(&dir));
+    let mut c = server.client("orma");
+    let (plain, plain_dir) = c.start(options(&dir.join("rec")));
+    assert!(!server.seen.0.lock().unwrap().pss);
+    assert_eq!(meta(&plain_dir).options.pss, Some(false));
+    let (id, rec_dir) = c.start(RecordOptions {
+        pss: Some(true),
+        ..options(&dir.join("rec"))
+    });
+    assert!(server.seen.0.lock().unwrap().pss);
+    assert_eq!(meta(&rec_dir).options.pss, Some(true));
+    c.stop(&id);
+    assert!(!server.seen.0.lock().unwrap().pss);
+    c.stop(&plain);
+}
+
+#[test]
 fn at_most_four_recordings() {
     let dir = scratch("four");
     let server = Server::start(&dir, config(&dir));

@@ -111,7 +111,7 @@ def generate_launch_description():
 | `record` | 참이면 launch 시작 시 기록을 시작한다. 기본값은 거짓 |
 | `stop_on_shutdown` | 참(기본)이면 launch 종료 시 기록을 멈추고, 거짓이면 기록이 한도까지 계속된다 |
 
-그 밖의 인자는 5절 기록 옵션의 필드 이름이다: `kind`, `dir`, `name`, `max_duration_s`, `max_bytes`, `split_bytes`, `split_duration_s`, `cache_bytes`, `compression`, `bandwidth`, `sched`, `malloc`, `gpu`, `dds`, `rmw`, `futex`, `chains`, `latest_nodes`. `chains`는 `{"name": ..., "topics": [...], "mode": "lineage"}`의 목록이고, 항목에 `deadline`(7절의 조기 deadline miss 탐지)을 넣을 수 있다.
+그 밖의 인자는 5절 기록 옵션의 필드 이름이다: `kind`, `dir`, `name`, `max_duration_s`, `max_bytes`, `split_bytes`, `split_duration_s`, `cache_bytes`, `compression`, `bandwidth`, `sched`, `malloc`, `pss`, `gpu`, `dds`, `rmw`, `futex`, `chains`, `latest_nodes`. `chains`는 `{"name": ..., "topics": [...], "mode": "lineage"}`의 목록이고, 항목에 `deadline`(7절의 조기 deadline miss 탐지)을 넣을 수 있다.
 
 ## 4. 모니터링
 
@@ -165,7 +165,7 @@ orma node sub /listener /chatter
   - 시작 시 `[info] select_all`을 출력하고, 보일 것이 없으면 window 줄 아래에 `none`이 나온다.
 - orma보다 먼저 실행 중이던 프로세스는 orma가 노드 이름을 알지 못해 이름으로 고르기 불가능하다. `--pid`로 고르면 콜백이 실행된 뒤 수 초 안에 이름이 채워진다(아래 `unlinked`).
 - 프로세스 단위 값(프로세스 CPU, PSS)은 CLI에 없고, rqt의 Processes tree와 기록(`orma export --metric processes`)에 있다.
-  - PSS는 rqt의 `pss` 체크를 활성화한 경우에만 5 s마다 `smaps_rollup`으로 읽는다.
+  - PSS는 rqt의 `pss` 체크를 활성화하거나 `orma record --pss`로 기록하는 동안에만 5 s마다 `smaps_rollup`으로 읽는다.
   - 커널은 이 값의 계산 시 대상의 mmap_lock을 점유한 채 대상의 page table 전체를 훑는다. 그동안 대상의 페이지 폴트와 mmap은 기다린다.
 - `--gpu`, `--futex`(`node cb`), `--dds`, `--rmw`(`topic delay`)는 2절의 선택 수집을 활성화한다. 비활성화하려면 rqt의 Selection tab을 사용한다.
 - 선택, window 길이, 선택 수집 설정은 orma-collectd에 하나씩만 있고, 다른 터미널이나 rqt도 같은 설정을 사용한다.
@@ -317,7 +317,9 @@ orma record [--pid PID]... [--method M] [--kind events|windows] [options]
 | `--bandwidth` | DDS 직렬화 크기(uprobe) | 비활성화 |
 | `--sched`, `--no-sched` | 콜백 안 CPU와 scheduling latency | ormad가 있으면 활성화 |
 | `--malloc` | 콜백별 할당(`preload`) | 비활성화 |
+| `--pss` | 프로세스별 PSS(4절, 5 s마다) | 비활성화 |
 | `--gpu`, `--dds`, `--rmw`, `--futex` | 2절의 선택 수집 | 비활성화 |
+| `--full` | 위의 선택 수집(`--bandwidth`부터 `--futex`까지)을 모두 활성화한다. `--no-sched`처럼 따로 끈 것은 꺼진 채로 둔다 | 비활성화 |
 | `--chain NAME=T1,T2,...[:first]` | 잴 chain(7절, 여러 번 지정 가능, `meta.json`에 기록) | 없음 |
 | `--chain-file FILE` | `orma deadline build`가 쓴 파일의 chain(deadline 포함, 7절) | 없음 |
 | `--latest-node RE` | 최신 입력으로 잇는 노드(7절, 여러 번 지정 가능) | 없음 |

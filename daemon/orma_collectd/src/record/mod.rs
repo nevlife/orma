@@ -330,6 +330,7 @@ pub fn start(options: RecordOptions, cx: Context<'_>) -> Result<Active, String> 
         bandwidth: Some(options.bandwidth.unwrap_or(false)),
         sched: Some(options.sched.unwrap_or(cx.ormad)),
         malloc: Some(options.malloc.unwrap_or(false)),
+        pss: Some(options.pss.unwrap_or(false)),
         gpu: Some(options.gpu.unwrap_or(false)),
         dds: Some(options.dds.unwrap_or(false)),
         futex: Some(options.futex.unwrap_or(false)),
