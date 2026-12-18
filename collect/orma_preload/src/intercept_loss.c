@@ -10,6 +10,10 @@
 #define READER_ARGS                                                                      \
   (uintptr_t self, uintptr_t subscriber, uintptr_t type, uintptr_t topic, uintptr_t qos, \
    uintptr_t listener, uintptr_t payload_pool)
+// Fast DDS 2.6 (Humble) has no payload pool argument.
+#define READER26_ARGS                                                                    \
+  (uintptr_t self, uintptr_t subscriber, uintptr_t type, uintptr_t topic, uintptr_t qos, \
+   uintptr_t listener)
 #define HISTORY_ARGS (uintptr_t self, uintptr_t type, uintptr_t topic, uintptr_t qos)
 
 static void made(uintptr_t object, uint32_t kind)
@@ -48,6 +52,16 @@ CONSTRUCTOR(
   "16TopicDescriptionERKNS1_13DataReaderQosEPNS1_18DataReaderListenerESt10shared_ptrINS_8fastrtps4"
   "rtps12IPayloadPoolEE",
   ORMA_DDS_READER, READER_ARGS, (self, subscriber, type, topic, qos, listener, payload_pool))
+CONSTRUCTOR(
+  fastdds26_reader_c1,
+  "_ZN8eprosima7fastdds3dds14DataReaderImplC1EPNS1_14SubscriberImplERKNS1_11TypeSupportEPNS1_"
+  "16TopicDescriptionERKNS1_13DataReaderQosEPNS1_18DataReaderListenerE",
+  ORMA_DDS_READER, READER26_ARGS, (self, subscriber, type, topic, qos, listener))
+CONSTRUCTOR(
+  fastdds26_reader_c2,
+  "_ZN8eprosima7fastdds3dds14DataReaderImplC2EPNS1_14SubscriberImplERKNS1_11TypeSupportEPNS1_"
+  "16TopicDescriptionERKNS1_13DataReaderQosEPNS1_18DataReaderListenerE",
+  ORMA_DDS_READER, READER26_ARGS, (self, subscriber, type, topic, qos, listener))
 CONSTRUCTOR(
   fastdds2_history_c1,
   "_ZN8eprosima7fastdds3dds6detail17DataReaderHistoryC1ERKNS1_11TypeSupportERKNS1_"
