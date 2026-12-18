@@ -75,6 +75,9 @@ STUB int32_t rmw_take_with_info(
   "16TopicDescriptionERKNS1_13DataReaderQosEPNS1_18DataReaderListenerESt10shared_ptrINS_"      \
   "8fastrtps4"                                                                                 \
   "rtps12IPayloadPoolEE"
+#define FASTDDS26_READER                                                                       \
+  "_ZN8eprosima7fastdds3dds14DataReaderImplC1EPNS1_14SubscriberImplERKNS1_11TypeSupportEPNS1_" \
+  "16TopicDescriptionERKNS1_13DataReaderQosEPNS1_18DataReaderListenerE"
 #define FASTDDS2_HISTORY                                                            \
   "_ZN8eprosima7fastdds3dds6detail17DataReaderHistoryC1ERKNS1_11TypeSupportERKNS1_" \
   "16TopicDescriptionERKNS1_13DataReaderQosE"
@@ -94,6 +97,16 @@ void fastdds2_reader(
 {
   (void)self, (void)s, (void)type, (void)topic, (void)qos, (void)listener;
   last = pool == 0x7007 ? FASTDDS2_READER : "fastdds2_reader: wrong pool";
+}
+
+STUB void fastdds26_reader(
+  uintptr_t self, uintptr_t s, uintptr_t type, uintptr_t topic, uintptr_t qos,
+  uintptr_t listener) __asm__(FASTDDS26_READER);
+void fastdds26_reader(
+  uintptr_t self, uintptr_t s, uintptr_t type, uintptr_t topic, uintptr_t qos, uintptr_t listener)
+{
+  (void)self, (void)s, (void)type, (void)topic, (void)qos;
+  last = listener == 0x5005 ? FASTDDS26_READER : "fastdds26_reader: wrong listener";
 }
 
 STUB void fastdds2_history(uintptr_t self, uintptr_t type, uintptr_t topic, uintptr_t qos) __asm__(

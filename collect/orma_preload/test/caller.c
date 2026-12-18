@@ -774,6 +774,7 @@ static void check_rmw(void)
 
 typedef void (*reader_fn)(
   uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
+typedef void (*reader26_fn)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
 typedef void (*history_fn)(uintptr_t, uintptr_t, uintptr_t, uintptr_t);
 
 // Fast DDS 2's reader constructors are recorded with the option off, as init events; its losses
@@ -787,6 +788,10 @@ static void check_loss(void)
     "16TopicDescriptionERKNS1_13DataReaderQosEPNS1_18DataReaderListenerESt10shared_ptrINS_"
     "8fastrtps4"
     "rtps12IPayloadPoolEE");
+  reader26_fn reader26 = (reader26_fn)dlsym(
+    RTLD_DEFAULT,
+    "_ZN8eprosima7fastdds3dds14DataReaderImplC1EPNS1_14SubscriberImplERKNS1_11TypeSupportEPNS1_"
+    "16TopicDescriptionERKNS1_13DataReaderQosEPNS1_18DataReaderListenerE");
   history_fn history = (history_fn)dlsym(
     RTLD_DEFAULT,
     "_ZN8eprosima7fastdds3dds6detail17DataReaderHistoryC1ERKNS1_11TypeSupportERKNS1_"
@@ -797,12 +802,14 @@ static void check_loss(void)
     RTLD_DEFAULT,
     "_ZN8eprosima7fastdds3dds6detail17DataReaderHistory17remove_change_subEPNS_8fastrtps4rtps13"
     "CacheChange_tE");
-  CHECK(ours((void *)reader, NULL) && ours((void *)history, NULL));
+  CHECK(ours((void *)reader, NULL) && ours((void *)reader26, NULL) && ours((void *)history, NULL));
   CHECK(ours((void *)update, NULL) && ours((void *)remove, NULL));
+  reader26(0xA200, 1, 2, 3, 4, 0x5005);
+  CHECK(strstr(stub_last(), "DataReaderListenerE") != NULL);
   reader(0xA000, 1, 2, 3, 4, 5, 0x7007);
-  CHECK(strstr(stub_last(), "DataReaderImplC1") != NULL);
+  CHECK(strstr(stub_last(), "IPayloadPoolEE") != NULL);
   history(0xA100, 1, 2, 3);
-  CHECK(count_records(ORMA_EV_DDS_READER) == 2);
+  CHECK(count_records(ORMA_EV_DDS_READER) == 3);
   for (int on = 0; on < 2; on++) {
     __atomic_store_n(&header->options, on ? ORMA_OPTION_LOSS : 0, __ATOMIC_RELAXED);
     CHECK(update(0xA000, 3) == 0xA003 && update(0xA000, 0) == 0xA000);
@@ -812,6 +819,7 @@ static void check_loss(void)
   __atomic_store_n(&header->options, 0, __ATOMIC_RELAXED);
   const orma_thread_slot * s = slot_of((uint32_t)gettid());
   CHECK(records(s, ORMA_EV_DDS_READER, 0xA000) == 1 && records(s, ORMA_EV_DDS_READER, 0xA100) == 1);
+  CHECK(records(s, ORMA_EV_DDS_READER, 0xA200) == 1);
   orma_ev_dds_loss l;
   memcpy(&l, last_record(s, ORMA_EV_DDS_LOSS) + 1, sizeof l);
   CHECK(l.object == 0xA100 && l.kind == ORMA_DDS_HISTORY && l.count == 1);
