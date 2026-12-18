@@ -131,7 +131,7 @@ orma topic list|info|hz|bw|delay|path ...  # see orma topic below
 
 명령별 열:
 
-- `orma top`: CPU clock(최소, 평균, 최대 MHz와 CPU 수), 메모리 버스(EMC) 사용률과 clock(Jetson), 호스트 전체 CPU 사용률(CPU 1개 기준 %와 최대값), 메모리 사용량과 swap, `disks` 표(디스크마다 초당 읽기와 쓰기 bytes), thermal zone 온도, throttle counter 증가분(x86), interface별 rx와 tx의 초당 bytes, 초당 패킷 수, drop, error, UDP error counter 증가분, `gpus` 표(번호, 이름, 사용률, 메모리(사용/전체), SM clock, 온도, 전력, clock 제한 이유), `engines` 표(Jetson의 VIC, NVENC, NVDEC, NVJPG, OFA마다 clock과 켜져 있던 비율)
+- `orma top`: CPU clock(최소, 평균, 최대 MHz와 CPU 수), 메모리 버스(EMC) 사용률과 clock(Jetson), 호스트 전체 CPU 사용률(CPU 1개 기준 %와 최대값), 메모리 사용량과 swap과 `Shmem`, `/dev/shm` 줄(파일 수, 크기, 할당 크기)과 `shm` 표(소유자마다 파일 수, 크기, 할당 크기, segment 수, 가장 작은 segment와 가장 큰 segment), `disks` 표(디스크마다 초당 읽기와 쓰기 bytes), thermal zone 온도, throttle counter 증가분(x86), interface별 rx와 tx의 초당 bytes, 초당 패킷 수, drop, error, UDP error counter 증가분, `gpus` 표(번호, 이름, 사용률, 메모리(사용/전체), SM clock, 온도, 전력, clock 제한 이유), `engines` 표(Jetson의 VIC, NVENC, NVDEC, NVJPG, OFA마다 clock과 켜져 있던 비율)
 - `orma node cpu`: 노드 이름, pid, CPU%, CPU source, busy%(wall time), 콜백 Hz, RSS.
   - RSS는 프로세스 단위 값이라, 한 프로세스에 노드가 여럿이면 `(shared)`로 표시한다.
   - 표 아래에 프로세스 경고(표 넘침, flux GPU wedged)가 나온다.
@@ -240,6 +240,9 @@ flux GPU가 wedged인 프로세스에는 `CUresult`와 함께 경고 한 줄이 
 - 메모리 버스 줄 끝의 `about N GB/s`는 사용률에 그 보드의 최대 대역폭(EMC clock x 2 x 버스 폭)을 곱한 어림값이다. 버스 폭은 device tree의 모듈 번호로 정한다(AGX Orin 256비트, Orin NX와 Orin Nano 8GB 128비트, Orin Nano 4GB 64비트). 그 밖의 보드에서는 나오지 않는다. 엔진별 대역폭은 하드웨어가 따로 세지 않아 나오지 않고, 이 합계에 섞여 있다.
 - `engines` 표의 `powered%`는 엔진이 켜져 있던 시간의 비율이다(`/sys/class/devfreq/*/device/power/runtime_active_time`의 증가분). 엔진은 일을 마친 뒤에도 잠깐 켜져 있으므로 실제로 일한 비율보다 크다. 쓰였는지와 얼마나 자주 쓰였는지를 보는 값이다. 첫 window는 `-`다.
 - CPU 사용률, 메모리, 디스크는 `/proc/stat`, `/proc/meminfo`, `/proc/diskstats`에서 읽는다. CPU 사용률은 CPU가 idle도 iowait도 아닌 시간의 비율이다. 디스크는 `/sys/block`의 장치이고 파티션, loop, ram, zram, eMMC의 boot 영역은 제외한다. 첫 window의 CPU와 디스크는 `-`다.
+- `shmem`은 `/proc/meminfo`의 `Shmem`이다. tmpfs, `/dev/shm`, 프로세스끼리 공유하는 anonymous 메모리가 함께 들어간다.
+- `/dev/shm`은 window마다 그 디렉터리의 파일을 `lstat`으로 읽는다. 크기는 파일 크기이고, 할당 크기는 실제로 잡힌 page(`st_blocks`)다. 만들어 두고 쓰지 않은 segment는 할당 크기가 작다. 4096개까지만 읽고, 그보다 많으면 `(first 4096 files only)`가 붙는다.
+- `shm` 표의 소유자는 파일 이름으로 정한다. `fastdds`는 `fastrtps_`, `fastdds_`와 그 이름의 `sem.` semaphore, `flux`는 `flux.`, `orma`는 `orma.`, `iceoryx`는 `iceoryx`, `iox`로 시작하는 파일이고, 나머지는 `other`다. `segments`, `smallest`, `largest`는 데이터를 담는 파일만 센다. `fastdds`에서는 `fastrtps_<16진수 id>`, `fastdds_<16진수 id>` 파일이고 port, lock, semaphore 파일은 빠진다. Jazzy의 Fast DDS 2.14에서 기본 segment(512 KiB)는 관리 영역이 더해져 549408 B(`536.5KiB`)로 나왔다.
 - NVML이나 GPU가 없으면 `gpus` 표만 비고 나머지는 그대로 나온다.
 - `--json`을 주면 window 메시지 전체를 한 줄에 하나씩 출력한다. 필드는 `common/orma_proto/schema/v1.json`의 `window`에 있다.
 
@@ -377,8 +380,10 @@ orma report <directory> [-o report.html]
   - 요약 끝의 `tail context`는 표마다 가장 나쁜 entity의 max를 같은 정보와 함께 한 줄로 출력한다.
   - 장비 상태는 window 단위 값이다.
 - `analyze --chain`은 이벤트 기록에서 그 chain을 다시 재어 `analysis/chains.csv`에 기록한다. 형식은 7절과 같고, 기록 시 chain을 지정하지 않았어도 된다.
-- `report`는 기록 하나를 HTML 파일 한 개로 출력한다. 기본 위치는 `<directory>/report.html`이다. 위에서부터 시스템 리소스(호스트 전체 CPU, 메모리 사용률, 관측 프로세스 CPU 합, 클럭, 온도, GPU, 디스크, 네트워크)의 시계열, 프로세스별 CPU 히트맵, 토픽별 발행 빈도 히트맵(평소 빈도 대비 떨어진 구간 표시), 토픽 표 순서다. 토픽을 누르면 그 토픽의 빈도와 발행 노드의 프로세스 CPU, 발행 콜백의 실행 시간과 빈도, 그 노드의 입력 토픽 빈도를 같은 시간축에 보인다. 외부 파일 없이 브라우저로 열린다.
+- `report`는 기록 하나를 HTML 파일 한 개로 출력한다. 기본 위치는 `<directory>/report.html`이다. 위에서부터 시스템 리소스(호스트 전체 CPU, 메모리 사용률, 관측 프로세스 CPU 합, 클럭, 온도, GPU, `/dev/shm` 할당 크기, 디스크, 네트워크)의 시계열, 프로세스별 CPU 히트맵, 토픽별 발행 빈도 히트맵(평소 빈도 대비 떨어진 구간 표시), 토픽 표 순서다. 토픽을 누르면 그 토픽의 빈도와 발행 노드의 프로세스 CPU, 발행 콜백의 실행 시간과 빈도, 그 노드의 입력 토픽 빈도를 같은 시간축에 보인다. 외부 파일 없이 브라우저로 열린다.
 - `export`는 `windows.jsonl`을 CSV로 변환하고 `meta.json`을 복사한다. `--metric`으로 `processes`, `threads`, `nodes`, `executors`, `callbacks`, `topics`, `subscriptions`, `flows`, `spans`, `chains`, `host`, `agent` 중에서 고르고, 생략하면 전부 내보낸다.
+  - `host`의 id는 `cpu:<n>`, `thermal:<zone>`, `throttle:<name>`, `net:<interface>`, `udp`, `gpu:<index>`, `memory`, `shm`, `shm:<소유자>`다. `memory`는 `/proc/meminfo`의 값(`shmem_bytes` 포함), `shm`은 `/dev/shm` 전체, `shm:<소유자>`는 `orma top`의 `shm` 표의 행이다.
+  - `processes`에는 `rss_bytes`를 나눈 `rss_anon_bytes`, `rss_file_bytes`, `rss_shmem_bytes`(`/proc/<pid>/status`의 `RssAnon`, `RssFile`, `RssShmem`)가 있다. `rss_shmem_bytes`는 그 프로세스가 매핑해 접근한 공유 메모리 page다. 여러 프로세스가 같은 segment를 매핑하면 각 프로세스에 모두 들어간다.
 
 ## 7. chain과 반응 시간
 
@@ -630,7 +635,7 @@ rqt --standalone rqt_orma.plugin.Orma
 - rqt 메뉴: Plugins > Introspection > orma
 - CLI와 같은 orma-collectd에 연결되므로 선택, 기록, 상태를 공유한다.
 - 플러그인을 닫아도 기록은 계속된다.
-- Monitor tab의 Host tab과 Spans tab은 `orma top`, `orma span`과 같은 열을 보인다. Host tab에는 CPU별 사용률과 clock 표, 디스크 표가 있다. 다른 호스트를 볼 때도 Host tab의 값은 그 호스트의 값이다. GPU tab에는 엔진 표, 프로세스별 CUDA 표와 copy 메모리 종류 표(`orma node cuda`와 같은 열)도 있다. Processes tree에는 CUDA api, CUDA sync, futex 열이, Topics 표에는 DDS 열과 rmw publish 열이, Subscriptions 표에는 rmw take 열이, Threads 표에는 futex p99 열이 있다.
+- Monitor tab의 Host tab과 Spans tab은 `orma top`, `orma span`과 같은 열을 보인다. Host tab에는 CPU별 사용률과 clock 표, 디스크 표, `/dev/shm`의 소유자별 표(Shared memory)가 있다. 다른 호스트를 볼 때도 Host tab의 값은 그 호스트의 값이다. GPU tab에는 엔진 표, 프로세스별 CUDA 표와 copy 메모리 종류 표(`orma node cuda`와 같은 열)도 있다. Processes tree에는 CUDA api, CUDA sync, futex 열이, Topics 표에는 DDS 열과 rmw publish 열이, Subscriptions 표에는 rmw take 열이, Threads 표에는 futex p99 열이 있다.
 - Selection tab의 `gpu`, `dds`, `rmw`, `futex` 체크로 선택 수집을 활성화하고 비활성화한다. `Chains (--chain)` 칸은 CLI 형식의 chain을 공백으로 나눠 받고, 비우면 chain을 지운다.
 - 기록 시작 form에는 `--gpu`, `--dds`, `--rmw`, `--futex` 체크와 `--chain`, `--latest-node` 칸이 있다(칸은 공백으로 구분).
 

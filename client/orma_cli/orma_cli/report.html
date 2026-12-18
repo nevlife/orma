@@ -99,7 +99,7 @@ function nodeName(n) { return n.startsWith("/") ? n.slice(1) : n; }
 
 document.getElementById("info").textContent = `${I.host}, CPU ${I.cpus}개, 커널 ${I.kernel} | 기록 ${I.seconds} s (${wall(0)} ~ ${wall(N - 1)}), 종료 사유 ${I.end} | 수집 방식 ${I.method}, 종류 ${I.kind} | 이벤트 ${I.events}개, 유실 ${I.lost}개 | 찾지 못한 수집 지점: ${I.missing.join(", ") || "없음"}`;
 const SYS = { "host:cpu_all": [`호스트 전체 CPU (최대 ${I.cpus * 100} %)`, "%", I.cpus * 100], "host:mem": ["메모리 사용", "%", 100],
-  "host:disk_read": ["디스크 읽기", "MiB/s"], "host:disk_write": ["디스크 쓰기", "MiB/s"],
+  "host:shm": ["/dev/shm 할당 크기", "MiB"], "host:disk_read": ["디스크 읽기", "MiB/s"], "host:disk_write": ["디스크 쓰기", "MiB/s"],
   cpu: [`관측 process CPU 합 (최대 ${I.cpus * 100} %)`, "%"], clock: ["CPU 클럭 평균", "MHz"], temp: ["최고 온도", "C"],
   "host:rx": ["네트워크 수신", "Mbit/s"], "host:tx": ["네트워크 송신", "Mbit/s"], collectd: ["orma-collectd CPU", "%"] };
 const GPU = { util: ["사용률", "%"], mem: ["메모리 사용", "%"], clock: ["클럭", "MHz"], power: ["전력", "W"] };

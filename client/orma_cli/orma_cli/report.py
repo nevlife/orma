@@ -121,6 +121,9 @@ class Recording:
         m = usage.get("memory")
         if m:
             self.put("host:mem", (m["total_bytes"] - m["available_bytes"]) * 100 / m["total_bytes"])
+        shm = usage.get("dev_shm")
+        if shm:
+            self.put("host:shm", shm["allocated_bytes"] / 2**20)
         disks = usage.get("disks", [])
         if disks:
             self.put("host:disk_read", sum(d["read_bps"] for d in disks) / 2**20)
@@ -313,7 +316,7 @@ def page_data(rec, meta):
     for key in sorted(k for k in rec.series if k.startswith("gpu:")):
         if any(v is not None for v in rec.get(key)):
             system.append({"key": key, "values": rec.get(key)})
-    for key in ("host:disk_read", "host:disk_write", "host:rx", "host:tx"):
+    for key in ("host:shm", "host:disk_read", "host:disk_write", "host:rx", "host:tx"):
         if key in rec.series:
             system.append({"key": key, "values": rec.get(key)})
     system.append({"key": "collectd", "values": rec.get("orma:collectd")})

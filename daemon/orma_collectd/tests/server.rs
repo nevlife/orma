@@ -823,7 +823,7 @@ fn export_flattens_spans_chains_and_host() {
             .unwrap();
     std::fs::write(dir.join("windows.jsonl"), format!("{line}\n")).unwrap();
     let out = dir.join("out.csv");
-    let metrics = ["spans", "chains", "host"].map(String::from);
+    let metrics = ["spans", "chains", "host", "processes"].map(String::from);
     orma_collectd::record::export::export(&dir, &out, &metrics).unwrap();
     let csv = std::fs::read_to_string(&out).unwrap();
     let has = |row: &str| csv.lines().any(|l| l.ends_with(row));
@@ -843,4 +843,8 @@ fn export_flattens_spans_chains_and_host() {
         "{csv}"
     );
     assert!(has(",host,gpu:0,throttle,idle"), "{csv}");
+    assert!(has(",host,memory,shmem_bytes,1342177280"), "{csv}");
+    assert!(has(",host,shm,allocated_bytes,1335296"), "{csv}");
+    assert!(has(",host,shm:fastdds,min_file_bytes,524512"), "{csv}");
+    assert!(has(",rss_shmem_bytes,16777216"), "{csv}");
 }

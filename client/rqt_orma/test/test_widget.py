@@ -509,6 +509,15 @@ def test_new_tabs(app):
     w["host"]["thermal"] = []
     monitor.show_window(w)
     assert readout_texts(monitor.host.thermal) == [["cpu", "-"]]
+    assert readout_texts(monitor.host.shm) == []
+    w["host"]["usage"] = golden("server", "window_jetson")["host"]["usage"]
+    monitor.show_window(w)
+    assert ["shmem (tmpfs, shared)", "1.2GiB"] in readout_texts(monitor.host.system)
+    assert readout_texts(monitor.host.shm) == [
+        ["all", "6", "2.6MiB", "1.3MiB", ""],
+        ["fastdds", "5", "2.6MiB", "1.3MiB", "512.2KiB .. 2.0MiB"],
+        ["orma", "1", "2.0KiB", "4.0KiB", "2.0KiB .. 2.0KiB"],
+    ]
     assert table_texts(monitor.spans)[0][:4] == ["preprocess", "-", "sub(/scan)", "/camera/driver"]
     assert table_texts(monitor.chains) == [
         ["perception", "lineage", "10", "20.0ms", "20.0ms", "31.0ms", "31.0ms", "/tracks:31.0ms", "0"]

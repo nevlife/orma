@@ -3,7 +3,8 @@
 //! (`duration.p99_ns` for a latency bundle) and an empty value for `null`. The meta goes next
 //! to the CSV as the sidecar. A chain's id is its name and its steps are `steps.<k>.<field>`;
 //! `host` has a row per CPU, zone, counter, interface and GPU (`cpu:<n>`, `thermal:<name>`,
-//! `throttle:<name>`, `net:<name>`, `udp`, `gpu:<index>`).
+//! `throttle:<name>`, `net:<name>`, `udp`, `gpu:<index>`), and for memory and `/dev/shm`
+//! (`memory`, `shm`, `shm:<group>`).
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
@@ -105,6 +106,20 @@ fn host_rows(host: &Value) -> Vec<(String, Vec<(String, String)>)> {
             .collect();
         fields.push(("throttle".into(), throttle.join("|")));
         rows.push((id, fields));
+    }
+    let usage = &host["usage"];
+    if usage["memory"].is_object() {
+        rows.push(row("memory".into(), &usage["memory"], ""));
+    }
+    if usage["dev_shm"].is_object() {
+        rows.push(row("shm".into(), &usage["dev_shm"], ""));
+    }
+    for g in usage["dev_shm"]["groups"].as_array().into_iter().flatten() {
+        rows.push(row(
+            format!("shm:{}", g["name"].as_str().unwrap_or("")),
+            g,
+            "name",
+        ));
     }
     rows
 }

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// `[major, minor]`.
 pub type Version = [u16; 2];
-pub const PROTO: Version = [1, 17];
+pub const PROTO: Version = [1, 18];
 pub const META_SCHEMA: u32 = 1;
 pub const HIST_LOG2: &str = "log2";
 
@@ -492,6 +492,14 @@ types! {
         pub cpu_pct: Option<f64>,
         pub rss_bytes: Option<u64>,
         pub pss_bytes: Option<u64>,
+        /// `RssAnon`, `RssFile` and `RssShmem` of `/proc/<pid>/status`, which add up to
+        /// `rss_bytes`. Proto 1.18; recordings from before read null.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub rss_anon_bytes: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub rss_file_bytes: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub rss_shmem_bytes: Option<u64>,
         pub shared_cpu_pct: Option<f64>,
         pub threads: Vec<String>,
         pub nodes: Vec<String>,
@@ -819,6 +827,34 @@ types! {
         pub memory: Option<Memory>,
         /// Whole disks: not partitions, loop, ram or zram devices, or an eMMC's boot areas.
         pub disks: Vec<Disk>,
+        /// Proto 1.18; recordings from before read null.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub dev_shm: Option<DevShm>,
+    }
+
+    /// The files of `/dev/shm` at the window's end (design 20.3). `bytes` is their size,
+    /// `allocated_bytes` the pages they hold (`st_blocks`); a segment mapped but not written
+    /// holds fewer. At most 4096 files are looked at; `truncated` says there were
+    /// more.
+    pub struct DevShm {
+        pub files: u64,
+        pub bytes: u64,
+        pub allocated_bytes: u64,
+        pub truncated: bool,
+        /// By the name's owner: `fastdds`, `flux`, `orma`, `iceoryx`, `other`; those with a file.
+        pub groups: Vec<ShmGroup>,
+    }
+
+    /// `min_file_bytes` and `max_file_bytes` are over the group's segments only: for `fastdds`
+    /// the `fastrtps_<id>` and `fastdds_<id>` files, not its ports, locks and semaphores.
+    pub struct ShmGroup {
+        pub name: String,
+        pub files: u64,
+        pub bytes: u64,
+        pub allocated_bytes: u64,
+        pub segments: u64,
+        pub min_file_bytes: Option<u64>,
+        pub max_file_bytes: Option<u64>,
     }
 
     /// `/proc/meminfo` at the window's end.
@@ -827,6 +863,9 @@ types! {
         pub available_bytes: u64,
         pub swap_total_bytes: u64,
         pub swap_free_bytes: u64,
+        /// `Shmem`: tmpfs, `/dev/shm` and shared anonymous memory. Proto 1.18.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub shmem_bytes: Option<u64>,
     }
 
     /// `/proc/diskstats` over the window.

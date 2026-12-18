@@ -128,7 +128,10 @@ impl Model {
                     self.thread_cpu(pid, tid, ns);
                 }
             }
-            let rss = self.kept.read(pid, 0, "statm").and_then(procfs::statm_rss);
+            let rss = self
+                .kept
+                .read(pid, 0, "status")
+                .and_then(procfs::status_rss);
             let pss_due = self.pss && {
                 let p = &self.procs[&pid];
                 p.pss.is_none() || now >= p.pss_at + PSS_EVERY_NS
@@ -415,8 +418,11 @@ impl Model {
                 methods_available: p.methods.iter().copied().collect(),
                 method: p.method.filter(|_| self.hot.contains(pid)),
                 cpu_pct: cpu.map(|c| pct(c, window_ns)),
-                rss_bytes: p.rss,
+                rss_bytes: p.rss.map(|r| r.total),
                 pss_bytes: p.pss,
+                rss_anon_bytes: p.rss.map(|r| r.anon),
+                rss_file_bytes: p.rss.map(|r| r.file),
+                rss_shmem_bytes: p.rss.map(|r| r.shmem),
                 flux_gpu_wedged: p.gpu_wedged,
                 cuda: (self.gpu && p.cuda && self.hot.contains(pid)).then(|| {
                     let empty = CudaWin::default();

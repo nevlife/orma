@@ -189,6 +189,7 @@ THROTTLE_HEADS = ["counter", "count"]
 NET_HEADS = ["interface", "rx", "tx", "rx pps", "tx pps", "rx drops", "tx drops", "rx errors"]
 NET_HEADS += ["tx errors"]
 DISK_HEADS = ["disk", "read", "write"]
+SHM_HEADS = ["shm", "files", "size", "allocated", "segments", "smallest", "largest"]
 
 
 def unit(value, suffix, fmt="{:.0f}"):
@@ -350,10 +351,32 @@ def memory_line(w):
         return "memory: -"
     used = m["total_bytes"] - m["available_bytes"]
     swap = m["swap_total_bytes"] - m["swap_free_bytes"]
+    shmem = f", shmem {size(m['shmem_bytes'])}" if m.get("shmem_bytes") is not None else ""
     return (
         f"memory: {size(used)} of {size(m['total_bytes'])} used"
         f" ({used * 100 / m['total_bytes']:.1f}%), swap {size(swap)} of {size(m['swap_total_bytes'])}"
+        f"{shmem}"
     )
+
+
+def shm_line(w):
+    s = (host_of(w).get("usage") or {}).get("dev_shm")
+    if s is None:
+        return "/dev/shm: -"
+    more = f" (first {s['files']} files only)" if s["truncated"] else ""
+    return (
+        f"/dev/shm: {s['files']} files, {size(s['bytes'])}, "
+        f"{size(s['allocated_bytes'])} allocated{more}"
+    )
+
+
+def shm_rows(w):
+    groups = ((host_of(w).get("usage") or {}).get("dev_shm") or {}).get("groups", [])
+    return [
+        [g["name"], g["files"], size(g["bytes"]), size(g["allocated_bytes"]), g["segments"]]
+        + [size(g["min_file_bytes"]), size(g["max_file_bytes"])]
+        for g in groups
+    ]
 
 
 def disk_rows(w):
@@ -375,6 +398,8 @@ def print_host(w):
     print(memory_bus_line(w))
     print(cpu_use_line(w))
     print(memory_line(w))
+    print(shm_line(w))
+    table("shm", SHM_HEADS, shm_rows(w))
     table("disks", DISK_HEADS, disk_rows(w))
     table("thermal", THERMAL_HEADS, thermal_rows(w))
     table("throttle", THROTTLE_HEADS, throttle_rows(w))

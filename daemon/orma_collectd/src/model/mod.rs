@@ -141,7 +141,7 @@ struct Proc {
     cold: bool,
     exited: bool,
     probed: bool,
-    rss: Option<u64>,
+    rss: Option<procfs::Rss>,
     pss: Option<u64>,
     pss_at: u64,
     gpu_wedged: Option<i32>,
