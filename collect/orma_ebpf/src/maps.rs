@@ -121,6 +121,15 @@ pub struct RmwPending {
 #[map]
 pub static RMW_CALLS: LruHashMap<u32, RmwPending> = LruHashMap::with_max_entries(MAX_THREADS, 0);
 
+/// The topic name pointer of the Cyclone proxy writer this thread is making (design 20.15.4).
+#[map]
+pub static CYCLONE_TOPICS: LruHashMap<u32, u64> = LruHashMap::with_max_entries(MAX_THREADS, 0);
+
+/// This thread's Cyclone `nn_defrag_new` (`arg` the topic, `kind` the endpoint kind) or
+/// `nn_defrag_rsample` (`arg` the defragmenter, `ns` the sequence number).
+#[map]
+pub static CYCLONE_CALLS: LruHashMap<u32, Pending> = LruHashMap::with_max_entries(MAX_THREADS, 0);
+
 #[map]
 pub static FUTEX_WAITS: LruHashMap<u32, Pending> = LruHashMap::with_max_entries(MAX_TIDS, 0);
 

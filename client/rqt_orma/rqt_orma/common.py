@@ -114,9 +114,10 @@ HEAD_TIPS = {
     "not connected or when it took more than they sent. Transport loss and queue overflow "
     "together",
     "msg size": "Bytes per message: bandwidth over pub Hz (bandwidth)",
-    "DDS lost": "Samples Fast DDS counted lost on the way to this reader in the last window (loss)",
+    "DDS lost": "Samples lost on the way to this reader in the last window, Fast DDS and Cyclone "
+    "DDS (loss)",
     "evicted": "Samples the reader's history dropped before they were taken: depth or lifespan "
-    "(loss)",
+    "(loss, Fast DDS)",
     "lost": "Messages published but not taken by this subscription",
     "intra %": "Messages taken through rclcpp intra-process, not DDS",
     "wake": "Publish to the subscriber thread's wake (rcl_wait return)",

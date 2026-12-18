@@ -719,9 +719,19 @@ DDS write 함수의 entry와 return을 수집한다. 호출 하나가 레코드 
 - 구간 두 개를 산출한다(6절): 토픽마다 발행 호출 시간, 구독마다 메시지를 받은 take 호출 시간. 메시지 없이 돌아온 take는 세지 않는다
 - 비용: `preload` 방식에서 활성화하면 호출마다 약 36 ns, 비활성화해도 감싼 함수 한 겹(약 1 ns)이 남는다. `uprobe` 방식은 entry와 return probe 한 쌍이 호출마다 더해진다
 
-### 5.6 Fast DDS 수신 손실
+### 5.6 DDS 수신 손실
 
-Fast DDS 2.x(`libfastrtps.so`) 구독이 application의 take 전에 잃은 샘플을 센다. 두 단계를 나눈다.
+구독이 application의 take 전에 잃은 샘플을 두 단계로 나눠 센다. `transport_lost`는 구독의 history에 들어가지 못한 샘플이고, `history_evicted`는 history에 들어갔지만 take 전에 지워진 샘플이다. DDS마다 셀 수 있는 것이 다르다.
+
+| rmw | `transport_lost` | `history_evicted` |
+| --- | --- | --- |
+| rmw_fastrtps(Fast DDS 2.x) | O | O |
+| rmw_cyclonedds(Cyclone DDS 0.10) | O | `-`(셀 함수가 없다) |
+| rmw_zenoh | `-` | `-` |
+
+#### 5.6.1 Fast DDS
+
+Fast DDS 2.x(`libfastrtps.so`) 구독을 센다.
 
 | 수집 | 함수 | 뜻 |
 | --- | --- | --- |
@@ -730,10 +740,31 @@ Fast DDS 2.x(`libfastrtps.so`) 구독이 application의 take 전에 잃은 샘�
 
 - 샘플을 어느 구독의 것으로 셀지는 생성자로 정한다. `DataReaderImpl`과 `DataReaderHistory`의 생성자에서 그 주소를 기록하고(`dds_reader`), 같은 스레드에서 다음에 오는 `rcl_subscription_init`의 구독에 붙인다. rmw_fastrtps는 `rmw_create_subscription` 안에서 DataReader를 만든 뒤 같은 스레드에서 돌아온다. rmw가 스스로 만드는 reader(`ros_discovery_info`, 서비스)는 뒤에 구독 init이 없으므로, 그 스레드에서 다음 reader가 만들어질 때 버린다.
 - 생성자 기록은 옵션과 관계없이 남긴다. reader마다 한 번이다. 손실 기록은 `--loss`를 켰을 때만 남긴다.
-- orma가 생성을 보지 못한 reader의 손실은 버린다. `uprobe` 방식에서는 ormad가 init 이벤트를 받기 전에 만들어진 구독이 그렇다. 이런 구독과 Fast DDS가 아닌 rmw의 구독은 값이 `-`다.
+- orma가 생성을 보지 못한 reader의 손실은 버린다. `uprobe` 방식에서는 ormad가 init 이벤트를 받기 전에 만들어진 구독이 그렇다. 이런 구독은 값이 `-`다.
 - SHM segment에서 버퍼를 되찾는 함수(`SharedMemManager::Segment::recover_buffers`)는 header 안의 inline 함수라 심볼이 없다. 덮어쓰기 자체는 잡지 못하고, best-effort 구독에서는 그 결과가 `transport_lost`에 들어간다.
 - Fast DDS 3.x(`libfastdds.so`): `uprobe` 방식에서 생성자와 `update_sample_lost_status`는 이름 앞부분으로 붙는다. 인자 하나인 `remove_change_sub`의 3.x 이름은 넣지 않았으므로 `probes_missing`에 남는다. `preload`와 `lttng` 방식은 2.x 이름만 가로챈다. 3.x에서는 확인하지 않았다.
 - 비용: 손실이 없으면 두 함수가 불리지 않는다. depth 1인 구독이 느리게 take하면 밀려나는 샘플마다 `remove_change_sub`가 한 번 불린다. 비용은 재지 않았다.
+
+#### 5.6.2 Cyclone DDS
+
+Cyclone DDS 0.10(`libddsc.so`)은 `transport_lost`만 센다. libddsc 안의 아래 호출은 PLT를 지나므로 세 방식 모두 가로챈다.
+
+| 함수 | 수집 |
+| --- | --- |
+| `ddsi_new_reader` | reader의 DDS 토픽 이름(`dds_endpoint`). 같은 스레드에서 다음에 오는 `rcl_subscription_init`의 구독에 붙인다 |
+| `ddsi_new_proxy_writer`, 그 안의 `nn_defrag_new` | 다른 프로세스의 writer(proxy writer)마다 만드는 조각 모음(defragmenter)의 주소, writer의 토픽 이름, best-effort인지 reliable인지(`dds_endpoint`) |
+| `nn_defrag_rsample` | 조각 모음이 샘플 하나를 다 모았을 때(반환값이 null이 아닐 때) 그 sequence number(`dds_sample`, `--loss`를 켰을 때만) |
+
+- orma-collectd는 writer마다 다 모은 샘플의 sequence number가 건너뛴 수를 센다. 한 프로세스는 writer의 샘플을 한 번 받아 그 토픽의 reader 모두에 넘기므로, 건너뛴 수를 그 프로세스에서 같은 DDS 토픽을 구독하는 구독 모두에 더한다. UDP 수신 버퍼가 넘쳐 빠진 샘플, 조각 일부를 잃은 큰 샘플이 여기에 들어간다.
+- best-effort writer: 건너뛴 번호는 그 자리에서 센다. 늦게 다 모은 이전 번호는 Cyclone도 전달하지 않으므로 세지 않는다.
+- reliable writer: 빠진 샘플은 다시 보내져 채워질 수 있다. 건너뛴 번호를 1초 기다리고, 그 사이 채워지지 않으면 센다. 그래서 writer가 다시 보낼 수 없다고 알린 샘플과 best-effort 구독만 있어 다시 요청하지 않은 샘플이 1초 늦게 들어간다. 1초 넘게 걸린 재전송은 손실로 세고, 기록 끝에 기다리던 번호는 세지 않는다.
+- 첫 샘플 앞의 손실은 세지 않는다. 같은 프로세스 안의 writer는 조각 모음을 지나지 않으므로 손실이 없다.
+- `history_evicted`는 `-`다. KEEP_LAST history가 차서 가장 오래된 샘플을 덮어쓰는 곳(`dds_rhc_default.c`의 `add_sample`)이 static 함수이고 function pointer로 불린다. 발행 수 - take 수 - `transport_lost`가 그 값에 가깝다.
+- Cyclone DDS 0.11 이후는 함수 이름이 `ddsi_defrag_*`로 바뀌었다. 넣지 않았고 확인하지 않았다.
+
+#### 5.6.3 rmw_zenoh
+
+두 값 모두 `-`다. 설치된 `librmw_zenoh_cpp.so`는 `rmw_` 함수만 export한다. rmw_zenoh가 sequence number로 손실을 세고(`SubscriptionData::add_new_message`) queue depth를 넘은 메시지를 버리는 곳은 export되지 않은 함수 안이다. `orma topic loss`의 `taken %`로 본다.
 
 ## 6. 지연 구간
 
@@ -801,7 +832,7 @@ ROS 토픽과 flux 채널을 같은 구간으로 잰다.
 | CUDA driver 호출(opt-in) | O | O | O |
 | DDS write(opt-in) | O | O | O |
 | rmw 호출(opt-in) | O | O | O |
-| Fast DDS 수신 손실(opt-in, 5.6) | O(생성을 본 reader만) | O | O |
+| DDS 수신 손실(opt-in, 5.6) | O(생성을 본 reader만) | O | O |
 | futex 대기(opt-in) | ormad | ormad | ormad |
 | 콜백 안 CPU, scheduling latency | ormad | ormad가 있는 경우 | ormad가 있는 경우 |
 | malloc attribution(opt-in) | X | O | X |

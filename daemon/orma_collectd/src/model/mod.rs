@@ -532,7 +532,7 @@ pub struct Model {
     live: bool,
     /// Whether to read PSS (`configure.pss`).
     pss: bool,
-    /// Whether Fast DDS reader losses are counted (design 20.15).
+    /// Whether DDS reader losses are counted (design 20.15).
     loss: bool,
     kept: procfs::Kept,
     seq: u64,
@@ -565,6 +565,14 @@ pub struct Model {
     dds_objects: HashMap<(u32, u64), u64>,
     /// The subscriptions with a Fast DDS reader orma saw made.
     dds_subs: HashSet<SubKey>,
+    /// A thread's last Cyclone reader's DDS topic, for the rcl subscription it inits next
+    /// (design 20.15.4).
+    cyclone_made: HashMap<(u32, u32), String>,
+    /// The subscriptions of each process by the DDS topic of their Cyclone reader.
+    cyclone_readers: HashMap<(u32, String), Vec<SubKey>>,
+    cyclone_subs: HashSet<SubKey>,
+    /// Cyclone proxy writers by process and defragmenter.
+    cyclone_writers: HashMap<(u32, u64), calls::CycloneWriter>,
     rmw_topics: HashMap<(u32, u64), TopicIx>,
     rclcpp_subs: HashMap<(u32, u64), u64>,
     sub_groups: HashMap<(u32, u64), u64>,
@@ -634,6 +642,10 @@ impl Model {
             dds_made: HashMap::new(),
             dds_objects: HashMap::new(),
             dds_subs: HashSet::new(),
+            cyclone_made: HashMap::new(),
+            cyclone_readers: HashMap::new(),
+            cyclone_subs: HashSet::new(),
+            cyclone_writers: HashMap::new(),
             rmw_topics: HashMap::new(),
             rclcpp_subs: HashMap::new(),
             sub_groups: HashMap::new(),

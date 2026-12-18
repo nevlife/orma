@@ -69,6 +69,11 @@ ament_add_test(preload_node_cpp COMMAND ${nodes} cpp $<TARGET_FILE:orma_preload_
   GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 120)
 ament_add_test(preload_node_py COMMAND ${nodes} py ${CMAKE_CURRENT_SOURCE_DIR}/node.py
   GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 120)
+find_package(rmw_cyclonedds_cpp QUIET)
+if(rmw_cyclonedds_cpp_FOUND)
+  ament_add_test(preload_node_cpp_cyclone COMMAND ${nodes} cpp $<TARGET_FILE:orma_preload_node>
+    ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 120)
+endif()
 ament_add_test(preload_node_py_bare
   COMMAND ${nodes} py ${CMAKE_CURRENT_SOURCE_DIR}/node.py --without-orma-rclpy
   GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 120)

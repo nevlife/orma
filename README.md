@@ -15,7 +15,7 @@ orma는 ROS 2 시스템의 트레이싱과 모니터링 도구다. flux를 사�
 
 - ROS 토픽과 flux 채널을 같은 latency 구간으로 측정한다.
 - 수집 방식은 `preload`, `lttng`, `uprobe` 셋이다. 어느 방식이든 같은 이벤트를 수집하므로 같은 구간이 계산된다.
-- 선택 수집은 CUDA driver API 호출(`--gpu`), DDS write(`--dds`), rmw 호출(`--rmw`), futex 대기(`--futex`), Fast DDS 수신 손실(`--loss`)이다. 코드에 표시한 구간(span)은 항상 수집한다.
+- 선택 수집은 CUDA driver API 호출(`--gpu`), DDS write(`--dds`), rmw 호출(`--rmw`), futex 대기(`--futex`), DDS 수신 손실(`--loss`, Fast DDS와 Cyclone DDS)이다. 코드에 표시한 구간(span)은 항상 수집한다.
 
 | 문서 | 내용 |
 | --- | --- |
@@ -57,7 +57,7 @@ colcon build --symlink-install --packages-up-to orma_cli rqt_orma orma_daemon or
 | CUDA | `libcuda.so`의 driver 함수: kernel과 graph launch, 동기와 비동기 copy, stream, context, event의 synchronize, 할당과 해제, pinned 메모리 할당과 등록. copy마다 메모리 종류(pageable, pinned, device). Jetson의 `nvidia/`, `tegra/` 아래 라이브러리 포함 | 선택 수집 |
 | DDS write | Cyclone DDS의 `dds_write`, `dds_write_ts`, `dds_writecdr`, `dds_forwardcdr`. Fast DDS의 `DataWriter::write`(`libfastrtps.so` 2.x, `libfastdds.so` 3.x) | 선택 수집 |
 | rmw 호출 | `librmw_implementation.so`의 `rmw_publish`, `rmw_take_with_info`. rmw 종류와 관계없다 | 선택 수집 |
-| Fast DDS 수신 손실 | `libfastrtps.so` 2.x의 `DataReaderImpl::update_sample_lost_status`, `DataReaderHistory::remove_change_sub`. reader와 history의 생성자로 구독에 붙인다 | 선택 수집 |
+| DDS 수신 손실 | `libfastrtps.so` 2.x의 `DataReaderImpl::update_sample_lost_status`, `DataReaderHistory::remove_change_sub`. reader와 history의 생성자로 구독에 붙인다. `libddsc.so` 0.10의 `nn_defrag_rsample`(proxy writer가 다 모은 샘플의 sequence number). `ddsi_new_reader`, `ddsi_new_proxy_writer`, `nn_defrag_new`로 토픽에 붙인다 | 선택 수집 |
 | 커널 | `sched_switch`, `sched_wakeup` | |
 | futex 대기 | `sys_enter_futex`/`sys_exit_futex`, `futex_waitv` | 선택 수집 |
 
@@ -125,7 +125,7 @@ orma topic hz /scan                 # publish rate, measured in the publishers
 orma topic delay /scan --dds        # publish to take, and to the DDS write
 orma topic delay /image --rmw       # also the rmw_publish and rmw_take_with_info calls
 orma topic path /scan               # takes and latency per delivery path
-orma topic loss /image --loss       # takes over publishes, and Fast DDS's own losses
+orma topic loss /image --loss       # takes over publishes, and the DDS's own losses
 orma span                           # spans marked in code
 orma top                            # the machine: CPU clocks, memory bus, temperatures, network, GPUs, engines
 ```
@@ -197,7 +197,7 @@ sudo install/orma_daemon/bin/ormad --pid PID [--interval 1] [--lib PATH]...
 provider는 셋이다.
 
 - `orma`: ROS 함수와 tracepoint 없는 rcl, rclcpp 함수의 orma 이벤트 전부, span(`span_begin`, `span_end`).
-  - CUDA driver 호출(`cuda_call`), DDS write(`dds_write`), rmw 호출(`rmw_call`), Fast DDS 손실(`dds_loss`)은 클라이언트가 활성화한 경우에만 발생시킨다. Fast DDS reader 생성(`dds_reader`)은 init 이벤트처럼 늘 발생시킨다.
+  - CUDA driver 호출(`cuda_call`), DDS write(`dds_write`), rmw 호출(`rmw_call`), Fast DDS 손실(`dds_loss`), Cyclone DDS가 다 모은 샘플(`dds_sample`)은 클라이언트가 활성화한 경우에만 발생시킨다. Fast DDS reader 생성(`dds_reader`)과 Cyclone DDS reader, proxy writer 생성(`dds_endpoint`)은 init 이벤트처럼 늘 발생시킨다.
   - 페이로드는 64-bit word(`p`)와 문자열(`s0`, `s1`)이다.
   - `orma:missing`은 원래 함수를 찾지 못한 수집 지점을 알린다.
 - `flux`: trace contract 3의 `flux_trace_*` 함수마다 이벤트 하나. 함수 인자가 필드가 된다.

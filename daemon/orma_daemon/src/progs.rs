@@ -778,6 +778,74 @@ pub const PROGS: &[Prog] = &[
             FASTDDS_HISTORY_REMOVE,
         )
     },
+    // Cyclone DDS 0.10 reader losses (design 20.15.4): a reader and a proxy writer's
+    // defragmenter named whenever init events are on, once each; the samples it completes.
+    Prog {
+        point: "dds_endpoint",
+        ..p(
+            "cyclone_reader_new",
+            Lib::Ddsc,
+            Discovery,
+            Sym::Name("ddsi_new_reader"),
+        )
+    },
+    Prog {
+        point: "dds_endpoint",
+        ..p(
+            "cyclone_proxy_writer_new",
+            Lib::Ddsc,
+            Discovery,
+            Sym::Name("ddsi_new_proxy_writer"),
+        )
+    },
+    Prog {
+        point: "dds_endpoint",
+        ret: true,
+        ..p(
+            "cyclone_proxy_writer_new_ret",
+            Lib::Ddsc,
+            Discovery,
+            Sym::Name("ddsi_new_proxy_writer"),
+        )
+    },
+    Prog {
+        point: "dds_endpoint",
+        ..p(
+            "cyclone_defrag_new",
+            Lib::Ddsc,
+            Discovery,
+            Sym::Name("nn_defrag_new"),
+        )
+    },
+    Prog {
+        point: "dds_endpoint",
+        ret: true,
+        ..p(
+            "cyclone_defrag_new_ret",
+            Lib::Ddsc,
+            Discovery,
+            Sym::Name("nn_defrag_new"),
+        )
+    },
+    Prog {
+        point: "dds_sample",
+        ..p(
+            "cyclone_sample",
+            Lib::Ddsc,
+            Loss,
+            Sym::Name("nn_defrag_rsample"),
+        )
+    },
+    Prog {
+        point: "dds_sample",
+        ret: true,
+        ..p(
+            "cyclone_sample_ret",
+            Lib::Ddsc,
+            Loss,
+            Sym::Name("nn_defrag_rsample"),
+        )
+    },
 ];
 
 pub const SCHED_PROGS: [&str; 2] = ["sched_switch", "sched_wakeup"];
@@ -817,6 +885,7 @@ pub fn naming(event: u16) -> bool {
                 | ORMA_EV_FLUX_CHANNEL_INIT
                 | ORMA_EV_FLUX_ENDPOINT_INIT
                 | ORMA_EV_DDS_READER
+                | ORMA_EV_DDS_ENDPOINT
     )
 }
 
@@ -948,20 +1017,37 @@ mod tests {
         assert!(!naming(ORMA_EV_RCL_EXECUTOR_COMPLETE));
         assert!(naming(ORMA_EV_DDS_READER));
         assert!(!naming(ORMA_EV_DDS_LOSS));
+        assert!(naming(ORMA_EV_DDS_ENDPOINT));
+        assert!(!naming(ORMA_EV_DDS_SAMPLE));
     }
 
-    /// Against the Fast DDS of the ROS install on this host, when there is one (design 20.15).
-    #[test]
-    fn the_loss_programs_find_one_function_each_in_fast_dds() {
-        let path = "/opt/ros/jazzy/lib/libfastrtps.so.2.14.6";
-        if !std::path::Path::new(path).exists() {
-            eprintln!("skipped: no {path}");
-            return;
-        }
-        let (_, file) = crate::libs::read(Lib::Fastrtps, std::path::Path::new("/"), path).unwrap();
-        let points = ["dds_reader", "dds_loss"];
-        let progs: Vec<&Prog> = PROGS.iter().filter(|p| points.contains(&p.point)).collect();
-        assert_eq!(progs.len(), 4);
+    /// The real file of `lib` under the sourced distro's `lib` (Cyclone's is one level down), or
+    /// none outside a ROS environment.
+    fn distro_lib(lib: Lib) -> Option<String> {
+        let dir = std::path::PathBuf::from("/opt/ros")
+            .join(std::env::var("ROS_DISTRO").ok()?)
+            .join("lib");
+        let mut dirs = vec![
+            dir.clone(),
+            dir.join("x86_64-linux-gnu"),
+            dir.join("aarch64-linux-gnu"),
+        ];
+        dirs.retain(|d| d.is_dir());
+        dirs.iter()
+            .flat_map(|d| std::fs::read_dir(d).unwrap().map(|e| e.unwrap().path()))
+            .filter(|p| !p.is_symlink())
+            .map(|p| p.to_string_lossy().into_owned())
+            .find(|p| Lib::of(p) == Some(lib))
+    }
+
+    /// Each program of `points` finds one function in `path`.
+    fn find_one_each(lib: Lib, path: &str, points: &[&str], count: usize) {
+        let (_, file) = crate::libs::read(lib, std::path::Path::new("/"), path).unwrap();
+        let progs: Vec<&Prog> = PROGS
+            .iter()
+            .filter(|p| p.lib == lib && points.contains(&p.point))
+            .collect();
+        assert_eq!(progs.len(), count);
         for p in progs {
             let offsets = match p.sym {
                 Sym::Name(n) => vec![file.symbols[n]],
@@ -970,7 +1056,28 @@ mod tests {
                 }
                 _ => unreachable!("{}", p.name),
             };
-            assert_eq!(offsets.len(), 1, "{}", p.name);
+            assert_eq!(offsets.len(), 1, "{} in {path}", p.name);
         }
+    }
+
+    /// Against the Fast DDS of the sourced ROS distro, which every install has (design 20.15).
+    #[test]
+    fn the_loss_programs_find_one_function_each_in_fast_dds() {
+        if std::env::var_os("ROS_DISTRO").is_none() {
+            eprintln!("skipped: no ROS distro sourced");
+            return;
+        }
+        let path = distro_lib(Lib::Fastrtps).expect("the distro's libfastrtps");
+        find_one_each(Lib::Fastrtps, &path, &["dds_reader", "dds_loss"], 4);
+    }
+
+    /// Against the sourced distro's Cyclone DDS, when it is installed (design 20.15.4).
+    #[test]
+    fn the_loss_programs_find_one_function_each_in_cyclone_dds() {
+        let Some(path) = distro_lib(Lib::Ddsc) else {
+            eprintln!("skipped: no Cyclone DDS in the sourced distro");
+            return;
+        };
+        find_one_each(Lib::Ddsc, &path, &["dds_endpoint", "dds_sample"], 7);
     }
 }

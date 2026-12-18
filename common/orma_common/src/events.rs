@@ -113,6 +113,14 @@ pub const ORMA_EV_DDS_READER: u16 = 98;
 /// lost status rose, or its history removed a sample not taken.
 pub const ORMA_EV_DDS_LOSS: u16 = 99;
 
+/// A Cyclone DDS reader was made, or the defragmenter of a proxy writer (design 20.15.4); the
+/// string is the DDS topic. A reader is owned by the rmw subscription the same thread creates
+/// next.
+pub const ORMA_EV_DDS_ENDPOINT: u16 = 100;
+
+/// A Cyclone DDS proxy writer's defragmenter completed sample `seq` (design 20.15.4).
+pub const ORMA_EV_DDS_SAMPLE: u16 = 101;
+
 // liborma_span.so, the opt-in markers inside callbacks (design 20.5).
 pub const ORMA_EV_SPAN_BEGIN: u16 = 104;
 pub const ORMA_EV_SPAN_END: u16 = 105;
@@ -230,6 +238,12 @@ pub const ORMA_RMW_CALL_TAKE: u32 = 1;
 // `update_sample_lost_status`, one of the history `remove_change_sub` of one sample.
 pub const ORMA_DDS_READER: u32 = 0;
 pub const ORMA_DDS_HISTORY: u32 = 1;
+
+// Values of `orma_ev_dds_endpoint.kind` (design 20.15.4): a Cyclone reader, or the defragmenter
+// of a best-effort or a reliable proxy writer.
+pub const ORMA_DDS_CYCLONE_READER: u32 = 2;
+pub const ORMA_DDS_CYCLONE_BEST_EFFORT: u32 = 3;
+pub const ORMA_DDS_CYCLONE_RELIABLE: u32 = 4;
 
 /// `orma_ev_futex_wait.op` of a `futex_waitv` call, whose `uaddr` is the first waiter's.
 pub const ORMA_FUTEX_WAITV: u32 = u32::MAX;
@@ -748,6 +762,22 @@ pub struct orma_ev_dds_loss {
     pub object: u64,
     pub kind: u32,
     pub count: u32,
+}
+
+/// `object` is the defragmenter of a proxy writer, 0 for a reader (design 20.15.4).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct orma_ev_dds_endpoint {
+    pub object: u64,
+    pub kind: u32,
+    pub pad: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct orma_ev_dds_sample {
+    pub object: u64,
+    pub seq: u64,
 }
 
 /// `bytes` is the copy size of a memcpy and the size of an alloc or registration, else 0.

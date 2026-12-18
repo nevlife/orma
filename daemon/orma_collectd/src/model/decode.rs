@@ -238,6 +238,16 @@ pub enum E {
         history: bool,
         count: u64,
     },
+    /// A Cyclone reader, or a proxy writer's defragmenter, with its DDS topic (design 20.15.4).
+    DdsEndpoint {
+        object: u64,
+        kind: u32,
+        topic: String,
+    },
+    DdsSample {
+        object: u64,
+        seq: u64,
+    },
     CudaCall(orma_ev_cuda_call),
     SpanBegin {
         key: u64,
@@ -616,6 +626,21 @@ pub fn decode(r: &Record<'_>) -> Option<E> {
                 object: d.object,
                 history: d.kind == ORMA_DDS_HISTORY,
                 count: u64::from(d.count),
+            }
+        }
+        ORMA_EV_DDS_ENDPOINT => {
+            let d = r.payload::<orma_ev_dds_endpoint>();
+            E::DdsEndpoint {
+                object: d.object,
+                kind: d.kind,
+                topic: next(),
+            }
+        }
+        ORMA_EV_DDS_SAMPLE => {
+            let d = r.payload::<orma_ev_dds_sample>();
+            E::DdsSample {
+                object: d.object,
+                seq: d.seq,
             }
         }
         ORMA_EV_RMW_CALL => {

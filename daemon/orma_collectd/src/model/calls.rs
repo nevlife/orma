@@ -6,7 +6,8 @@ use orma_common::events::{
     ORMA_CUDA_ALLOC, ORMA_CUDA_ALLOC_HOST, ORMA_CUDA_DEVICE, ORMA_CUDA_FREE, ORMA_CUDA_FREE_HOST,
     ORMA_CUDA_GRAPH_LAUNCH, ORMA_CUDA_HOST, ORMA_CUDA_HOST_REGISTER, ORMA_CUDA_HOST_UNREGISTER,
     ORMA_CUDA_LAUNCH, ORMA_CUDA_MEMCPY, ORMA_CUDA_MEMCPY_ASYNC, ORMA_CUDA_SYNC_CTX,
-    ORMA_CUDA_SYNC_EVENT, ORMA_CUDA_SYNC_STREAM, ORMA_CUDA_UNSEEN, orma_ev_cuda_call,
+    ORMA_CUDA_SYNC_EVENT, ORMA_CUDA_SYNC_STREAM, ORMA_CUDA_UNSEEN, ORMA_DDS_CYCLONE_READER,
+    ORMA_DDS_CYCLONE_RELIABLE, orma_ev_cuda_call,
 };
 use orma_proto::msg::CopyKind;
 
@@ -18,6 +19,22 @@ const SPAN_DEPTH: usize = 64;
 
 /// Ranges per table and process (design 20.1.1).
 const RANGES_MAX: usize = 65536;
+
+/// How long a reliable Cyclone writer's skipped sample may still come by retransmission before
+/// it counts as lost (design 20.15.4).
+const RETRANSMIT_WAIT_NS: u64 = 1_000_000_000;
+
+/// The skipped samples of one reliable writer waited for at most.
+const MISSING_MAX: u64 = 65536;
+
+/// A Cyclone proxy writer as one process receives it (design 20.15.4).
+pub(super) struct CycloneWriter {
+    topic: String,
+    reliable: bool,
+    last: Option<u64>,
+    /// Skipped sequence numbers of a reliable writer, to the time they were skipped.
+    missing: BTreeMap<u64, u64>,
+}
 
 /// The pinned and device ranges a process's memory calls made, start to length, to tell the
 /// memory of its copies (design 20.1.1).
@@ -251,6 +268,72 @@ impl Model {
             w.history_evicted += count;
         } else {
             w.transport_lost += count;
+        }
+    }
+
+    /// A Cyclone reader waits for the rcl subscription its thread inits next; a writer's topic
+    /// names the subscriptions of the process its losses go to (design 20.15.4).
+    pub(super) fn dds_endpoint(
+        &mut self,
+        pid: u32,
+        tid: u32,
+        object: u64,
+        kind: u32,
+        topic: String,
+    ) {
+        if kind == ORMA_DDS_CYCLONE_READER {
+            self.cyclone_made.insert((pid, tid), topic);
+            return;
+        }
+        let w = CycloneWriter {
+            topic,
+            reliable: kind == ORMA_DDS_CYCLONE_RELIABLE,
+            last: None,
+            missing: BTreeMap::new(),
+        };
+        self.cyclone_writers.insert((pid, object), w);
+    }
+
+    /// The sequence numbers a writer skipped between the samples its defragmenter completed are
+    /// lost to every reader of the topic in the process: they share the writer's receive path. A
+    /// best-effort writer's skip is final (a later sample is too old to deliver); a reliable
+    /// writer's counts once no retransmission filled it for `RETRANSMIT_WAIT_NS`, so one
+    /// declared gone by the writer counts, but late, and one still pending at the end not at
+    /// all.
+    pub(super) fn dds_sample(&mut self, pid: u32, t: u64, object: u64, seq: u64) {
+        let Some(w) = self.cyclone_writers.get_mut(&(pid, object)) else {
+            return;
+        };
+        let mut lost = 0;
+        match w.last {
+            Some(last) if seq > last + 1 && !w.reliable => lost = seq - last - 1,
+            Some(last) if seq > last + 1 => {
+                let from = (last + 1).max(seq.saturating_sub(MISSING_MAX));
+                lost = from - last - 1;
+                for s in from..seq {
+                    w.missing.insert(s, t);
+                }
+            }
+            _ => {
+                w.missing.remove(&seq);
+            }
+        }
+        w.last = w.last.max(Some(seq));
+        while let Some((&s, &skipped)) = w.missing.first_key_value() {
+            if t.saturating_sub(skipped) < RETRANSMIT_WAIT_NS
+                && w.missing.len() as u64 <= MISSING_MAX
+            {
+                break;
+            }
+            w.missing.remove(&s);
+            lost += 1;
+        }
+        if lost == 0 {
+            return;
+        }
+        let key = (pid, w.topic.clone());
+        for sub in self.cyclone_readers.get(&key).into_iter().flatten() {
+            self.win.subs.entry(*sub).or_default().transport_lost += lost;
         }
     }
 

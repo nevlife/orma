@@ -1,9 +1,10 @@
 // Stands in for libddsc.so and libfastrtps.so / libfastdds.so: the write functions orma times,
 // each recording that it was reached and returning what the real one returns on success (Fast DDS
 // 2's DataWriter::write true, 3's RETCODE_OK), and Fast DDS 2's reader constructors and loss calls
-// (design 20.15). And for librmw_implementation.so's publish and take where the caller links no rmw
-// (orma_lttng's test).
+// (design 20.15), and Cyclone's reader, proxy writer and defragmenter calls (20.15.4). And for
+// librmw_implementation.so's publish and take where the caller links no rmw (orma_lttng's test).
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define STUB __attribute__((visibility("default"), noinline))
@@ -130,4 +131,40 @@ uintptr_t fastdds2_remove_one(uintptr_t self, uintptr_t change)
   (void)self, (void)change;
   last = FASTDDS2_REMOVE_ONE;
   return 1;
+}
+
+// A proxy writer's defragmenter is made inside the call that makes the writer, as in Cyclone 0.10;
+// the call goes through the PLT, where orma takes it. The plist's topic name is its fifth word.
+STUB void * nn_defrag_new(uintptr_t logcfg, int drop_mode, uint32_t max_samples)
+{
+  (void)logcfg, (void)max_samples;
+  last = "nn_defrag_new";
+  return (void *)(uintptr_t)(0xD000 + drop_mode);
+}
+
+STUB int ddsi_new_proxy_writer(
+  uintptr_t gv, uintptr_t pp, uintptr_t guid, uintptr_t as, const uintptr_t * plist, uintptr_t dq,
+  uintptr_t evq, int64_t timestamp, int64_t seq)
+{
+  (void)gv, (void)pp, (void)guid, (void)as, (void)plist, (void)dq, (void)evq;
+  nn_defrag_new(0, timestamp == 7 ? 0 : 1, 4);
+  return seq == 9 ? 0 : -1;
+}
+
+STUB int32_t ddsi_new_reader(
+  uintptr_t rd_out, uintptr_t guid, uintptr_t group, uintptr_t pp, const char * topic,
+  uintptr_t type, uintptr_t qos, uintptr_t rhc, uintptr_t status_cb, uintptr_t arg)
+{
+  (void)rd_out, (void)guid, (void)group, (void)pp, (void)topic, (void)type, (void)qos, (void)rhc;
+  (void)status_cb;
+  last = "ddsi_new_reader";
+  return arg == 0x10 ? 0 : -1;
+}
+
+// Every other fragment completes a sample.
+STUB void * nn_defrag_rsample(void * defrag, void * rdata, const int64_t * sampleinfo)
+{
+  (void)defrag;
+  last = "nn_defrag_rsample";
+  return (*sampleinfo & 1) ? rdata : NULL;
 }

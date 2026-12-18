@@ -79,6 +79,7 @@ pub const fn init(event: u16) -> bool {
             | ORMA_EV_FLUX_ENDPOINT_INIT
             | ORMA_EV_FLUX_GPU_WEDGED
             | ORMA_EV_DDS_READER
+            | ORMA_EV_DDS_ENDPOINT
     )
 }
 
@@ -477,6 +478,20 @@ pub const CATALOG: &[EventInfo] = &[
         true
     ),
     ev!(ORMA_EV_DDS_LOSS, "dds_loss", orma_ev_dds_loss, 0, true),
+    ev!(
+        ORMA_EV_DDS_ENDPOINT,
+        "dds_endpoint",
+        orma_ev_dds_endpoint,
+        1,
+        true
+    ),
+    ev!(
+        ORMA_EV_DDS_SAMPLE,
+        "dds_sample",
+        orma_ev_dds_sample,
+        0,
+        true
+    ),
     ev!(ORMA_EV_SPAN_BEGIN, "span_begin", orma_ev_span, 1, true),
     ev!(ORMA_EV_SPAN_END, "span_end", orma_ev_span, 0, true),
     ev!(

@@ -166,6 +166,14 @@
 // lost status rose, or its history removed a sample not taken.
 #define ORMA_EV_DDS_LOSS 99
 
+// A Cyclone DDS reader was made, or the defragmenter of a proxy writer (design 20.15.4); the
+// string is the DDS topic. A reader is owned by the rmw subscription the same thread creates
+// next.
+#define ORMA_EV_DDS_ENDPOINT 100
+
+// A Cyclone DDS proxy writer's defragmenter completed sample `seq` (design 20.15.4).
+#define ORMA_EV_DDS_SAMPLE 101
+
 #define ORMA_EV_SPAN_BEGIN 104
 
 #define ORMA_EV_SPAN_END 105
@@ -349,6 +357,12 @@
 #define ORMA_DDS_READER 0
 
 #define ORMA_DDS_HISTORY 1
+
+#define ORMA_DDS_CYCLONE_READER 2
+
+#define ORMA_DDS_CYCLONE_BEST_EFFORT 3
+
+#define ORMA_DDS_CYCLONE_RELIABLE 4
 
 // `orma_ev_futex_wait.op` of a `futex_waitv` call, whose `uaddr` is the first waiter's.
 #define ORMA_FUTEX_WAITV UINT32_MAX
@@ -756,6 +770,18 @@ typedef struct orma_ev_dds_loss {
   uint32_t kind;
   uint32_t count;
 } orma_ev_dds_loss;
+
+// `object` is the defragmenter of a proxy writer, 0 for a reader (design 20.15.4).
+typedef struct orma_ev_dds_endpoint {
+  uint64_t object;
+  uint32_t kind;
+  uint32_t pad;
+} orma_ev_dds_endpoint;
+
+typedef struct orma_ev_dds_sample {
+  uint64_t object;
+  uint64_t seq;
+} orma_ev_dds_sample;
 
 // `bytes` is the copy size of a memcpy and the size of an alloc or registration, else 0.
 // `result` is the `CUresult`. `dst` and `src` are a copy's addresses; `dst` is also the address
