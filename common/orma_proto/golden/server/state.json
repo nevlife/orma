@@ -26,6 +26,7 @@
     "dds": false,
     "futex": true,
     "rmw": false,
+    "loss": false,
     "chains": [
       {
         "name": "perception",

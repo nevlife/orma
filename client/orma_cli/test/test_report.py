@@ -131,7 +131,8 @@ def test_receive_ratio_counts_connected_windows_and_refuses_unseen_publishers(tm
         late = i < 3  # not connected yet: no takes, `lost` null
         snap["subscriptions"] = [
             {"topic": "topic:ros:/cmd", "node": "n:52:9:cc", "recv_hz": 0.0 if late else 8.0,
-             "lost": None if late else 2, "hop": None, "deliver": None},
+             "lost": None if late else 2, "hop": None, "deliver": None,
+             "transport_lost": None if late else 1, "history_evicted": None if late else 1},
         ]  # fmt: skip
         snap["processes"][0]["pss_bytes"] = (2 << 20) if i >= 2 else None
         snap["host"]["net"] = [
@@ -151,6 +152,7 @@ def test_receive_ratio_counts_connected_windows_and_refuses_unseen_publishers(tm
     # Windows 1 to 5 are shown; 3 to 5 connected, counted from 4.
     assert sub["ratio"] == [None, None, 80.0, 80.0, 80.0]
     assert sub["total"] == {"pct": 80.0, "published": 20, "received": 16, "windows": 2}
+    assert sub["transport_lost"] == [None, None, 1.0, 1.0, 1.0] == sub["history_evicted"]
     assert cmd["size"] == [2.0] * 5, "20 KiB/s at 10 Hz"
     # A subscription taking from a publisher orma does not observe: more takes than publishes.
     per_window, total = report.receive_ratio({i: (0.0, 5.0, True) for i in range(5)}, 5)

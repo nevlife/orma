@@ -231,6 +231,29 @@ impl Model {
         }
     }
 
+    /// By the rcl subscription whose init followed the reader's constructor on its thread. A loss
+    /// of a reader made before orma saw it is left out (design 20.15).
+    pub(super) fn dds_loss(&mut self, pid: u32, object: u64, history: bool, count: u64) {
+        let Some(ep) = self
+            .dds_objects
+            .get(&(pid, object))
+            .and_then(|h| self.subs.get(&(pid, *h)))
+            .copied()
+        else {
+            return;
+        };
+        let sub = SubKey {
+            topic: ep.topic,
+            owner: self.owner(pid, Some(ep.node)),
+        };
+        let w = self.win.subs.entry(sub).or_default();
+        if history {
+            w.history_evicted += count;
+        } else {
+            w.transport_lost += count;
+        }
+    }
+
     /// Attached by the handle the call took, so a call whose point inside went unseen still
     /// counts. A take that took nothing is not a message's take and is left out.
     #[allow(clippy::too_many_arguments)]

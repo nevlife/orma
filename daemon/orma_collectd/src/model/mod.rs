@@ -378,6 +378,8 @@ struct SubWin {
     deliver: LatAcc,
     py_convert: LatAcc,
     rmw_take: LatAcc,
+    transport_lost: u64,
+    history_evicted: u64,
 }
 
 #[derive(Default)]
@@ -530,6 +532,8 @@ pub struct Model {
     live: bool,
     /// Whether to read PSS (`configure.pss`).
     pss: bool,
+    /// Whether Fast DDS reader losses are counted (design 20.15).
+    loss: bool,
     kept: procfs::Kept,
     seq: u64,
     sched: Sel,
@@ -554,6 +558,13 @@ pub struct Model {
     rmw_pubs: HashMap<(u32, u64), u64>,
     subs: HashMap<(u32, u64), Ep>,
     rmw_subs: HashMap<(u32, u64), u64>,
+    /// A thread's Fast DDS reader and history made since its last reader, for the rcl
+    /// subscription it inits next (design 20.15).
+    dds_made: HashMap<(u32, u32), Vec<u64>>,
+    /// The rcl subscription of each Fast DDS reader and history, by process.
+    dds_objects: HashMap<(u32, u64), u64>,
+    /// The subscriptions with a Fast DDS reader orma saw made.
+    dds_subs: HashSet<SubKey>,
     rmw_topics: HashMap<(u32, u64), TopicIx>,
     rclcpp_subs: HashMap<(u32, u64), u64>,
     sub_groups: HashMap<(u32, u64), u64>,
@@ -599,6 +610,7 @@ impl Model {
         Model {
             live,
             pss: false,
+            loss: false,
             kept: procfs::Kept::default(),
             seq: 0,
             sched: Sel::None,
@@ -619,6 +631,9 @@ impl Model {
             rmw_pubs: HashMap::new(),
             subs: HashMap::new(),
             rmw_subs: HashMap::new(),
+            dds_made: HashMap::new(),
+            dds_objects: HashMap::new(),
+            dds_subs: HashSet::new(),
             rmw_topics: HashMap::new(),
             rclcpp_subs: HashMap::new(),
             sub_groups: HashMap::new(),
@@ -676,6 +691,10 @@ impl Model {
 
     pub fn set_pss(&mut self, on: bool) {
         self.pss = on;
+    }
+
+    pub fn set_loss(&mut self, on: bool) {
+        self.loss = on;
     }
 
     pub fn set_probes(&mut self, gpu: bool, futex: Sel) {

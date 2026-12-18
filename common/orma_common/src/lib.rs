@@ -171,6 +171,8 @@ mod plain {
         orma_ev_sched_wakeup,
         orma_ev_dds_write,
         orma_ev_rmw_call,
+        orma_ev_dds_reader,
+        orma_ev_dds_loss,
         orma_ev_cuda_call,
         orma_ev_span,
         orma_ev_futex_wait,

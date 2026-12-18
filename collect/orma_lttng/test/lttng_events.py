@@ -82,6 +82,12 @@ def main():
     rmw = sorted((w[0], w[2] & 0xFFFFFFFF, w[3] & 0xFFFFFFFF) for w in words("rmw_call"))
     if stubs and rmw != sorted([(0x5150, 0, 0), (0x5250, 1, 1)] * 3):
         failed.append(f"rmw_call handles, ops and taken {rmw}")
+    # object, then kind and count in one word.
+    loss = [(w[0], w[1]) for w in words("dds_loss")]
+    if stubs and loss != [(0xA000, 2 << 32)] * 3:
+        failed.append(f"dds_loss objects, kinds and counts {loss}")
+    if stubs and [w[0] for w in words("dds_reader")] != [0xA100] * 3:
+        failed.append(f"dds_reader objects {words('dds_reader')}")
     if any(f.get("vpid") is None or f.get("vtid") is None for _, f in got):
         failed.append("an event without the vpid and vtid contexts")
     print(dict(kinds))

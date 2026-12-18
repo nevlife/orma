@@ -152,6 +152,7 @@ fn serve(mut stream: UnixStream, shared: &Mutex<Shared>) -> io::Result<()> {
                 m.gpu = c.gpu.unwrap_or(m.gpu);
                 m.dds = c.dds.unwrap_or(m.dds);
                 m.rmw = c.rmw.unwrap_or(m.rmw);
+                m.loss = c.loss.unwrap_or(m.loss);
                 m.futex = c.futex.unwrap_or(m.futex);
                 m.chains = c.chains.unwrap_or(std::mem::take(&mut m.chains));
                 m.latest_nodes = c

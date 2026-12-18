@@ -19,8 +19,8 @@ from orma_client import OrmaError, view
 
 METHODS = ("uprobe", "preload", "lttng")
 LAUNCH_METHODS = ("preload", "lttng")
-EXTRAS = ("bandwidth", "sched", "malloc", "pss", "gpu", "dds", "rmw", "futex")
-MONITOR_OPTIONS = ("gpu", "dds", "rmw", "futex", "chains", "latest_nodes")
+EXTRAS = ("bandwidth", "sched", "malloc", "pss", "gpu", "dds", "rmw", "futex", "loss")
+MONITOR_OPTIONS = ("gpu", "dds", "rmw", "futex", "loss", "chains", "latest_nodes")
 EXPORT_METRICS = ("processes", "threads", "nodes", "executors", "callbacks", "topics")
 EXPORT_METRICS += ("subscriptions", "flows", "spans", "chains", "host", "agent")
 
@@ -769,22 +769,31 @@ def print_topic_loss(w, topics, totals):
             continue
         published, taken, usable = view.counts(w, t, s)
         total = totals.setdefault(s["id"], view.Ratio())
+        dds = totals.setdefault(("dds", s["id"]), [0, 0])
+        counted = total.windows
         total.add(published, taken, usable)
+        # Over the same windows as the ratio.
+        if total.windows > counted:
+            for i, k in enumerate(("transport_lost", "history_evicted")):
+                dds[i] += s.get(k) or 0
         now = view.ratio(published, taken) if usable else None
         rows.append(
             [t["name"], view.owner_label(w, s["node"]), view.pid_of(s["node"])]
             + [num(published, "{:.0f}"), num(taken, "{:.0f}"), percent(now)]
             + [num(s["lost"], "{}")]
             + [f"{percent(total.value())} ({total.received:.0f}/{total.published:.0f})"]
+            + [num(s.get(k), "{}") for k in ("transport_lost", "history_evicted")]
+            + [f"{dds[0]}/{dds[1]}" if s.get("transport_lost") is not None else "-"]
         )
     heads = ["topic", "node", "pid", "published", "taken", "taken %", "lost", "since start %"]
+    heads += ["dds lost", "evicted", "since start dds/evicted"]
     table("subscriptions", heads, rows)
 
 
 def cmd_topic_watch(args):
     """Counted in the publishers and subscribers, not by subscribing as `ros2 topic` does."""
     with orma_client.connect() as c:
-        select(c, args, ("dds", "rmw"), topic=exact(args.topics))
+        select(c, args, ("dds", "rmw", "loss"), topic=exact(args.topics))
         if args.topic_command == "path":
             return watch(c, lambda w: print_topic_paths(w, args.topics))
         if args.topic_command == "loss":
@@ -1138,6 +1147,9 @@ def add_monitor_options(p, chains=True):
     p.add_argument("--dds", action="store_const", const=True, help="DDS write calls")
     p.add_argument("--rmw", action="store_const", const=True, help="rmw publish and take calls")
     p.add_argument("--futex", action="store_const", const=True, help="futex waits (ormad)")
+    p.add_argument(
+        "--loss", action="store_const", const=True, help="Fast DDS sample loss and history drops"
+    )
     if not chains:
         return
     p.add_argument(
@@ -1290,6 +1302,10 @@ def parser():
             x.add_argument("--dds", action="store_const", const=True, help="also the DDS write")
             x.add_argument(
                 "--rmw", action="store_const", const=True, help="also rmw_publish and rmw_take"
+            )
+        if name == "loss":
+            x.add_argument(
+                "--loss", action="store_const", const=True, help="also Fast DDS's own counts"
             )
         x.set_defaults(run=cmd_topic_watch)
     x = tsub.add_parser("list", help="the topics of the observed processes")

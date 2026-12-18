@@ -13,6 +13,7 @@ mod delivery;
 mod emit;
 mod flux;
 mod futex;
+mod loss;
 mod maps;
 mod rcl;
 mod rcl_executor;

@@ -96,6 +96,8 @@ class Recording:
             key = f"{s['topic']}#{node}"
             self.subscribers.setdefault(s["topic"], set()).add(node)
             self.put(f"recv:{key}", s["recv_hz"])
+            self.put(f"tlost:{key}", s.get("transport_lost"))
+            self.put(f"evict:{key}", s.get("history_evicted"))
             self.counts.setdefault(key, {})[len(self.t) - 1] = view.counts(
                 w, topics.get(s["topic"]), s
             )
@@ -296,6 +298,8 @@ def subscriber(rec, tid, node, index, rates, usual):
         "recv": recv,
         "ratio": ratio,
         "total": total,
+        "transport_lost": rec.get(f"tlost:{key}"),
+        "history_evicted": rec.get(f"evict:{key}"),
         "lost": lost,
         "hop": rec.get(f"hop:{key}"),
         "take": rec.get(f"take:{key}"),

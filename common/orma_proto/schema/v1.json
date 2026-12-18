@@ -925,6 +925,13 @@
             "null"
           ]
         },
+        "loss": {
+          "description": "Fast DDS reader losses (design 20.15). Proto 1.19.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "malloc": {
           "type": [
             "boolean",
@@ -2217,6 +2224,11 @@
           },
           "type": "array"
         },
+        "loss": {
+          "default": false,
+          "description": "Proto 1.19.",
+          "type": "boolean"
+        },
         "malloc": {
           "type": "boolean"
         },
@@ -2877,7 +2889,8 @@
         "gpu",
         "dds",
         "futex",
-        "rmw"
+        "rmw",
+        "loss"
       ],
       "type": "string"
     },
@@ -3463,6 +3476,13 @@
           },
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "loss": {
+          "description": "Proto 1.19.",
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -4179,6 +4199,14 @@
           ],
           "description": "The take to its callback's start. Proto 1.10."
         },
+        "history_evicted": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "hold": {
           "anyOf": [
             {
@@ -4275,6 +4303,15 @@
         },
         "topic": {
           "type": "string"
+        },
+        "transport_lost": {
+          "description": "Samples Fast DDS counted lost on the way (its sample lost status), and samples its\nhistory removed before they were taken, over the window; null without `loss` or\nwithout a Fast DDS reader orma saw made. Proto 1.19 (design 20.15).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "wake": {
           "anyOf": [

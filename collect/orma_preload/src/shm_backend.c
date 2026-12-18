@@ -162,6 +162,7 @@ static bool init_event(uint16_t event)
     case ORMA_EV_FLUX_CHANNEL_INIT:
     case ORMA_EV_FLUX_ENDPOINT_INIT:
     case ORMA_EV_FLUX_GPU_WEDGED:
+    case ORMA_EV_DDS_READER:
       return true;
     default:
       return false;
@@ -395,6 +396,8 @@ PLAIN(rclpy_take_converted, ORMA_EV_RCLPY_TAKE_CONVERTED, orma_ev_rclpy_take)
 PLAIN(rclpy_publish_enter, ORMA_EV_RCLPY_PUBLISH_ENTER, orma_ev_handle)
 PLAIN(cuda_call, ORMA_EV_CUDA_CALL, orma_ev_cuda_call)
 PLAIN(rmw_call, ORMA_EV_RMW_CALL, orma_ev_rmw_call)
+PLAIN(dds_reader, ORMA_EV_DDS_READER, orma_ev_dds_reader)
+PLAIN(dds_loss, ORMA_EV_DDS_LOSS, orma_ev_dds_loss)
 STRINGS(span_begin, ORMA_EV_SPAN_BEGIN, orma_ev_span, 1, const char * s0)
 PLAIN(span_end, ORMA_EV_SPAN_END, orma_ev_span)
 
@@ -429,6 +432,11 @@ bool orma_backend_dds_on(void)
 bool orma_backend_rmw_on(void)
 {
   return orma_option(ORMA_OPTION_RMW);
+}
+
+bool orma_backend_loss_on(void)
+{
+  return orma_option(ORMA_OPTION_LOSS);
 }
 
 // Charged to the innermost running callback, key 0 outside one (design 15.3).

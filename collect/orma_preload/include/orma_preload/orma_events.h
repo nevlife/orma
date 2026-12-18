@@ -158,6 +158,14 @@
 // when the call returns.
 #define ORMA_EV_RMW_CALL 97
 
+// A Fast DDS `DataReaderImpl` or its `DataReaderHistory` began its constructor (design 20.15).
+// The rmw subscription the same thread creates next owns it.
+#define ORMA_EV_DDS_READER 98
+
+// A Fast DDS reader lost samples before the application took them (design 20.15): its sample
+// lost status rose, or its history removed a sample not taken.
+#define ORMA_EV_DDS_LOSS 99
+
 #define ORMA_EV_SPAN_BEGIN 104
 
 #define ORMA_EV_SPAN_END 105
@@ -337,6 +345,10 @@
 #define ORMA_RMW_CALL_PUBLISH 0
 
 #define ORMA_RMW_CALL_TAKE 1
+
+#define ORMA_DDS_READER 0
+
+#define ORMA_DDS_HISTORY 1
 
 // `orma_ev_futex_wait.op` of a `futex_waitv` call, whose `uaddr` is the first waiter's.
 #define ORMA_FUTEX_WAITV UINT32_MAX
@@ -729,6 +741,21 @@ typedef struct orma_ev_rmw_call {
   uint32_t taken;
   uint32_t pad;
 } orma_ev_rmw_call;
+
+// `object` is the `this` of the constructor (design 20.15).
+typedef struct orma_ev_dds_reader {
+  uint64_t object;
+  uint32_t kind;
+  uint32_t pad;
+} orma_ev_dds_reader;
+
+// `count` samples lost by `object`: the argument of `update_sample_lost_status`, or 1 for a
+// history removal.
+typedef struct orma_ev_dds_loss {
+  uint64_t object;
+  uint32_t kind;
+  uint32_t count;
+} orma_ev_dds_loss;
 
 // `bytes` is the copy size of a memcpy and the size of an alloc or registration, else 0.
 // `result` is the `CUresult`. `dst` and `src` are a copy's addresses; `dst` is also the address

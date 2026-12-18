@@ -105,6 +105,14 @@ pub const ORMA_EV_CUDA_CALL: u16 = 96;
 /// when the call returns.
 pub const ORMA_EV_RMW_CALL: u16 = 97;
 
+/// A Fast DDS `DataReaderImpl` or its `DataReaderHistory` began its constructor (design 20.15).
+/// The rmw subscription the same thread creates next owns it.
+pub const ORMA_EV_DDS_READER: u16 = 98;
+
+/// A Fast DDS reader lost samples before the application took them (design 20.15): its sample
+/// lost status rose, or its history removed a sample not taken.
+pub const ORMA_EV_DDS_LOSS: u16 = 99;
+
 // liborma_span.so, the opt-in markers inside callbacks (design 20.5).
 pub const ORMA_EV_SPAN_BEGIN: u16 = 104;
 pub const ORMA_EV_SPAN_END: u16 = 105;
@@ -216,6 +224,12 @@ pub const ORMA_CUDA_UNSEEN: u32 = 1 << 8;
 // Values of `orma_ev_rmw_call.op` (design 20.13).
 pub const ORMA_RMW_CALL_PUBLISH: u32 = 0;
 pub const ORMA_RMW_CALL_TAKE: u32 = 1;
+
+// Values of `orma_ev_dds_reader.kind` and `orma_ev_dds_loss.kind` (design 20.15): the object is
+// the `DataReaderImpl` or its `DataReaderHistory`. A loss of the reader is
+// `update_sample_lost_status`, one of the history `remove_change_sub` of one sample.
+pub const ORMA_DDS_READER: u32 = 0;
+pub const ORMA_DDS_HISTORY: u32 = 1;
 
 /// `orma_ev_futex_wait.op` of a `futex_waitv` call, whose `uaddr` is the first waiter's.
 pub const ORMA_FUTEX_WAITV: u32 = u32::MAX;
@@ -715,6 +729,25 @@ pub struct orma_ev_rmw_call {
     pub ret: i32,
     pub taken: u32,
     pub pad: u32,
+}
+
+/// `object` is the `this` of the constructor (design 20.15).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct orma_ev_dds_reader {
+    pub object: u64,
+    pub kind: u32,
+    pub pad: u32,
+}
+
+/// `count` samples lost by `object`: the argument of `update_sample_lost_status`, or 1 for a
+/// history removal.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct orma_ev_dds_loss {
+    pub object: u64,
+    pub kind: u32,
+    pub count: u32,
 }
 
 /// `bytes` is the copy size of a memcpy and the size of an alloc or registration, else 0.

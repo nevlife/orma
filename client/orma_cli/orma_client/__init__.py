@@ -10,7 +10,7 @@ import struct
 import subprocess
 import time
 
-PROTO = [1, 18]
+PROTO = [1, 19]
 MAX_LENGTH = 16 << 20
 KIND_JSON = 1
 UNIT = "orma-collectd.service"
@@ -38,6 +38,7 @@ RECORD_OPTIONS = (
     "dds",
     "rmw",
     "futex",
+    "loss",
     "chains",
     "latest_nodes",
 )

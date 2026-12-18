@@ -38,6 +38,7 @@ EXTRAS = {
     "dds": "DDS write calls: DDS column of the topic delay",
     "rmw": "rmw publish and take calls: rmw columns of topics and subscriptions",
     "futex": "futex waits per thread (ormad): Threads tab",
+    "loss": "Fast DDS sample loss and history drops per subscription: Subscriptions tab",
 }
 NAMES = ("node", "topic", "exclude")
 ALL_HELP = "Every live process; those not started with orma run get uprobe."

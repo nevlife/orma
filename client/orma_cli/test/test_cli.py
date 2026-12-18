@@ -763,20 +763,16 @@ def test_topic_bw_and_delay(fake, env):
 
 def test_topic_loss(fake, env):
     rows = topic_lines("loss", "/scan")
-    assert [
-        "topic",
-        "node",
-        "pid",
-        "published",
-        "taken",
-        "taken",
-        "%",
-        "lost",
-        "since",
-        "start",
-        "%",
-    ] in rows
-    assert ["/scan", "/camera/driver", "4021", "10", "10", "100.0", "0", "-", "(0/0)"] in rows
+    head = "topic node pid published taken taken % lost since start % dds lost evicted since start"
+    assert (head + " dds/evicted").split() in rows
+    row = ["/scan", "/camera/driver", "4021", "10", "10", "100.0", "0", "-", "(0/0)", "-", "-", "-"]
+    assert row in rows
+
+
+def test_topic_loss_turns_on_the_fast_dds_counts(fake, env):
+    topic_lines("loss", "/scan", "--loss")
+    requests = [without_id(r) for r in fake.requests()]
+    assert {"op": "configure", "loss": True} in requests
 
 
 def test_topic_loss_since_the_start(capsys):
@@ -785,9 +781,10 @@ def test_topic_loss_since_the_start(capsys):
     for taken_hz in (0.0, 9.0, 8.0):
         w["subscriptions"][0]["recv_hz"] = taken_hz
         w["subscriptions"][0]["lost"] = None if taken_hz == 0 else 1
+        w["subscriptions"][0].update(transport_lost=1, history_evicted=0)
         cli.print_topic_loss(w, ["/scan"], totals)
     out = capsys.readouterr().out.splitlines()
-    assert out[-1].split()[3:] == ["10", "8", "80.0", "1", "80.0", "(8/10)"]
+    assert out[-1].split()[3:] == ["10", "8", "80.0", "1", "80.0", "(8/10)", "1", "0", "1/0"]
 
 
 def test_path_names_what_it_did_not_find(fake, env, capsys):

@@ -592,6 +592,7 @@ impl Model {
             let topic = &self.topics[s.topic];
             let measured = self.hot.contains(self.owner_pid(s.owner));
             let connected = self.pair.connected.values().any(|c| c.contains_key(s));
+            let dds = self.loss && measured && self.dds_subs.contains(s);
             let lost = if topic.transport == Transport::Flux {
                 sw.flux_lost
             } else if topic.rcl_abi {
@@ -633,6 +634,8 @@ impl Model {
                 deliver: sw.deliver.lat().filter(|_| measured),
                 py_convert: sw.py_convert.lat(),
                 rmw_take: sw.rmw_take.lat(),
+                transport_lost: dds.then_some(sw.transport_lost),
+                history_evicted: dds.then_some(sw.history_evicted),
                 id,
             });
         }
@@ -770,6 +773,8 @@ impl Model {
         self.rmw_pubs.retain(|k, _| keep2(k));
         self.subs.retain(|k, _| keep2(k));
         self.rmw_subs.retain(|k, _| keep2(k));
+        self.dds_made.retain(|k, _| k.0 != pid);
+        self.dds_objects.retain(|k, _| keep2(k));
         self.rmw_topics.retain(|k, _| keep2(k));
         self.rclcpp_subs.retain(|k, _| keep2(k));
         self.sub_groups.retain(|k, _| keep2(k));
@@ -792,6 +797,7 @@ impl Model {
             Owner::Proc(p) => p != pid,
         };
         self.known_subs.retain(|s| alive(&s.owner));
+        self.dds_subs.retain(|s| alive(&s.owner));
         self.latest.retain(|n, _| nodes[*n].pid != pid);
         self.latest_match.retain(|n, _| nodes[*n].pid != pid);
         for c in self.pair.connected.values_mut() {

@@ -159,6 +159,7 @@ class RecordForm(QWidget):
         extras = QGridLayout()
         defaults = (("bandwidth", True), ("gpu", True), ("dds", True), ("sched", False))
         defaults += (("rmw", False), ("futex", False), ("malloc", False), ("pss", False))
+        defaults += (("loss", False),)
         for i, (name, on) in enumerate(defaults):
             box = QCheckBox(name)
             box.setChecked(on)
