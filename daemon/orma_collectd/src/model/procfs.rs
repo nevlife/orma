@@ -38,6 +38,10 @@ impl Stat {
     pub fn cpu_ticks(&self) -> u64 {
         self.field(14) + self.field(15)
     }
+    /// Resident pages.
+    pub fn rss_pages(&self) -> u64 {
+        self.field(24)
+    }
     pub fn processor(&self) -> u32 {
         self.field(39) as u32
     }

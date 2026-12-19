@@ -752,6 +752,7 @@ impl Model {
             spans,
             chains: self.chains.rows(),
             host: None,
+            other_processes: None,
             agent: Agent {
                 ormad: None,
                 collectd: ProcUse {

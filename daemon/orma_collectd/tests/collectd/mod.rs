@@ -149,6 +149,7 @@ pub fn empty_window(t_mono_ns: u64, t_real_ns: u64, window_ns: u64) -> Window {
         spans: Vec::new(),
         chains: Vec::new(),
         host: None,
+        other_processes: None,
         agent: Agent {
             ormad: None,
             collectd: ProcUse {

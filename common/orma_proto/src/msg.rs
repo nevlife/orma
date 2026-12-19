@@ -477,10 +477,34 @@ types! {
         /// 20.3).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub host: Option<HostWindow>,
+        /// The host's processes that are not in `processes`. Proto 1.20 (design 20.17.1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub other_processes: Option<OtherProcesses>,
         pub agent: Agent,
         /// Window records only (14.4): entity id, then latency field name.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub hists: Option<BTreeMap<String, BTreeMap<String, Hist>>>,
+    }
+
+    /// CPU is in % of one CPU over the window, null without an earlier sample. The sum over
+    /// `processes`, `named`, `rest_cpu_pct` and `unattributed_cpu_pct` is the host's `cpu_pct`.
+    pub struct OtherProcesses {
+        /// Those with the most CPU and those with the most memory, 8 of each.
+        pub named: Vec<HostProcess>,
+        pub rest_count: u64,
+        pub rest_cpu_pct: Option<f64>,
+        pub rest_rss_bytes: u64,
+        /// What no process of either list shows: interrupts, processes that ended within the
+        /// window, and the difference of the clocks, which can make it a little negative.
+        pub unattributed_cpu_pct: Option<f64>,
+    }
+
+    /// A process by its `comm`; its command line can hold secrets and is not read.
+    pub struct HostProcess {
+        pub pid: u32,
+        pub comm: String,
+        pub cpu_pct: Option<f64>,
+        pub rss_bytes: u64,
     }
 
     pub struct Lat {

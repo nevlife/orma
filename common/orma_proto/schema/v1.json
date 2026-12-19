@@ -1803,6 +1803,37 @@
       ],
       "type": "object"
     },
+    "HostProcess": {
+      "description": "A process by its `comm`; its command line can hold secrets and is not read.",
+      "properties": {
+        "comm": {
+          "type": "string"
+        },
+        "cpu_pct": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pid": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rss_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pid",
+        "comm",
+        "rss_bytes"
+      ],
+      "type": "object"
+    },
     "HostUsage": {
       "description": "The `host` stream's message.",
       "properties": {
@@ -2770,6 +2801,49 @@
         "maps",
         "lost",
         "probes_missing"
+      ],
+      "type": "object"
+    },
+    "OtherProcesses": {
+      "description": "CPU is in % of one CPU over the window, null without an earlier sample. The sum over\n`processes`, `named`, `rest_cpu_pct` and `unattributed_cpu_pct` is the host's `cpu_pct`.",
+      "properties": {
+        "named": {
+          "description": "Those with the most CPU and those with the most memory, 8 of each.",
+          "items": {
+            "$ref": "#/$defs/HostProcess"
+          },
+          "type": "array"
+        },
+        "rest_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rest_cpu_pct": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rest_rss_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unattributed_cpu_pct": {
+          "description": "What no process of either list shows: interrupts, processes that ended within the\nwindow, and the difference of the clocks, which can make it a little negative.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "named",
+        "rest_count",
+        "rest_rss_bytes"
       ],
       "type": "object"
     },
@@ -5077,6 +5151,17 @@
             "$ref": "#/$defs/Node"
           },
           "type": "array"
+        },
+        "other_processes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OtherProcesses"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The host's processes that are not in `processes`. Proto 1.20 (design 20.17.1)."
         },
         "processes": {
           "items": {

@@ -382,12 +382,12 @@ fn duration_and_size_limits_end_recordings() {
     });
     let (small, small_dir) = c.start(RecordOptions {
         kind: Some(RecordKind::Windows),
-        max_bytes: Some(4000),
+        max_bytes: Some(16000),
         ..options(&dir)
     });
     let r = c.ended(&small);
     assert_eq!(r.end_reason, Some(EndReason::MaxSize));
-    assert!(r.bytes >= 4000);
+    assert!(r.bytes >= 16000);
     let r = c.ended(&short);
     let took = started.elapsed();
     assert_eq!(r.end_reason, Some(EndReason::MaxDuration));

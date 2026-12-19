@@ -3,6 +3,7 @@
 //! per window while windows are produced, never from the processes being watched.
 
 mod nvml;
+mod others;
 pub mod usage;
 
 use std::collections::BTreeMap;
@@ -336,6 +337,7 @@ pub struct Devices {
     engines: Option<Vec<EngineAt>>,
     bus_bytes: Option<u64>,
     usage: Sampler,
+    others: others::Others,
 }
 
 impl Devices {
@@ -349,6 +351,7 @@ impl Devices {
             gpus: None,
             prev: None,
             engines: None,
+            others: others::Others::default(),
         }
     }
 
@@ -393,21 +396,25 @@ impl Devices {
             let engines = self.engines.as_deref().unwrap_or_default();
             self.prev = Some(Counters::take(&self.root, at_ns, engines));
             self.usage.start(at_ns);
+            self.others.start(&self.root, at_ns);
         }
     }
 
     pub fn stop(&mut self) {
         self.prev = None;
         self.usage.stop();
+        self.others.stop();
     }
 
-    /// `w.host`, and each process's `gpu_mem_bytes` where NVML lists processes.
+    /// `w.host`, `w.other_processes`, and each process's `gpu_mem_bytes` where NVML lists
+    /// processes.
     pub fn fill(&mut self, w: &mut Window, at_ns: u64) {
         let (host, mem) = self.sample(at_ns);
         for p in &mut w.processes {
             p.gpu_mem_bytes = mem.as_ref().map(|m| m.get(&p.pid).copied().unwrap_or(0));
         }
         w.host = Some(host);
+        w.other_processes = Some(self.others.sample(&self.root, at_ns, w));
     }
 
     fn sample(&mut self, at_ns: u64) -> (HostWindow, Option<BTreeMap<u32, u64>>) {
