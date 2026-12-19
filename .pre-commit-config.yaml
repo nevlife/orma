@@ -56,11 +56,12 @@ repos:
         files: ^(collect/orma_ebpf|common/orma_common)/
         pass_filenames: false
 
-      # Only when the lock file changes: each run fetches the RustSec advisory database.
+      # Only when the lock file changes: each run fetches the RustSec advisory database. Without
+      # GIT_INDEX_FILE, which git sets for the hook: the database checkout would write over it.
       - id: cargo-audit
         name: cargo audit (Cargo.lock against RustSec)
-        entry: scripts/cargo.sh audit --deny warnings
-        language: script
+        entry: env -u GIT_INDEX_FILE scripts/cargo.sh audit --deny warnings
+        language: system
         files: ^Cargo\.lock$
         pass_filenames: false
 
