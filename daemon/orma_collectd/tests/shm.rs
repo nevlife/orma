@@ -692,3 +692,46 @@ fn the_missing_probes_of_the_windows_reach_the_recording() {
         |m: &ProbeMissing| m.pid == Some(std::process::id()) && m.point == "dds_serialized_size";
     until(|| meta(&rec).probes_missing.iter().any(size));
 }
+
+/// A process's life reaches the clients in `state` before the first window that lists it; one
+/// left out of the windows while it runs stays alive, and one listed as exited ends (design
+/// 20.17.11).
+#[test]
+fn the_state_holds_each_life_before_the_window_that_lists_it() {
+    let dir = scratch("lives");
+    let server = Server::start(&dir, config(&dir));
+    let mut c = server.client("orma");
+    c.request(ClientOp::Subscribe {
+        streams: vec![Stream::State, Stream::Window],
+    })
+    .unwrap();
+    let me = || process(&entity(), std::process::id());
+    server.seen.0.lock().unwrap().processes = vec![me()];
+    let life = |s: &State, ended| s.lives.iter().any(|l| l.id == entity() && l.ended == ended);
+    let mut lived = false;
+    loop {
+        match c.recv() {
+            ServerMessage::State(s) => lived |= life(&s, false),
+            ServerMessage::Window(w) if !w.processes.is_empty() => break,
+            _ => {}
+        }
+    }
+    assert!(lived, "the window came first");
+    server.seen.0.lock().unwrap().processes.clear();
+    let windows = server.seen.0.lock().unwrap().windows;
+    until(|| server.seen.0.lock().unwrap().windows > windows + 2);
+    let mut s = server.client("orma");
+    assert!(
+        life(s.state.as_ref().unwrap(), false),
+        "left out but running"
+    );
+    server.seen.0.lock().unwrap().processes = vec![Process {
+        exited: true,
+        ..me()
+    }];
+    s.request(ClientOp::Subscribe {
+        streams: vec![Stream::State],
+    })
+    .unwrap();
+    s.until_state(|st| life(st, true));
+}
