@@ -683,14 +683,21 @@ fn the_missing_probes_of_the_windows_reach_the_recording() {
     let server = Server::start(&dir, config(&dir));
     server.seen.0.lock().unwrap().processes = vec![process(&entity(), std::process::id())];
     let mut c = server.client("orma");
+    c.request(ClientOp::Subscribe {
+        streams: vec![Stream::Window],
+    })
+    .unwrap();
     let options = RecordOptions {
         bandwidth: Some(true),
         ..pid_only(&dir.join("rec"), RecordMethod::Auto)
     };
-    let (_, rec) = c.start(options);
+    let (id, rec) = c.start(options);
     let size =
         |m: &ProbeMissing| m.pid == Some(std::process::id()) && m.point == "dds_serialized_size";
-    until(|| meta(&rec).probes_missing.iter().any(size));
+    c.until(|m| matches!(m, ServerMessage::Window(w) if w.agent.probes_missing.iter().any(size)));
+    // The meta is written every 10 s and at the end.
+    c.stop(&id);
+    assert!(meta(&rec).probes_missing.iter().any(size));
 }
 
 /// A process's life reaches the clients in `state` before the first window that lists it; one
