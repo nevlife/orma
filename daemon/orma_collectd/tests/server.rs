@@ -260,7 +260,9 @@ fn a_recording_outlives_its_client_and_any_client_stops_it() {
         assert!(system.contains_key("kernel.release") && system.contains_key("clocksource"));
     }
     let i = m.interference.as_ref().unwrap();
-    assert!(i.interrupts.contains_key("dev") && !i.softirqs.is_empty());
+    // A container's runtime masks /proc/interrupts with an empty file.
+    let masked = std::fs::read_to_string("/proc/interrupts").is_ok_and(|t| t.is_empty());
+    assert!((masked || i.interrupts.contains_key("dev")) && !i.softirqs.is_empty());
     let events = std::fs::read(rec_dir.join("events/000.ormaev")).unwrap();
     assert_eq!(&events[..8], b"ORMAEV1\0");
     assert!(!rec_dir.join("meta.json.tmp").exists());

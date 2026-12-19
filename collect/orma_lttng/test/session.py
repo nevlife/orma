@@ -22,7 +22,6 @@ HERE = Path(__file__).resolve().parent
 COUNT = 400
 
 
-@contextmanager
 def cpus(n):
     """`n` CPUs this process may run on: 8 onwards where allowed (the timing CPUs on the hosts
     these tests were written for), otherwise the last `n` of the allowed set (a container's)."""
@@ -32,6 +31,7 @@ def cpus(n):
     return (picked * n)[:n]  # fewer CPUs than n: some share one
 
 
+@contextmanager
 def daemon():
     home = tempfile.mkdtemp(prefix="orma-lt-", dir="/tmp")
     env = dict(os.environ, LTTNG_HOME=home)
