@@ -54,7 +54,8 @@ _Static_assert(RMW_MESSAGE_INFO_SEQUENCE_NUMBER_UNSUPPORTED == UINT64_MAX, "unsu
 
 #ifdef ORMA_CYCLONE_MAJOR
 #include <dds/dds.h>
-// Cyclone 0.10's ddsi_endpoint.h uses ddsi_entity.h's types without including it.
+// Cyclone 0.10's ddsi_endpoint.h uses ddsi_entity.h's types without including it: this one
+// includes ddsi_entity.h, and stays in its own block so that the include sorting keeps it first.
 #include <dds/ddsi/ddsi_endpoint.h>
 #include <dds/ddsi/ddsi_proxy_endpoint.h>
 
