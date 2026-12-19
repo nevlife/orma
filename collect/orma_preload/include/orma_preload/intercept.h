@@ -20,6 +20,8 @@ bool orma_loaded(const char * name);
 
 #define ORMA_MISSING ((void *)-1)
 
+extern __thread uint64_t orma_cyclone_seq __attribute__((tls_model("initial-exec")));
+
 // A call site's cache, for binding at load what RTLD_NEXT already finds (resolve.c).
 struct orma_next
 {

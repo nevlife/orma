@@ -8,7 +8,8 @@
 // source timestamp lies in: not at the rmw's rmw_publish point, which rmw_zenoh 0.10 skips.
 //
 // With the loss option a take also records the publication sequence number the rmw gave the message
-// (20.16.4); orma-collectd counts the numbers skipped.
+// (20.16.4), or on Cyclone DDS the one the shim read (20.18.2); orma-collectd counts the numbers
+// skipped.
 //
 // The actual QoS (20.16.3): librcl asks the rmw for it, once, for every publisher and subscription
 // it makes. What it got is recorded, so the process makes no call more than without orma.
@@ -73,8 +74,12 @@ static void took(
 
 static void numbered(const void * subscription, const struct orma_message_info * info)
 {
-  const uint64_t seq = info->publication_sequence_number;
+  uint64_t seq = info->publication_sequence_number;
   // 0 is what librcl passed in, and all ones RMW_MESSAGE_INFO_SEQUENCE_NUMBER_UNSUPPORTED.
+  // rmw_cyclonedds gives none: the shim read the writer's from the sample.
+  if (seq == 0 || seq == UINT64_MAX) {
+    seq = orma_cyclone_seq;
+  }
   if (seq == 0 || seq == UINT64_MAX) {
     return;
   }
@@ -165,6 +170,7 @@ rmw_ret_t rmw_take_with_info(
   }
   const bool timed = orma_backend_rmw_on();
   uint64_t t0 = timed ? orma_now() : 0;
+  orma_cyclone_seq = 0;
   rmw_ret_t r = next(subscription, ros_message, taken, message_info, allocation);
   if (r == 0 && taken != NULL) {
     took(subscription, ros_message, ros_message, *taken, message_info);
@@ -186,6 +192,7 @@ rmw_ret_t rmw_take_with_info(
     rmw_ret_t (*next)(const void *, void *, bool *, void *, void *) =                             \
       ORMA_NEXT(name, RMW, ORMA_EV_RMW_TAKE);                                                     \
     if (next == NULL) return RMW_RET_ERROR;                                                       \
+    orma_cyclone_seq = 0;                                                                         \
     rmw_ret_t r = next(subscription, out, taken, message_info, allocation);                       \
     if (r == 0 && taken != NULL) {                                                                \
       const void * m = *taken ? (message) : NULL;                                                 \

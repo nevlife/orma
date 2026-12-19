@@ -8,11 +8,15 @@
 // and reliability when made, a reader with its topic, both always. libddsc calls all four through
 // its PLT. Cyclone DDS 11 (20.16.1) hides all but ddsi_new_proxy_writer and gives that another
 // signature: its call passes through unread.
+#define _GNU_SOURCE
 #include "orma_preload/intercept.h"
 #include "orma_preload/orma_emit.h"
 
+#include <dlfcn.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/mman.h>
 
 #define READER_ARGS                                                                      \
   (uintptr_t self, uintptr_t subscriber, uintptr_t type, uintptr_t topic, uintptr_t qos, \
@@ -249,3 +253,170 @@ void * nn_defrag_rsample(void * defrag, void * rdata, const seqno_t * sampleinfo
   }
   return sample;
 }
+
+// Cyclone DDS 0.10 and 11 (design 20.18.2): the writer's sequence number of each sample a remote
+// writer sent, taken from the received DATA or DATA_FRAG submessage when the rmw's serdata is made
+// from it, and handed to the rmw take that converts it (intercept_rmw.c). librmw_cyclonedds_cpp
+// passes its serdata ops table to ddsi_sertype_init* through its PLT; the shim gives libddsc a copy
+// whose from_ser, to_ser, to_sample and free first do this. The rdata layout is the installed
+// header's, which the rmw's own from_ser reads too (test/signatures.c).
+enum { OPS_FROM_SER = 2, OPS_TO_SER = 6, OPS_TO_SAMPLE = 9, OPS_FREE = 12, OPS_WORDS = 17 };
+// sizeof(struct nn_rmsg) and sizeof(struct ddsi_rmsg) on LP64: the packet follows it.
+#define RMSG_SIZE 48
+// RTPS DATA and DATA_FRAG: writerSN (high int32, low uint32) at 16, in host order after receipt.
+#define SUBMSG_WRITER_SN 16
+// Live serdatas by address, four to a cache line: a miss, as for every published or locally
+// delivered serdata, reads one line.
+#define SEQ_SETS 16384u
+#define SEQ_WAYS 4
+
+struct cyclone_rdata
+{
+  const unsigned char * rmsg;
+  const struct cyclone_rdata * nextfrag;
+  uint32_t min, maxp1;
+  uint16_t submsg_zoff, payload_zoff, keyhash_zoff;
+};
+
+struct seq_slot
+{
+  uintptr_t serdata;
+  uint64_t seq;
+};
+
+typedef void * (*from_ser_t)(const void *, int, const struct cyclone_rdata *, size_t);
+typedef void (*to_ser_t)(const void *, size_t, size_t, void *);
+typedef bool (*to_sample_t)(const void *, void *, void **, void *);
+typedef void (*free_t)(void *);
+
+__thread uint64_t orma_cyclone_seq __attribute__((tls_model("initial-exec")));
+static const void * const * rmw_ops;
+static void * wrapped_ops[OPS_WORDS];
+static struct seq_slot * slots;
+static bool slots_used;
+
+static struct seq_slot * set_of(uintptr_t serdata)
+{
+  return &slots[(((serdata >> 4) * 0x9E3779B97F4A7C15ull) >> 50) % SEQ_SETS * SEQ_WAYS];
+}
+
+// A full set keeps its four: the sample is taken without a number and its gap counted.
+static void seq_put(uintptr_t serdata, uint64_t seq)
+{
+  struct seq_slot * set = set_of(serdata);
+  if (!__atomic_load_n(&slots_used, __ATOMIC_RELAXED)) {
+    __atomic_store_n(&slots_used, true, __ATOMIC_RELAXED);
+  }
+  for (int i = 0; i < SEQ_WAYS; i++) {
+    uintptr_t empty = 0;
+    if (__atomic_compare_exchange_n(
+          &set[i].serdata, &empty, serdata, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+      set[i].seq = seq;
+      return;
+    }
+  }
+}
+
+static struct seq_slot * seq_find(uintptr_t serdata)
+{
+  struct seq_slot * set = set_of(serdata);
+  for (int i = 0; i < SEQ_WAYS; i++) {
+    if (__atomic_load_n(&set[i].serdata, __ATOMIC_ACQUIRE) == serdata) {
+      return &set[i];
+    }
+  }
+  return NULL;
+}
+
+static void * cyclone_from_ser(
+  const void * type, int kind, const struct cyclone_rdata * frag, size_t size)
+{
+  void * d = ((from_ser_t)rmw_ops[OPS_FROM_SER])(type, kind, frag, size);
+  if (d != NULL && frag->submsg_zoff != 0 && orma_backend_loss_on()) {
+    const unsigned char * sn = frag->rmsg + RMSG_SIZE + frag->submsg_zoff + SUBMSG_WRITER_SN;
+    uint32_t high, low;
+    memcpy(&high, sn, sizeof high);
+    memcpy(&low, sn + sizeof high, sizeof low);
+    seq_put((uintptr_t)d, (uint64_t)high << 32 | low);
+  }
+  return d;
+}
+
+static void seen(const void * d)
+{
+  if (!orma_backend_loss_on()) {
+    return;
+  }
+  const struct seq_slot * s = seq_find((uintptr_t)d);
+  orma_cyclone_seq = s != NULL ? s->seq : 0;
+}
+
+static void cyclone_to_ser(const void * d, size_t off, size_t sz, void * buf)
+{
+  seen(d);
+  ((to_ser_t)rmw_ops[OPS_TO_SER])(d, off, sz, buf);
+}
+
+static bool cyclone_to_sample(const void * d, void * sample, void ** bufptr, void * buflim)
+{
+  seen(d);
+  return ((to_sample_t)rmw_ops[OPS_TO_SAMPLE])(d, sample, bufptr, buflim);
+}
+
+static void cyclone_free(void * d)
+{
+  struct seq_slot * s =
+    __atomic_load_n(&slots_used, __ATOMIC_RELAXED) ? seq_find((uintptr_t)d) : NULL;
+  if (s != NULL) {
+    __atomic_store_n(&s->serdata, 0, __ATOMIC_RELEASE);
+  }
+  ((free_t)rmw_ops[OPS_FREE])(d);
+}
+
+// The table libddsc is given for `ops`: the copy if `ops` is the rmw's, else `ops`. 0.10 built
+// without iceoryx has 15 entries; 11 and 0.10 with it 17.
+static const void * serdata_ops_for(const void * ops)
+{
+  static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+  Dl_info at;
+  if (dladdr(ops, &at) == 0 || strstr(at.dli_fname, "librmw_cyclonedds") == NULL) {
+    return ops;
+  }
+  pthread_mutex_lock(&lock);
+  if (rmw_ops == NULL) {
+    void * table = mmap(
+      NULL, (size_t)SEQ_SETS * SEQ_WAYS * sizeof(struct seq_slot), PROT_READ | PROT_WRITE,
+      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (table != MAP_FAILED) {
+      const bool short_ops = cyclone_010() && !orma_loaded("ddsi_serdata_iox_size");
+      memcpy((void *)wrapped_ops, ops, (short_ops ? 15 : OPS_WORDS) * sizeof(void *));
+      wrapped_ops[OPS_FROM_SER] = (void *)cyclone_from_ser;
+      wrapped_ops[OPS_TO_SER] = (void *)cyclone_to_ser;
+      wrapped_ops[OPS_TO_SAMPLE] = (void *)cyclone_to_sample;
+      wrapped_ops[OPS_FREE] = (void *)cyclone_free;
+      slots = table;
+      rmw_ops = (const void * const *)ops;
+    }
+  }
+  const void * r = ops == (const void *)rmw_ops ? (const void *)wrapped_ops : ops;
+  pthread_mutex_unlock(&lock);
+  return r;
+}
+
+// ddsi_sertype_init (bool), _flags (uint32_t) and 11's _props (four more words): the serdata ops
+// are the fourth argument of each.
+#define SERTYPE_ARGS                                                                            \
+  (uintptr_t tp, uintptr_t name, uintptr_t sertype_ops, const void * serdata_ops, uintptr_t a4, \
+   uintptr_t a5, uintptr_t a6, uintptr_t a7)
+#define SERTYPE_INIT(fn)                                                       \
+  ORMA_EXPORT void fn SERTYPE_ARGS;                                            \
+  void fn SERTYPE_ARGS                                                         \
+  {                                                                            \
+    void(*next) SERTYPE_ARGS = ORMA_NEXT(fn, NULL, ORMA_EV_RMW_TAKE_SEQ);      \
+    if (next == NULL) return;                                                  \
+    next(tp, name, sertype_ops, serdata_ops_for(serdata_ops), a4, a5, a6, a7); \
+  }
+
+SERTYPE_INIT(ddsi_sertype_init)
+SERTYPE_INIT(ddsi_sertype_init_flags)
+SERTYPE_INIT(ddsi_sertype_init_props)

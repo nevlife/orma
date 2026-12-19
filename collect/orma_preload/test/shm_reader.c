@@ -2,7 +2,7 @@
 // reader, arms the file and drains every ring until the writer's liveness lock is gone, then
 // prints the tables. An exited slot is drained, printed and freed as it is found.
 //
-//     shm_reader PID
+//     shm_reader PID [OPTIONS]    OPTIONS: the header's options word to set when it arms
 //
 // Lines: A once armed, R slot tid event flags t_mono_ns body-hex, T slot gen tid kind src entry key
 // count sum max, S slot gen tid state table_overflow depth_overflow ring_drops, and last H
@@ -90,7 +90,7 @@ static void pass(void)
 
 int main(int argc, char ** argv)
 {
-  if (argc != 2) {
+  if (argc != 2 && argc != 3) {
     return 2;
   }
   char pattern[64];
@@ -117,6 +117,9 @@ int main(int argc, char ** argv)
   }
   if ((size_t)st.st_size != header->header_size + (size_t)header->n_threads * header->thread_size) {
     return 5;
+  }
+  if (argc == 3) {
+    __atomic_store_n(&header->options, (uint32_t)strtoul(argv[2], NULL, 0), __ATOMIC_RELAXED);
   }
   __atomic_fetch_add(&header->reader_gen, 1, __ATOMIC_RELAXED);
   __atomic_store_n(&header->armed, 1, __ATOMIC_RELAXED);

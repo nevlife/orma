@@ -65,9 +65,30 @@ SAME(dds_write, dds_return_t, dds_entity_t, const void *);
 SAME(dds_write_ts, dds_return_t, dds_entity_t, const void *, dds_time_t);
 SAME(dds_writecdr, dds_return_t, dds_entity_t, struct ddsi_serdata *);
 SAME(dds_forwardcdr, dds_return_t, dds_entity_t, struct ddsi_serdata *);
+#include <dds/ddsi/ddsi_serdata.h>
+#include <dds/ddsi/ddsi_sertype.h>
+
+// intercept_loss.c: the serdata ops it wraps, and the received data it reads the number from.
+SAME(
+  ddsi_sertype_init, void, struct ddsi_sertype *, const char *, const struct ddsi_sertype_ops *,
+  const struct ddsi_serdata_ops *, bool);
+SAME(
+  ddsi_sertype_init_flags, void, struct ddsi_sertype *, const char *,
+  const struct ddsi_sertype_ops *, const struct ddsi_serdata_ops *, uint32_t);
+AT(struct ddsi_serdata_ops, from_ser, 2 * sizeof(void *));
+AT(struct ddsi_serdata_ops, to_ser, 6 * sizeof(void *));
+AT(struct ddsi_serdata_ops, to_sample, 9 * sizeof(void *));
+AT(struct ddsi_serdata_ops, free, 12 * sizeof(void *));
+_Static_assert(sizeof(struct ddsi_serdata_ops) <= 17 * sizeof(void *), "serdata ops");
 #if ORMA_CYCLONE_MAJOR < 11
 #include <dds/ddsi/ddsi_plist.h>
+#include <dds/ddsi/q_protocol.h>
 #include <dds/ddsi/q_radmin.h>
+
+AT(struct nn_rdata, rmsg, 0);
+AT(struct nn_rdata, submsg_zoff, 24);
+_Static_assert(sizeof(struct nn_rmsg) == 48, "the packet follows struct nn_rmsg");
+AT(Data_DataFrag_common_t, writerSN, 16);
 
 SAME(
   ddsi_new_proxy_writer, int, struct ddsi_domaingv *, const struct ddsi_guid *,
@@ -88,6 +109,15 @@ _Static_assert(
   offsetof(ddsi_plist_t, qos) + offsetof(dds_qos_t, topic_name) == 4 * sizeof(uint64_t),
   "the topic name in ddsi_plist_t");
 #else
+#include <dds/ddsi/ddsi_radmin.h>
+
+SAME(
+  ddsi_sertype_init_props, void, struct ddsi_sertype *, const char *,
+  const struct ddsi_sertype_ops *, const struct ddsi_serdata_ops *, size_t,
+  dds_data_type_properties_t, uint32_t, uint32_t);
+AT(struct ddsi_rdata, rmsg, 0);
+AT(struct ddsi_rdata, submsg_zoff, 24);
+_Static_assert(sizeof(struct ddsi_rmsg) == 48, "the packet follows struct ddsi_rmsg");
 SAME(
   ddsi_new_proxy_writer, dds_return_t, struct ddsi_proxy_writer **, struct ddsi_domaingv *,
   const struct ddsi_guid *, const struct ddsi_guid *, struct ddsi_addrset *,

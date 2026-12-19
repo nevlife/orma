@@ -92,6 +92,10 @@ if(rmw_zenoh_cpp_FOUND)
 endif()
 find_package(rmw_cyclonedds_cpp QUIET)
 if(rmw_cyclonedds_cpp_FOUND)
+  ament_add_test(preload_cyclone_seq COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/cyclone_seq.py
+    $<TARGET_FILE:shm_reader> $<TARGET_FILE:orma_preload>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include/orma_preload/orma_events.h
+    GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 120)
   ament_add_test(preload_node_cpp_cyclone COMMAND ${nodes} cpp $<TARGET_FILE:orma_preload_node>
     ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp ORMA_CYCLONE_MAJOR=${CycloneDDS_VERSION_MAJOR}
     GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 120)

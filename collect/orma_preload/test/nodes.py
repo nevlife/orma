@@ -60,7 +60,8 @@ def router(env):
 def run(reader, preload, cmd, env):
     env = dict(env, LD_PRELOAD=preload)
     node = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
-    shm = subprocess.Popen([reader, str(node.pid)], stdout=subprocess.PIPE, text=True)
+    # The loss option: every take of a numbering rmw also records its number.
+    shm = subprocess.Popen([reader, str(node.pid), "16"], stdout=subprocess.PIPE, text=True)
     if shm.stdout.readline() != "A\n":
         node.kill()
         sys.exit(f"the reader did not arm: {shm.wait()}")
@@ -212,6 +213,18 @@ def main():
         check(len(times) == len(set(times)) == WANT[kind][what], f"rmw_take of {what} {len(times)}")
         inside = sum(any(a <= t <= b for a, b in calls) for t in times)
         check(inside == len(times), f"rmw_take timestamps of {what} in a call: {inside}")
+    # Fast DDS and zenoh give each take its publication number: the chatter's 100, one after
+    # another from one writer. Cyclone DDS delivers inside a process without one (cyclone_seq.py).
+    seqs = [r for r in d.get("rmw_take_seq", "<QQQQ") if r[0] == rmw_sub[0]]
+    numbers = sorted(r[1] for r in seqs)
+    numbered = env.get("RMW_IMPLEMENTATION") != "rmw_cyclonedds_cpp"
+    check(
+        not numbered
+        or len(numbers) == 100
+        and numbers[-1] - numbers[0] == 99
+        and len({r[2:] for r in seqs}) == 1,
+        f"rmw_take_seq of chatter {len(numbers)}",
+    )
     # handle, depth, history, reliability, durability: keep last 10, reliable, volatile.
     qos = {r[0]: r[1:5] for r in d.get("rmw_qos", "<QQIIII")}
     for what, handle in ("publisher", pubs[0][2]), ("subscription", rmw_sub[0]):
