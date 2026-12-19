@@ -84,6 +84,7 @@ delivery probes: 4021 (camera_node) loan+zenoh_shm, 4107 (python3) broker+loan+z
   - Fast DDS 2.x와 3.x는 두 값을 모두 센다. Cyclone DDS 0.10은 `transport_lost`만 세고, 11은 둘 다 세지 못한다. `history_evicted`는 `-`이고, 발행 수 - take 수 - `transport_lost`가 그 값에 가깝다. rmw_zenoh는 두 값 모두 `-`다.
   - 메시지가 발행 process의 Fast DDS SHM segment(기본 512 KiB)보다 크면 표 아래에 `warning:` 줄이 나온다. 이런 메시지는 조각이 서로를 밀어내 best effort 구독에서 잃기 쉽다. Fast DDS의 XML profile에서 `segment_size`를 늘린다. 메시지 크기가 있어야 판단하므로 `--bandwidth`를 켠 uprobe 방식에서만 나온다.
   - `seq_lost`는 두 단계를 합쳐 건너뛴 발행 번호로 센다. Fast DDS와 rmw_zenoh에서 나오고, Cyclone DDS는 번호를 주지 않아 `-`다. 값이 있으면 `lost`도 이 값이다.
+  - `lost by`(`lost_by`)는 `lost`를 센 방법이다. `skipped numbers`는 `seq_lost`, `not taken in 5 s`는 발행 뒤 5 s 안에 take되지 않은 발행이다(발행보다 5 s 늦은 window에 들어가고, 기록 끝 5 s의 발행은 세지 않는다). `published - taken`은 Humble(rcl ABI)의 window 안 발행 수 - take 수이고 window 경계에서 틀린다. `flux drops`는 flux가 버린 수다.
   - UDP 수신 버퍼가 넘쳤는지는 `orma top`의 `rcvbuf errors`(`/proc/net/snmp`)로도 본다. 호스트 전체의 값이라 구독별로 나뉘지 않는다.
 - CUDA 열은 `libcuda.so.1` 호출에 걸린 시간이고, GPU 안의 kernel 실행 시간은 재지 않는다. 비동기 launch는 즉시 반환하므로, 기다린 시간은 sync 열과 동기 copy에 나타난다.
 

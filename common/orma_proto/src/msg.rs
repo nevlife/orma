@@ -60,6 +60,7 @@ enums! {
     pub enum ExecutorKind { Rclcpp, Rclpy, Flux }
     pub enum CallbackKind { Sub, Timer, Service, Flux, Unknown }
     pub enum Transport { Ros, Flux }
+    pub enum LostBy { Flux, Sequence, Count, Pairing }
     pub enum FlowKind { Sync, Stamp, Blind, Latest }
     /// The memory a CUDA copy touched (design 20.1.1).
     pub enum CopyKind { Pageable, Pinned, Device, Unknown }
@@ -835,6 +836,12 @@ types! {
         /// orma did not see them made. Proto 1.20 (design 20.16.3).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub qos: Vec<Qos>,
+        /// How `lost` was counted (design 20.16.8): `flux` its own drops, `sequence` skipped
+        /// publication numbers, `count` publishes minus takes in the window (rcl ABI), `pairing`
+        /// publishes no connected subscription took within 5 s, counted 5 s late. Null with
+        /// `lost`. Proto 1.20.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub lost_by: Option<LostBy>,
     }
 
     pub struct Flow {

@@ -56,7 +56,7 @@ TOPIC_HEADS = ["topic", "transport", "pub Hz", "expected", "bandwidth", "msg siz
 TOPIC_HEADS += ["record\ndrops"]
 TOPIC_HEADS += ["ambiguous"] + lat_heads("hop ") + ["age\np99", "pub to DDS\np99", "DDS write\np99"]
 TOPIC_HEADS += ["rmw publish\np99", "publisher QoS"]
-SUB_HEADS = ["topic", "node", "recv Hz", "recv/pub\n%", "loss %", "lost", "intra %"]
+SUB_HEADS = ["topic", "node", "recv Hz", "recv/pub\n%", "loss %", "lost", "lost by", "intra %"]
 SUB_HEADS += lat_heads("hop ")
 SUB_HEADS += lat_heads("wake ") + ["rmw take\np99", "seq lost", "DDS lost", "evicted", "QoS"]
 EXECUTOR_HEADS = ["process", "kind", "nodes", "callbacks", "busy %", "on-CPU %"]
@@ -489,7 +489,7 @@ class MonitorView(QTabWidget):
                     s["id"],
                     [topics[s["topic"]]["name"], view.owner_label(w, s["node"])]
                     + [num(s["recv_hz"]), received(s), warn_if(s["loss_pct"], num(s["loss_pct"]))]
-                    + [warn_if(s["lost"]), num(s["intra_pct"])]
+                    + [warn_if(s["lost"]), view.lost_by(s), num(s["intra_pct"])]
                     + self.since.lat(s["id"], "hop", s["hop"])
                     + self.since.lat(s["id"], "wake", s["wake"])
                     + [p99(s.get("rmw_take")), warn_if(s.get("seq_lost"))]

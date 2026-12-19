@@ -2147,6 +2147,15 @@
       ],
       "type": "object"
     },
+    "LostBy": {
+      "enum": [
+        "flux",
+        "sequence",
+        "count",
+        "pairing"
+      ],
+      "type": "string"
+    },
     "LttngState": {
       "enum": [
         "available",
@@ -4562,6 +4571,17 @@
             "integer",
             "null"
           ]
+        },
+        "lost_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LostBy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How `lost` was counted (design 20.16.8): `flux` its own drops, `sequence` skipped\npublication numbers, `count` publishes minus takes in the window (rcl ABI), `pairing`\npublishes no connected subscription took within 5 s, counted 5 s late. Null with\n`lost`. Proto 1.20."
         },
         "node": {
           "type": "string"

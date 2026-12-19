@@ -804,9 +804,10 @@ def test_topic_bw_and_delay(fake, env):
 
 def test_topic_loss(fake, env):
     rows = topic_lines("loss", "/scan")
-    head = "topic node pid published taken taken % lost since start % seq lost dds lost evicted"
-    assert (head + " since start seq/dds/evicted publisher qos qos").split() in rows
-    row = ["/scan", "/camera/driver", "4021", "10", "10", "100.0", "0", "-", "(0/0)", "-", "-", "-"]
+    head = "topic node pid published taken taken % lost lost by since start % seq lost dds lost"
+    assert (head + " evicted since start seq/dds/evicted publisher qos qos").split() in rows
+    row = ["/scan", "/camera/driver", "4021", "10", "10", "100.0", "0", "-", "-", "(0/0)", "-", "-"]
+    row += ["-"]
     row += ["-/-/-", "-", "-"]
     assert row in rows
 
@@ -827,13 +828,27 @@ def test_topic_loss_since_the_start(capsys):
         qos = {"history": "keep_last", "depth": 1, "reliability": "reliable",
                "durability": "volatile"}  # fmt: skip
         w["subscriptions"][0]["qos"] = [qos, dict(qos, history="keep_all")]
+        w["subscriptions"][0]["lost_by"] = "sequence"
         w["topics"][0]["publisher_qos"] = [{"publisher": "n:1", "qos": qos}] * 2
         cli.print_topic_loss(w, ["/scan"], totals)
     out = capsys.readouterr().out.splitlines()
-    cells = out[-1].split(maxsplit=13)
-    assert cells[3:13] == ["10", "8", "80.0", "1", "80.0", "(8/10)", "1", "1", "-", "1/1/-"]
+    cells = out[-1].split(maxsplit=15)
+    assert cells[3:15] == [
+        "10",
+        "8",
+        "80.0",
+        "1",
+        "skipped",
+        "numbers",
+        "80.0",
+        "(8/10)",
+        "1",
+        "1",
+        "-",
+        "1/1/-",
+    ]
     one = "reliable volatile keep_last 1"
-    assert " ".join(cells[13].split()) == f"{one} {one}, reliable volatile keep_all"
+    assert " ".join(cells[15].split()) == f"{one} {one}, reliable volatile keep_all"
 
 
 def test_topic_loss_warns_of_a_message_larger_than_the_publishers_segment(capsys):

@@ -879,6 +879,10 @@
   "kind": "value",
   "proto": 0
  },
+ "subscriptions.lost_by": {
+  "kind": "value",
+  "proto": 20
+ },
  "subscriptions.node": {
   "kind": "value",
   "proto": 0

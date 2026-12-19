@@ -296,7 +296,8 @@
       "seq_lost": 15,
       "qos": [
         {"history": "keep_last", "depth": 1, "reliability": "best_effort", "durability": "volatile"}
-      ]
+      ],
+      "lost_by": "sequence"
     }
   ],
   "flows": [],

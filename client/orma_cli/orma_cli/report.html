@@ -376,6 +376,8 @@ rowsOf("others", M.others.map(o => [o.name, `${o.windows}/${N}`, o.cpu && o.cpu.
       C.rules.map(r => `${esc(r.rule)} (${r.count}창): ${esc(r.text)}<br>` + r.examples.map(([t, e, d]) => `&nbsp;&nbsp;${t} s ${esc(e)}: ${esc(d)}`).join("<br>")).join("<br>")
     : "값끼리의 검사(<code>orma check DIR</code>)에서 어긋난 곳이 없다.") + (skipped ? "<br>" + skipped : "");
 }
+const LOST_BY = { flux: "flux가 버린 수", sequence: "건너뛴 발행 번호", count: "창의 발행 수 - take 수 (rcl ABI, 창 경계에서 틀린다)",
+  pairing: "발행 뒤 5 s 안에 take되지 않은 것: 발행보다 5 s 늦은 구간에 들어가고 기록 끝 5 s의 발행은 세지 않는다" };
 const PW = D.power;
 charts(document.getElementById("power"), PW.rails.map(r => ({ name: `${r.source === "rapl" ? "RAPL" : "INA3221"} ${esc(r.name)}`, unit: "W", series: [{ values: r.watts }] })), []);
 rowsOf("powerstats", PW.rails.map(r => [`${r.source} ${r.name}`, r.stats ? `${r.stats.windows}/${N}` : `0/${N}`, r.stats && r.stats.mean, r.stats && r.stats.p50, r.stats && r.stats.p99, r.stats && r.stats.max, r.wh == null ? null : `${r.wh} (${r.seconds} s)`]).concat(PW.missing.map(([src, why]) => [`${src}: 값 없음`, why, null, null, null, null, null])));
@@ -465,7 +467,7 @@ function panelRows(t) {
       ["DDS history에서 밀려남 ↑ (--loss, Fast DDS만)", "받았지만 take가 늦어 history depth를 넘어 버려짐"]] });
   t.subscribers.forEach(u => {
     rows.push({ who: `구독 ${tag("node", nodeName(u.node))}` + (u.proc != null ? ` ${tag("process", D.processes[u.proc].name)}` : "") });
-    rows.push({ name: "lost (1 s 구간)", unit: "개", series: [{ values: u.lost }] });
+    rows.push({ name: `lost (1 s 구간, ${u.lost_by.map(b => LOST_BY[b]).join(", ") || "센 방법 없음"})`, unit: "개", series: [{ values: u.lost }] });
     if (u.seq_lost.some(v => v != null)) rows.push({ name: "건너뛴 발행 번호 (1 s 구간, 전송 중 손실과 history 넘침의 합)", unit: "개", series: [{ values: u.seq_lost }] });
     if (u.transport_lost.some(v => v != null)) {
       rows.push({ name: "DDS 전송 중 손실 (1 s 구간)", unit: "개", series: [{ values: u.transport_lost }] });

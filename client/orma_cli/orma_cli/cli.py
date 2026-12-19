@@ -840,13 +840,14 @@ def print_topic_loss(w, topics, totals):
         rows.append(
             [t["name"], view.owner_label(w, s["node"]), view.pid_of(s["node"])]
             + [num(published, "{:.0f}"), num(taken, "{:.0f}"), percent(now)]
-            + [num(s["lost"], "{}")]
+            + [num(s["lost"], "{}"), view.lost_by(s) or "-"]
             + [f"{percent(total.value())} ({total.received:.0f}/{total.published:.0f})"]
             + [num(s.get(k), "{}") for k in LOSSES]
             + ["/".join("-" if s.get(k) is None else str(n) for k, n in zip(LOSSES, losses))]
             + [view.publisher_qos(t), view.qos_text(s.get("qos"))]
         )
-    heads = ["topic", "node", "pid", "published", "taken", "taken %", "lost", "since start %"]
+    heads = ["topic", "node", "pid", "published", "taken", "taken %", "lost", "lost by"]
+    heads += ["since start %"]
     heads += ["seq lost", "dds lost", "evicted", "since start seq/dds/evicted"]
     heads += ["publisher qos", "qos"]
     table("subscriptions", heads, rows)

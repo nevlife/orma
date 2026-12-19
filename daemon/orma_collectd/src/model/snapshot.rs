@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use orma_common::shm::ORMA_SRC_FLUX;
 use orma_proto::msg::{
     self, Agent, Callback, CopyKind, CpuSource, CudaCopies, CudaPinned, CudaUse, Drops, Executor,
-    ExecutorKind, Flow, FlowKind, Hist, Node, PathStat, ProcCuda, ProcUse, Process, PublisherQos,
-    ShmUse, Span, Subscription, Topic, Window,
+    ExecutorKind, Flow, FlowKind, Hist, LostBy, Node, PathStat, ProcCuda, ProcUse, Process,
+    PublisherQos, ShmUse, Span, Subscription, Topic, Window,
 };
 
 use super::*;
@@ -629,21 +629,22 @@ impl Model {
                     ),
                 });
             }
-            let lost = if topic.transport == Transport::Flux {
-                sw.flux_lost
+            let (lost, by) = if topic.transport == Transport::Flux {
+                (sw.flux_lost, LostBy::Flux)
             } else if seq_lost.is_some() {
-                seq_lost
+                (seq_lost, LostBy::Sequence)
             } else if topic.rcl_abi {
                 let pubs: u64 = self
                     .win
                     .topics
                     .get(&s.topic)
                     .map_or(0, |tw| tw.pubs.values().map(|c| c[0]).sum());
-                (sw.takes > 0).then(|| pubs.saturating_sub(sw.takes))
+                let lost = (sw.takes > 0).then(|| pubs.saturating_sub(sw.takes));
+                (lost, LostBy::Count)
             } else {
-                connected.then_some(sw.lost)
-            }
-            .filter(|_| measured && !unseen);
+                (connected.then_some(sw.lost), LostBy::Pairing)
+            };
+            let lost = lost.filter(|_| measured && !unseen);
             let id = self.sub_id(s);
             keep(&id, "hop", &sw.hop);
             keep(&id, "wake", &sw.wake);
@@ -674,6 +675,7 @@ impl Model {
                 transport_lost: (fastdds || cyclone).then_some(sw.transport_lost),
                 history_evicted: fastdds.then_some(sw.history_evicted),
                 seq_lost,
+                lost_by: lost.map(|_| by),
                 qos: subscription_qos.remove(s).unwrap_or_default(),
                 id,
             });

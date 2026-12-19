@@ -283,6 +283,19 @@ def publisher_qos(t, owner=None):
     return qos_text(p["qos"] for p in t.get("publisher_qos", []) if owner in (None, p["publisher"]))
 
 
+LOST_BY = {
+    "flux": "flux drops",
+    "sequence": "skipped numbers",
+    "count": "published - taken",
+    "pairing": "not taken in 5 s",
+}
+
+
+def lost_by(s):
+    """How the subscription's `lost` was counted, or "" without a count (design 20.16.8)."""
+    return LOST_BY.get(s.get("lost_by"), "")
+
+
 def counts(w, t, s):
     """Publishes of the topic's observed publishers and takes of the subscription in window `w`,
     and whether the window counts: both measured and the subscription connected (`lost` is not

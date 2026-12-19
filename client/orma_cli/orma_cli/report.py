@@ -120,6 +120,7 @@ class Recording:
         # Per subscription, window index to (published, received, usable).
         self.counts = {}
         self.publisher_qos, self.subscription_qos = {}, {}
+        self.lost_by = {}  # subscription -> how its lost was counted
         self.segment_warning = {}
         self.details = report_detail.Details()
         self.power_missing = {}  # source -> the last reason it had no value
@@ -204,6 +205,8 @@ class Recording:
             self.subscribers.setdefault(s["topic"], set()).add(node)
             if s.get("qos"):
                 self.subscription_qos[key] = view.qos_text(s["qos"])
+            if s.get("lost_by"):
+                self.lost_by.setdefault(key, set()).add(s["lost_by"])
             self.put(f"recv:{key}", s["recv_hz"])
             self.put(f"seqlost:{key}", s.get("seq_lost"))
             self.put(f"tlost:{key}", s.get("transport_lost"))
@@ -459,6 +462,7 @@ def subscriber(rec, tid, node, index, rates, usual):
         "node": rec.owner(node),
         "proc": index.get(rec.pid(node)),
         "qos": rec.subscription_qos.get(key),
+        "lost_by": sorted(rec.lost_by.get(key, ())),
         "recv": recv,
         "ratio": ratio,
         "total": total,

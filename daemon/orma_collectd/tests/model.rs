@@ -391,7 +391,7 @@ fn fan_out_counts_and_intervals_are_exact() {
         assert_eq!((lat.n, lat.mean_ns, lat.max_ns), (50, hop, hop));
         let wake = s.wake.as_ref().unwrap();
         assert_eq!((wake.n, wake.max_ns), (50, hop - 5 * US));
-        assert_eq!(s.lost, Some(0));
+        assert_eq!((s.lost, s.lost_by), (Some(0), Some(LostBy::Pairing)));
         let c = cb(&w, pid, 0xd3);
         assert_eq!(c.hz, Some(50.0));
         assert_eq!(c.kind, CallbackKind::Sub);
@@ -1938,9 +1938,11 @@ fn skipped_publication_numbers_are_lost_messages() {
     let w = h.window(T0 + W);
     let s = sub(&w, CHATTER, 200);
     assert_eq!((s.seq_lost, s.lost), (Some(3), Some(3)));
+    assert_eq!(s.lost_by, Some(LostBy::Sequence));
     assert_eq!((s.recv_hz, s.loss_pct), (Some(9.0), Some(300.0 / 12.0)));
     let other = sub(&w, CHATTER, 300);
     assert_eq!((other.seq_lost, other.lost), (None, None), "no number");
+    assert_eq!(other.lost_by, None, "no count, no way it was counted");
     let w = h.window(T0 + 2 * W);
     assert_eq!(sub(&w, CHATTER, 200).seq_lost, Some(1));
 
@@ -2080,8 +2082,18 @@ fn a_message_across_the_window_border_is_lost_by_count_and_not_by_number() {
                 numbered(&mut h, 900, t + 21 * US, 0x91, 0xa, i);
             }
         }
+        let by = if loss {
+            LostBy::Sequence
+        } else {
+            LostBy::Count
+        };
         let lost: u64 = [T0 + W, T0 + 2 * W]
-            .map(|end| sub(&h.window(end), "topic:ros:/h", 900).lost.unwrap())
+            .map(|end| {
+                let w = h.window(end);
+                let s = sub(&w, "topic:ros:/h", 900);
+                assert_eq!(s.lost_by, Some(by));
+                s.lost.unwrap()
+            })
             .iter()
             .sum();
         assert_eq!(lost, want, "none of 10 messages is lost");
