@@ -227,7 +227,15 @@ fn a_recording_outlives_its_client_and_any_client_stops_it() {
     assert_eq!(r.owner.client, "rqt_orma");
     assert_eq!(r.owner.pid, std::process::id());
     assert_eq!(r.limits.max_duration_s, 1800);
-    assert_eq!(r.limits.max_bytes, 8 << 30);
+    // 8 GiB, or the free space over the disk floor where that is less (a small /tmp).
+    let free = free_bytes(&records);
+    let cap = free.saturating_sub(r.limits.disk_floor_bytes);
+    let want = (8u64 << 30).min(cap);
+    assert!(
+        r.limits.max_bytes.abs_diff(want) < 64 << 20,
+        "{} {want}",
+        r.limits.max_bytes
+    );
     assert!(r.limits.disk_floor_bytes >= 2 << 30);
 
     let Ok(ReplyBody::Recordings { recordings }) = cli.request(ClientOp::RecordList) else {
@@ -881,4 +889,15 @@ fn export_flattens_spans_chains_and_host() {
     assert!(has(",host,shm,allocated_bytes,1335296"), "{csv}");
     assert!(has(",host,shm:fastdds,min_file_bytes,524512"), "{csv}");
     assert!(has(",rss_shmem_bytes,16777216"), "{csv}");
+}
+
+/// The bytes an unprivileged writer may still use on the file system of `path`.
+fn free_bytes(path: &std::path::Path) -> u64 {
+    let out = std::process::Command::new("df")
+        .args(["--output=avail", "-B1"])
+        .arg(path)
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    text.lines().nth(1).unwrap().trim().parse().unwrap()
 }

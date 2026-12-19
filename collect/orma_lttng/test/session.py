@@ -23,6 +23,15 @@ COUNT = 400
 
 
 @contextmanager
+def cpus(n):
+    """`n` CPUs this process may run on: 8 onwards where allowed (the timing CPUs on the hosts
+    these tests were written for), otherwise the last `n` of the allowed set (a container's)."""
+    allowed = sorted(os.sched_getaffinity(0))
+    wanted = [c for c in range(8, 8 + n) if c in allowed]
+    picked = wanted if len(wanted) == n else allowed[-n:]
+    return (picked * n)[:n]  # fewer CPUs than n: some share one
+
+
 def daemon():
     home = tempfile.mkdtemp(prefix="orma-lt-", dir="/tmp")
     env = dict(os.environ, LTTNG_HOME=home)
@@ -117,7 +126,7 @@ def wait_for(check, what, seconds=10):
 def workload(node, env, lttng_home, started, flux_caller=None):
     """Both libraries in each process (LD_PRELOAD=liborma_preload.so:liborma_lttng.so): a C++
     publisher and subscriber, an rclpy pair with orma_rclpy and, if given, the flux caller, on
-    CPUs 8 to 11. Calls `started` with their pids once they run, so that a recording can target
+    four CPUs (`cpus`). Calls `started` with their pids once they run, so that a recording can target
     them; yields the pids and a window that starts 2.5 s later, when orma-collectd has armed their
     shared memory files, and ends after the publishing; ends them on exit."""
     libs = [
@@ -130,11 +139,12 @@ def workload(node, env, lttng_home, started, flux_caller=None):
         LTTNG_HOME=str(lttng_home),
         PYTHONPATH=f"{autoload}:{env.get('PYTHONPATH', '')}",
     )
+    c = cpus(4)
     cmds = [
-        ([node, "sub"], 8),
-        ([node, "pub", str(COUNT)], 9),
-        ([sys.executable, HERE / "node.py", "sub"], 10),
-        ([sys.executable, HERE / "node.py", "pub", str(COUNT)], 11),
+        ([node, "sub"], c[0]),
+        ([node, "pub", str(COUNT)], c[1]),
+        ([sys.executable, HERE / "node.py", "sub"], c[2]),
+        ([sys.executable, HERE / "node.py", "pub", str(COUNT)], c[3]),
     ]
     procs = [
         subprocess.Popen(
@@ -149,7 +159,7 @@ def workload(node, env, lttng_home, started, flux_caller=None):
     flux = None
     if flux_caller:
         flux = subprocess.Popen(
-            ["taskset", "-c", "11", flux_caller],
+            ["taskset", "-c", str(c[3]), flux_caller],
             env=wenv,
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,

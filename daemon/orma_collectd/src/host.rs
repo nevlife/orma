@@ -409,10 +409,16 @@ mod tests {
         }
         assert!(s.contains_key(&format!("pid.{me}.seccomp")));
         let a = Counters::take(&[me]);
+        // A quiet CPU set (a container's) can go 20 ms without an interrupt: spin until one.
         let spin = std::time::Instant::now();
-        while spin.elapsed() < std::time::Duration::from_millis(20) {}
-        let b = Counters::take(&[me]);
-        let i = a.until(&b);
+        let i = loop {
+            while spin.elapsed() < std::time::Duration::from_millis(20) {}
+            let i = a.until(&Counters::take(&[me]));
+            let seen = !i.interrupts.is_empty() && !i.softirqs.is_empty();
+            if seen || spin.elapsed() > std::time::Duration::from_secs(5) {
+                break i;
+            }
+        };
         assert!(!i.interrupts.is_empty() && !i.softirqs.is_empty());
         let link = fs::read_link("/proc/thread-self").unwrap();
         let tid: u32 = link.file_name().unwrap().to_str().unwrap().parse().unwrap();

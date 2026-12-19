@@ -31,7 +31,6 @@ import session
 
 BURST = 500_000
 # Three CPUs, each at most 60 % busy (caller.c): the machine stays under its 70 % load cap.
-BURST_CPUS = (9, 10, 11)
 
 
 def meta(rec):
@@ -97,7 +96,8 @@ def main():
     states = {r["id"]: r["state"] for r in client.state["recordings"]}
     check(states.get(rid) == "recording", f"the recording of a killed client goes on: {states}")
     session.wait_for(collectd.session_up, "the LTTng session")
-    tick = subprocess.Popen(["taskset", "-c", "8", caller, "tick"], env=app_env)
+    tick_cpu, *burst_cpus = session.cpus(4)
+    tick = subprocess.Popen(["taskset", "-c", str(tick_cpu), caller, "tick"], env=app_env)
     try:
         time.sleep(2)
         client.request("record_stop", record_id=rid)
@@ -118,7 +118,7 @@ def main():
             os.kill(pid, signal.SIGSTOP)
         bursts = [
             subprocess.Popen(["taskset", "-c", str(c), caller, "burst", str(BURST)], env=app_env)
-            for c in BURST_CPUS
+            for c in burst_cpus
         ]
         for b in bursts:
             b.wait()
