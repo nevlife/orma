@@ -164,14 +164,14 @@ def print_subscriptions(w):
     topic = {t["id"]: t["name"] for t in w["topics"]}
     table(
         "subscriptions",
-        ["topic", "node", "pid", "recv Hz", "loss%", "lost"]
+        ["topic", "node", "pid", "recv Hz", "loss%", "lost", "lost by"]
         + ["wake " + h for h in LAT_HEADS]
         + ["qos"],
         [
             [topic.get(s["topic"], s["topic"]), view.owner_label(w, s["node"])]
             + [view.pid_of(s["node"]), num(s["recv_hz"])]
             + [num(s["loss_pct"])]
-            + [num(s["lost"], "{}")]
+            + [num(s["lost"], "{}"), view.lost_by(s) or "-"]
             + lat(s["wake"])
             + [view.qos_text(s.get("qos"))]
             for s in sorted(w["subscriptions"], key=lambda s: not s["node"].startswith("n:"))
@@ -533,6 +533,9 @@ def cmd_status(args):
         w = next_window(c)
         print_executor_probes(w)
         print_agent(w)
+        missing = w["agent"]["probes_missing"]
+        rows = [[m["pid"] or "-", m["method"], m["point"], m["reason"]] for m in missing]
+        table("probes missing", ["pid", "method", "point", "reason"], rows)
     return 0
 
 

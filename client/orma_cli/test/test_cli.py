@@ -757,9 +757,12 @@ def test_status_shows_options_and_chains(fake, capsys):
         "chain: perception=/camera/image,/detections,/tracks",
         "latest-input nodes: /fusion",
     ]
-    assert out[-3] == "executor probes: 4021 (camera_node) stock"
-    assert out[-2] == "delivery probes: 4021 (camera_node) loan+zenoh_shm"
-    assert out[-1].startswith("orma: collectd cpu ")
+    assert out[-6] == "executor probes: 4021 (camera_node) stock"
+    assert out[-5] == "delivery probes: 4021 (camera_node) loan+zenoh_shm"
+    assert out[-4].startswith("orma: collectd cpu ") and "probes missing 1" in out[-4]
+    # Each missing point with its reason, not only their number.
+    assert out[-3:-1] == ["probes missing", "  pid   method   point                 reason"]
+    assert out[-1].split() == ["4021", "preload", "rclcpp_intra_publish", "not", "exported"]
 
 
 def test_export_metrics(fake):
@@ -849,6 +852,16 @@ def test_topic_loss_since_the_start(capsys):
     ]
     one = "reliable volatile keep_last 1"
     assert " ".join(cells[15].split()) == f"{one} {one}, reliable volatile keep_all"
+
+
+def test_node_sub_says_how_lost_was_counted(capsys):
+    w = json.loads((GOLDEN / "server" / "window.json").read_text())
+    w["subscriptions"][0].update(lost=3, lost_by="pairing")
+    cli.print_subscriptions(w)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1].split()[:7] == ["topic", "node", "pid", "recv", "Hz", "loss%", "lost"]
+    assert lines[1].split()[7:9] == ["lost", "by"]
+    assert "  3     not taken in 5 s  " in lines[2]
 
 
 def test_topic_loss_warns_of_a_message_larger_than_the_publishers_segment(capsys):
