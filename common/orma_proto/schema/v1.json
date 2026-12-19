@@ -3503,6 +3503,21 @@
           },
           "type": "array"
         },
+        "proto": {
+          "description": "The protocol of the orma-collectd that wrote the recording, which says the fields its\nwindows could hold. Proto 1.20; recordings from before read null.",
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "realtime_steps": {
           "description": "When `CLOCK_REALTIME` stepped during the recording, monotonic ns. Wall-clock ages and\ntimestamp pairings near these are not to be trusted. Proto 1.7.",
           "items": {

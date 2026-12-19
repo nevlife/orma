@@ -1209,6 +1209,10 @@ types! {
         /// ormad's attaches and detaches during the recording. Proto 1.7.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub probe_changes: Vec<ProbeChange>,
+        /// The protocol of the orma-collectd that wrote the recording, which says the fields its
+        /// windows could hold. Proto 1.20; recordings from before read null.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub proto: Option<Version>,
     }
 
     /// Kernel counters over a recording, end minus start (design 14.9). Per CPU vectors are

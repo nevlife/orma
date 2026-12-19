@@ -685,6 +685,20 @@
           ]
         }
       }
+    },
+    "other_processes": {
+      "named": [
+        {
+          "pid": 900,
+          "comm": "chrome",
+          "cpu_pct": 12.5,
+          "rss_bytes": 1073741824
+        }
+      ],
+      "rest_count": 300,
+      "rest_cpu_pct": 3.25,
+      "rest_rss_bytes": 5368709120,
+      "unattributed_cpu_pct": 0.5
     }
   }
 }

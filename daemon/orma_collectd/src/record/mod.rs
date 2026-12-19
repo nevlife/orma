@@ -374,6 +374,7 @@ pub fn start(options: RecordOptions, cx: Context<'_>) -> Result<Active, String> 
         interference: None,
         realtime_steps: Vec::new(),
         probe_changes: Vec::new(),
+        proto: Some(orma_proto::msg::PROTO),
     };
     let mut active = Active {
         id: cx.id,

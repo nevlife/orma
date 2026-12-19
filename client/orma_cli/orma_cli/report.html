@@ -35,6 +35,8 @@ td canvas.spark { width: 360px; height: 34px; display: block; }
 .how td { border: 0; padding: 3px 10px; font-size: 15px; } .how td.to { font-weight: 700; }
 .who { margin: 10px 0 0; font-weight: 600; }
 .dim { color: #555; }
+details { margin: 4px 0; } summary { cursor: pointer; font-weight: 600; }
+table.sum td, table.sum th { padding: 2px 8px; font-size: 13px; }
 .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 0 5px; margin-right: 5px; border: 1px solid #111; border-radius: 3px; background: #fff; color: #111; vertical-align: 1px; }
 .tag.topic { background: #111; color: #fff; }
 .legend span.k, span.k { display: inline-block; width: 16px; height: 13px; margin: 0 4px 0 10px; vertical-align: middle; border: 1px solid #000; }
@@ -53,7 +55,14 @@ td canvas.spark { width: 360px; height: 34px; display: block; }
 <div class="bar"><span id="range"></span><button id="reset">전체 보기</button>
 <span class="note"> 드래그: 구간 확대, 더블클릭: 전체 보기</span></div>
 
-<h2>1. 시스템 리소스</h2>
+<h2>1. 머신 전체</h2>
+<div class="note">CPU는 코어 1개를 100 %로 센다(최대 <span id="cpumax"></span> %). 선은 쌓은 값이다: 관측한 process, 그 위에 이름이 붙은 다른 process, 그 위에 나머지 process, 맨 위가 호스트 전체 CPU다. 맨 위 선과 그 아래 선의 차이가 어느 process에도 들지 않은 CPU(창 안에서 시작하고 끝난 process, 인터럽트, 두 시계의 차이)다. 값이 없는 칸은 0으로 그리지 않고 비운다.</div>
+<div id="machine"></div>
+<table class="sum" id="machinestats"><thead><tr><th>값</th><th>값 있는 창</th><th>평균</th><th>p50</th><th>p99</th><th>max</th></tr></thead><tbody></tbody></table>
+<h3>다른 process</h3>
+<div class="note">창마다 CPU가 가장 많은 8개와 메모리가 가장 큰 8개에만 이름이 붙는다. 값은 이름이 붙은 창에서의 값이고, 다른 창에서 그 process는 "나머지"에 들었다. command line은 읽지 않는다.</div>
+<table class="sum" id="others"><thead><tr><th>process</th><th>이름이 붙은 창</th><th>CPU 평균 %</th><th>p99 %</th><th>max %</th><th>RSS max MiB</th></tr></thead><tbody></tbody></table>
+<h3>그 밖의 장비</h3>
 <div id="system"></div>
 
 <h2>2. process CPU</h2>
@@ -85,6 +94,21 @@ td canvas.spark { width: 360px; height: 34px; display: block; }
 <table id="topics"><thead><tr><th>topic</th><th>발행 node</th><th>구독 수</th><th>topic Hz 중앙값</th><th>중앙값의 50% 미만 구간(s)</th><th>topic Hz 추이</th></tr></thead><tbody></tbody></table>
 <div id="tip"></div>
 
+<h2>5. 값이 없는 것과 그 이유</h2>
+<div class="note">수집 지점을 찾지 못한 것(probes_missing):</div>
+<table class="sum" id="probes"><thead><tr><th>지점</th><th>이유</th><th>pid</th></tr></thead><tbody></tbody></table>
+<div class="note">선택 수집 옵션과 그것이 채우는 필드:</div>
+<table class="sum" id="opts"><thead><tr><th>옵션</th><th>이 기록</th><th>필드</th></tr></thead><tbody></tbody></table>
+
+<h2>6. 모든 필드의 기록 전체 요약</h2>
+<div class="note">창 기록의 모든 값을 entity마다 요약한다. 숫자는 값이 있는 창들의 평균, p50, p99, max다. 지연(ms)은 평균이 메시지 수로 가중한 평균, p50이 창별 p50의 중앙값, p99가 창별 p99의 최댓값, max가 최댓값이다. 글자 값은 나온 값과 그 창 수다. 창이 1024개를 넘으면 숫자의 p50과 p99는 고르게 솎은 창(2개, 4개, ...마다 하나)에서 계산한 근사다. 평균과 max는 모든 창에서 계산한다. 창마다의 값은 7절의 명령으로 본다. 어느 창에도 값이 없던 필드는 각 절 끝에 이유와 함께 있다.</div>
+<div id="details"></div>
+
+<h2>7. 이 보고서에 없는 것</h2>
+<table class="sum" id="leavesout"><thead><tr><th>내용</th><th>보는 명령</th></tr></thead><tbody></tbody></table>
+<div class="note">요약에서 뺀 필드:</div>
+<table class="sum" id="notin"><thead><tr><th>필드</th><th>이유</th></tr></thead><tbody></tbody></table>
+
 <script>
 const D = {{data}};
 const T = D.t, N = T.length, I = D.info;
@@ -100,10 +124,9 @@ function esc(s) { return String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": 
 function tag(kind, name) { return `<span class="tag ${kind}">${kind}</span>${esc(name)}`; }
 function nodeName(n) { return n.startsWith("/") ? n.slice(1) : n; }
 
-document.getElementById("info").textContent = `${I.host}, CPU ${I.cpus}개, 커널 ${I.kernel} | 기록 ${I.seconds} s (${wall(0)} ~ ${wall(N - 1)}), 종료 사유 ${I.end} | 수집 방식 ${I.method}, 종류 ${I.kind} | 이벤트 ${I.events}개, 유실 ${I.lost}개 | 찾지 못한 수집 지점: ${I.missing.join(", ") || "없음"}`;
-const SYS = { "host:cpu_all": [`호스트 전체 CPU (최대 ${I.cpus * 100} %)`, "%", I.cpus * 100], "host:mem": ["메모리 사용", "%", 100],
-  "host:shm": ["/dev/shm 할당 크기", "MiB"], "host:disk_read": ["디스크 읽기", "MiB/s"], "host:disk_write": ["디스크 쓰기", "MiB/s"],
-  cpu: [`관측 process CPU 합 (최대 ${I.cpus * 100} %)`, "%"], clock: ["CPU 클럭 평균", "MHz"], temp: ["최고 온도", "C"],
+document.getElementById("info").textContent = `${I.host}, CPU ${I.cpus}개, 커널 ${I.kernel} | 기록 ${I.seconds} s (${wall(0)} ~ ${wall(N - 1)}), 종료 사유 ${I.end} | 수집 방식 ${I.method}, 종류 ${I.kind}, 프로토콜 ${I.proto} | 이벤트 ${I.events}개, 유실 ${I.lost}개 | 찾지 못한 수집 지점: ${I.missing.join(", ") || "없음"} (5절)`;
+const SYS = { "host:shm": ["/dev/shm 할당 크기", "MiB"], "host:disk_read": ["디스크 읽기", "MiB/s"], "host:disk_write": ["디스크 쓰기", "MiB/s"],
+  clock: ["CPU 클럭 평균", "MHz"], temp: ["최고 온도", "C"],
   "host:rx": ["네트워크 수신", "Mbit/s"], "host:tx": ["네트워크 송신", "Mbit/s"], collectd: ["orma-collectd CPU", "%"],
   "host:net_faults": ["네트워크 drop과 error (interface 합, 1 s 구간 증가분)", "개"],
   "host:udp_rcvbuf": ["UDP 수신 버퍼 넘침 RcvbufErrors (1 s 구간 증가분)", "개"], "host:udp_in": ["UDP 수신 오류 InErrors (1 s 구간 증가분)", "개"] };
@@ -313,7 +336,28 @@ function charts(parent, rows, dips) {
   }));
 }
 
-// 1. System.
+// 1. The machine.
+function rowsOf(id, rows) { document.querySelector(`#${id} tbody`).innerHTML = rows.map(r => `<tr>${r.map((c, i) => `<td${i ? ' class="n"' : ""}>${c == null ? "-" : esc(typeof c === "number" ? fmt(c) : c)}</td>`).join("")}</tr>`).join(""); }
+const M = D.machine, MS = M.series;
+document.getElementById("cpumax").textContent = I.cpus * 100;
+const stack = (...keys) => T.map((_, i) => keys.every(k => MS[k][i] != null) ? keys.reduce((a, k) => a + MS[k][i], 0) : null);
+const cpuObs = MS["cpu:observed"], cpuNamed = stack("cpu:observed", "cpu:named"), cpuRest = stack("cpu:observed", "cpu:named", "cpu:rest");
+const pctOf = (v, all) => v == null || !all ? "" : ` (${fmt(v * 100 / all)} %)`;
+charts(document.getElementById("machine"), [
+  { name: `CPU (최대 ${I.cpus * 100} %)`, unit: "%", key: `<span class="k" style="background:#111;height:3px"></span>호스트 전체 <span class="k" style="background:#d50000;height:3px"></span>관측+이름+나머지 <span class="k" style="background:#fb8c00;height:3px"></span>관측+이름 <span class="k" style="background:#1565c0;height:3px"></span>관측한 process 합`,
+    series: [{ values: MS["cpu:host"] }, { values: cpuRest, color: "#d50000" }, { values: cpuNamed, color: "#fb8c00" }, { values: cpuObs, color: "#1565c0" }],
+    value: i => `전체 ${fmt(MS["cpu:host"][i])}, 관측 ${fmt(cpuObs[i])}, 이름 ${fmt(MS["cpu:named"][i])}, 나머지 ${fmt(MS["cpu:rest"][i])}, 귀속 없음 ${fmt(MS["cpu:unattributed"][i])} %` },
+  { name: `메모리 (전체 ${fmt(M.stats["mem:total"] && M.stats["mem:total"].max)} GiB, 관측한 process는 ${M.mem_kind})`, unit: "GiB",
+    key: `<span class="k" style="background:#111;height:3px"></span>사용 중 (전체 - available) <span class="k" style="background:#1565c0;height:3px"></span>관측한 process ${M.mem_kind} 합 <span class="k" style="background:#fb8c00;height:3px"></span>이름 붙은 다른 process RSS 합 <span class="k" style="background:#d50000;height:3px"></span>나머지 RSS 합` +
+      (M.mem_kind === "RSS" ? "<br>RSS는 공유 page(라이브러리, /dev/shm)를 process마다 세므로 합이 사용 중인 메모리보다 클 수 있다. PSS를 기록하려면 orma record --pss." : ""),
+    series: [{ values: MS["mem:used"] }, { values: MS["mem:observed"], color: "#1565c0" }, { values: MS["mem:named"], color: "#fb8c00" }, { values: MS["mem:rest"], color: "#d50000" }],
+    value: i => `사용 ${fmt(MS["mem:used"][i])}${pctOf(MS["mem:used"][i], MS["mem:total"][i])}, 관측 ${fmt(MS["mem:observed"][i])} GiB` },
+], []);
+const MNAME = { "cpu:host": "호스트 전체 CPU %", "cpu:observed": "관측한 process CPU 합 %", "cpu:named": "이름 붙은 다른 process CPU 합 %", "cpu:rest": "나머지 process CPU 합 %",
+  "cpu:unattributed": "어느 process에도 들지 않은 CPU %", "mem:total": "메모리 전체 GiB", "mem:used": "메모리 사용 중 GiB", "mem:observed": `관측한 process ${M.mem_kind} 합 GiB`,
+  "mem:named": "이름 붙은 다른 process RSS 합 GiB", "mem:rest": "나머지 process RSS 합 GiB" };
+rowsOf("machinestats", Object.keys(MNAME).map(k => { const s = M.stats[k]; return [MNAME[k], s ? `${s.windows}/${N}` : `0/${N}`, s && s.mean, s && s.p50, s && s.p99, s && s.max]; }));
+rowsOf("others", M.others.map(o => [o.name, `${o.windows}/${N}`, o.cpu && o.cpu.mean, o.cpu && o.cpu.p99, o.cpu && o.cpu.max, o.rss_max]));
 charts(document.getElementById("system"), D.system.map(s => ({ name: esc(s.name), unit: s.unit, max: s.max, series: [{ values: s.values }] })), []);
 
 // 2. Processes.
@@ -431,6 +475,30 @@ D.topics.forEach(t => {
     redraw();
   });
   body.append(tr, panelRow);
+});
+// 5 to 7. Missing values, every field, what the page leaves out.
+rowsOf("probes", D.probes_missing.map(([p, r, pids]) => [p, r, pids.join(" ")]));
+rowsOf("opts", D.options.map(([o, on, f]) => [`--${o}`, on ? "켜짐" : "꺼짐", f.join(", ")]));
+rowsOf("leavesout", D.leaves_out);
+rowsOf("notin", D.not_in_report);
+const SECTION = { processes: "process", threads: "thread", nodes: "node", executors: "executor", callbacks: "callback", topics: "topic", subscriptions: "구독",
+  flows: "node 안 흐름", spans: "span", chains: "chain", other_processes: "다른 process", host: "장비", agent: "orma 자신", window: "창" };
+const det = document.getElementById("details");
+D.details.forEach(s => {
+  const box = document.createElement("details");
+  box.innerHTML = `<summary>${esc(SECTION[s.section] || s.section)} (${s.rows.length}개${s.missing.length ? `, 값 없는 필드 ${s.missing.length}개` : ""})</summary>`;
+  box.addEventListener("toggle", () => {
+    if (!box.open || box.dataset.done) return; box.dataset.done = 1;
+    let h = "";
+    s.rows.forEach(r => {
+      h += `<details><summary>${esc(r.entity)} <span class="dim">(창 ${r.windows}개)</span></summary><table class="sum"><tr class="dim"><td>필드</td><td>값 있는 창</td><td>평균</td><td>p50</td><td>p99</td><td>max</td></tr>`;
+      r.fields.forEach(([f, n, ...v]) => { h += `<tr><td>${esc(f)}</td><td class="n">${n}/${r.windows}</td>${v.length === 1 ? `<td colspan="4">${esc(v[0])}</td>` : v.map(x => `<td class="n">${x == null ? "-" : fmt(x)}</td>`).join("")}</tr>`; });
+      h += "</table></details>";
+    });
+    if (s.missing.length) h += `<div class="sec">어느 창에도 값이 없던 필드</div><table class="sum">${s.missing.map(([f, why]) => `<tr><td>${esc(f)}</td><td>${esc(why)}</td></tr>`).join("")}</table>`;
+    box.insertAdjacentHTML("beforeend", h);
+  });
+  det.append(box);
 });
 requestAnimationFrame(redraw);
 addEventListener("resize", () => { setRange(R.a, R.b); });

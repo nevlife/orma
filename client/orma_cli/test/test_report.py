@@ -26,7 +26,8 @@ def window(t_ns, rate, cpu):
             "callbacks": [
                 {"id": "c:41:777:ros:bb", "node": "n:41:777:aa", "kind": "sub",
                  "topic": "topic:ros:/scan", "symbol": None, "hz": 10.0,
-                 "duration": {"mean_ns": 5_000_000, "max_ns": 8_000_000}},
+                 "duration": {"n": 10, "mean_ns": 5_000_000, "p50_ns": 5_000_000, "p99_ns": 8_000_000,
+                              "p999_ns": 8_000_000, "max_ns": 8_000_000}},
             ],
             "flows": [{"node": "n:41:777:aa", "input": "topic:ros:/scan", "output": "topic:ros:/cmd"}],
             "host": {"cpu_mhz": [2000], "thermal": [{"name": "cpu-thermal", "temp_c": 50.0}],
@@ -92,18 +93,49 @@ def test_report_shows_the_machine_usage(tmp_path):
     page = out.read_text()
     data = json.loads(re.search(r"const D = (\{.*?\});\n", page, re.S).group(1))
     system = {s["key"]: s["values"] for s in data["system"]}
-    assert [s["key"] for s in data["system"]][:2] == ["host:cpu_all", "host:mem"]
-    assert system["host:cpu_all"] == [151.0, None]
-    assert system["host:mem"] == [25.0, None]
+    m = data["machine"]["series"]
+    assert m["cpu:host"] == [151.0, None]
+    assert m["mem:used"] == [1.0, None] and m["mem:total"] == [4.0, None]
     assert system["host:disk_read"] == [2.0, None] and system["host:disk_write"] == [0.0, None]
     assert system["host:shm"] == [1.0, None]
-    # The page names each key and its unit; the CPU and memory scales top at CPUs x 100 and 100.
     names = re.search(r"const SYS = \{(.*?)\};", page, re.S).group(1)
-    assert re.search(r'"host:cpu_all": \[`[^`]*`, "%", I\.cpus \* 100\]', names)
-    assert re.search(r'"host:mem": \["[^"]*", "%", 100\]', names)
     assert re.search(r'"host:disk_read": \["[^"]*", "MiB/s"\]', names)
     assert re.search(r'"host:disk_write": \["[^"]*", "MiB/s"\]', names)
     assert re.search(r'"host:shm": \["[^"]*", "MiB"\]', names)
+
+
+def test_the_machine_is_split_and_a_missing_value_is_not_0(tmp_path):
+    """Observed processes, the other processes named, the rest and the unattributed CPU add up
+    to the host; a process without a CPU value leaves the observed sum unknown, not smaller."""
+    meta = {
+        "options": {"name": "run1", "method": "auto", "kind": "windows"},
+        "host": {"hostname": "h", "arch": "aarch64", "cpus": 2, "kernel": "6.8"},
+        "started": {"mono_ns": 0, "real_ns": 0}, "ended": {"mono_ns": 3_000_000_000},
+        "end_reason": "user_stop", "counts": {}, "probes_missing": [], "proto": [1, 20],
+    }  # fmt: skip
+    (tmp_path / "meta.json").write_text(json.dumps(meta))
+    lines = [window(i * 1_000_000_000, 10.0, 20.0) for i in range(3)]
+    for line in lines:
+        line["snap"]["other_processes"] = {
+            "named": [{"pid": 7, "comm": "chrome", "cpu_pct": 100.0, "rss_bytes": 1 << 30}],
+            "rest_count": 3, "rest_cpu_pct": 10.0, "rest_rss_bytes": 1 << 29,
+            "unattributed_cpu_pct": 150.0 + line["t_mono_ns"] / 1e9 - 20.0 - 100.0 - 10.0,
+        }  # fmt: skip
+    lines[2]["snap"]["processes"][0]["cpu_pct"] = None
+    (tmp_path / "windows.jsonl").write_text("".join(json.dumps(w) + "\n" for w in lines))
+    out = tmp_path / "report.html"
+    report.write(str(tmp_path), str(out))
+    data = json.loads(re.search(r"const D = (\{.*?\});\n", out.read_text(), re.S).group(1))
+    m = data["machine"]["series"]
+    assert m["cpu:observed"] == [20.0, None], "a null CPU is not counted as 0"
+    assert m["cpu:named"] == [100.0, 100.0] and m["cpu:rest"] == [10.0, 10.0]
+    host = m["cpu:host"][0]
+    assert (
+        m["cpu:observed"][0] + m["cpu:named"][0] + m["cpu:rest"][0] + m["cpu:unattributed"][0]
+        == host
+    )
+    assert data["machine"]["mem_kind"] == "RSS" and m["mem:named"] == [1.0, 1.0]
+    assert data["machine"]["others"][0]["name"] == "chrome (7)"
 
 
 def write_recording(tmp_path, lines):

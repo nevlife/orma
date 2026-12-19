@@ -1,0 +1,1086 @@
+{
+ "agent.bpf.pid": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.bpf.prog": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.bpf.run_cnt": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.bpf.run_time_ns": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.collect_ns": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.collectd.cpu_pct": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.collectd.rss_bytes": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.lttng_discarded": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.maps.max": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.maps.memlock_bytes": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.maps.name": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.maps.used": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.ormad.cpu_pct": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.ormad.rss_bytes": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.probes_missing.method": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.probes_missing.pid": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.probes_missing.point": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.probes_missing.reason": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.shm.bytes": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.shm.files": {
+  "kind": "value",
+  "proto": 0
+ },
+ "agent.shm.ring_drops": {
+  "kind": "value",
+  "proto": 0
+ },
+ "behind": {
+  "kind": "value",
+  "proto": 0
+ },
+ "callbacks.age": {
+  "kind": "lat",
+  "proto": 0
+ },
+ "callbacks.cuda.api_mean_ns": {
+  "kind": "value",
+  "proto": 8
+ },
+ "callbacks.cuda.calls": {
+  "kind": "value",
+  "proto": 8
+ },
+ "callbacks.cuda.launches": {
+  "kind": "value",
+  "proto": 8
+ },
+ "callbacks.cuda.memcpy_bytes": {
+  "kind": "value",
+  "proto": 8
+ },
+ "callbacks.cuda.sync_mean_ns": {
+  "kind": "value",
+  "proto": 8
+ },
+ "callbacks.dispatch": {
+  "kind": "lat",
+  "proto": 0
+ },
+ "callbacks.duration": {
+  "kind": "lat",
+  "proto": 0
+ },
+ "callbacks.executor": {
+  "kind": "value",
+  "proto": 0
+ },
+ "callbacks.expected_hz": {
+  "kind": "value",
+  "proto": 0
+ },
+ "callbacks.futex_mean_ns": {
+  "kind": "value",
+  "proto": 8
+ },
+ "callbacks.group": {
+  "kind": "value",
+  "proto": 0
+ },
+ "callbacks.hz": {
+  "kind": "value",
+  "proto": 0
+ },
+ "callbacks.id": {
+  "kind": "value",
+  "proto": 0
+ },
+ "callbacks.intra_pct": {
+  "kind": "value",
+  "proto": 0
+ },
+ "callbacks.kind": {
+  "kind": "value",
+  "proto": 0
+ },
+ "callbacks.nested": {
+  "kind": "value",
+  "proto": 0
+ },
+ "callbacks.node": {
+  "kind": "value",
+  "proto": 0
+ },
+ "callbacks.oncpu_mean_ns": {
+  "kind": "value",
+  "proto": 0
+ },
+ "callbacks.service": {
+  "kind": "value",
+  "proto": 5
+ },
+ "callbacks.symbol": {
+  "kind": "value",
+  "proto": 0
+ },
+ "callbacks.topic": {
+  "kind": "value",
+  "proto": 0
+ },
+ "chains.broken": {
+  "kind": "value",
+  "proto": 8
+ },
+ "chains.count": {
+  "kind": "value",
+  "proto": 8
+ },
+ "chains.e2e": {
+  "kind": "lat",
+  "proto": 8
+ },
+ "chains.early.deadline_ns": {
+  "kind": "value",
+  "proto": 16
+ },
+ "chains.early.misses": {
+  "kind": "value",
+  "proto": 16
+ },
+ "chains.early.stages.alarms": {
+  "kind": "value",
+  "proto": 16
+ },
+ "chains.early.stages.constraint_ns": {
+  "kind": "value",
+  "proto": 16
+ },
+ "chains.early.stages.worst_ns": {
+  "kind": "value",
+  "proto": 16
+ },
+ "chains.mode": {
+  "kind": "value",
+  "proto": 8
+ },
+ "chains.name": {
+  "kind": "value",
+  "proto": 8
+ },
+ "chains.steps": {
+  "kind": "list",
+  "proto": 8
+ },
+ "chains.topics": {
+  "kind": "list",
+  "proto": 8
+ },
+ "executors.busy_pct": {
+  "kind": "value",
+  "proto": 0
+ },
+ "executors.callbacks": {
+  "kind": "list",
+  "proto": 0
+ },
+ "executors.dispatch": {
+  "kind": "lat",
+  "proto": 0
+ },
+ "executors.groups": {
+  "kind": "list",
+  "proto": 0
+ },
+ "executors.id": {
+  "kind": "value",
+  "proto": 0
+ },
+ "executors.kind": {
+  "kind": "value",
+  "proto": 0
+ },
+ "executors.nodes": {
+  "kind": "list",
+  "proto": 0
+ },
+ "executors.oncpu_pct": {
+  "kind": "value",
+  "proto": 0
+ },
+ "executors.wait": {
+  "kind": "lat",
+  "proto": 0
+ },
+ "flows.ambiguous": {
+  "kind": "value",
+  "proto": 0
+ },
+ "flows.count": {
+  "kind": "value",
+  "proto": 0
+ },
+ "flows.dwell": {
+  "kind": "lat",
+  "proto": 0
+ },
+ "flows.id": {
+  "kind": "value",
+  "proto": 0
+ },
+ "flows.input": {
+  "kind": "value",
+  "proto": 0
+ },
+ "flows.kind": {
+  "kind": "value",
+  "proto": 0
+ },
+ "flows.node": {
+  "kind": "value",
+  "proto": 0
+ },
+ "flows.output": {
+  "kind": "value",
+  "proto": 0
+ },
+ "hists.*.*.counts": {
+  "kind": "list",
+  "proto": 0
+ },
+ "hists.*.*.scheme": {
+  "kind": "value",
+  "proto": 0
+ },
+ "host.cpu_mhz": {
+  "kind": "list",
+  "proto": 8
+ },
+ "host.engines.active_pct": {
+  "kind": "value",
+  "proto": 13
+ },
+ "host.engines.clock_mhz": {
+  "kind": "value",
+  "proto": 13
+ },
+ "host.engines.name": {
+  "kind": "value",
+  "proto": 13
+ },
+ "host.gpus.clock_mhz": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.gpus.index": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.gpus.mem_total_bytes": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.gpus.mem_used_bytes": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.gpus.name": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.gpus.power_w": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.gpus.temp_c": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.gpus.throttle": {
+  "kind": "list",
+  "proto": 8
+ },
+ "host.gpus.util_pct": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.memory_bus.clock_mhz": {
+  "kind": "value",
+  "proto": 11
+ },
+ "host.memory_bus.gbps": {
+  "kind": "value",
+  "proto": 13
+ },
+ "host.memory_bus.util_pct": {
+  "kind": "value",
+  "proto": 11
+ },
+ "host.net.name": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.net.rx_bps": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.net.rx_drops": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.net.rx_errors": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.net.rx_pps": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.net.tx_bps": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.net.tx_drops": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.net.tx_errors": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.net.tx_pps": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.thermal.name": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.thermal.temp_c": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.throttle.*": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.udp.in_errors": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.udp.no_ports": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.udp.rcvbuf_errors": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.udp.sndbuf_errors": {
+  "kind": "value",
+  "proto": 8
+ },
+ "host.usage.cpu_pct": {
+  "kind": "value",
+  "proto": 15
+ },
+ "host.usage.cpus": {
+  "kind": "list",
+  "proto": 15
+ },
+ "host.usage.dev_shm.allocated_bytes": {
+  "kind": "value",
+  "proto": 18
+ },
+ "host.usage.dev_shm.bytes": {
+  "kind": "value",
+  "proto": 18
+ },
+ "host.usage.dev_shm.files": {
+  "kind": "value",
+  "proto": 18
+ },
+ "host.usage.dev_shm.groups.allocated_bytes": {
+  "kind": "value",
+  "proto": 18
+ },
+ "host.usage.dev_shm.groups.bytes": {
+  "kind": "value",
+  "proto": 18
+ },
+ "host.usage.dev_shm.groups.files": {
+  "kind": "value",
+  "proto": 18
+ },
+ "host.usage.dev_shm.groups.max_file_bytes": {
+  "kind": "value",
+  "proto": 18
+ },
+ "host.usage.dev_shm.groups.min_file_bytes": {
+  "kind": "value",
+  "proto": 18
+ },
+ "host.usage.dev_shm.groups.name": {
+  "kind": "value",
+  "proto": 18
+ },
+ "host.usage.dev_shm.groups.segments": {
+  "kind": "value",
+  "proto": 18
+ },
+ "host.usage.dev_shm.truncated": {
+  "kind": "value",
+  "proto": 18
+ },
+ "host.usage.disks.name": {
+  "kind": "value",
+  "proto": 15
+ },
+ "host.usage.disks.read_bps": {
+  "kind": "value",
+  "proto": 15
+ },
+ "host.usage.disks.write_bps": {
+  "kind": "value",
+  "proto": 15
+ },
+ "host.usage.memory.available_bytes": {
+  "kind": "value",
+  "proto": 15
+ },
+ "host.usage.memory.shmem_bytes": {
+  "kind": "value",
+  "proto": 18
+ },
+ "host.usage.memory.swap_free_bytes": {
+  "kind": "value",
+  "proto": 15
+ },
+ "host.usage.memory.swap_total_bytes": {
+  "kind": "value",
+  "proto": 15
+ },
+ "host.usage.memory.total_bytes": {
+  "kind": "value",
+  "proto": 15
+ },
+ "nodes.busy_pct": {
+  "kind": "value",
+  "proto": 0
+ },
+ "nodes.callbacks": {
+  "kind": "list",
+  "proto": 0
+ },
+ "nodes.cb_hz": {
+  "kind": "value",
+  "proto": 0
+ },
+ "nodes.cpu_pct": {
+  "kind": "value",
+  "proto": 0
+ },
+ "nodes.cpu_source": {
+  "kind": "value",
+  "proto": 0
+ },
+ "nodes.fqn": {
+  "kind": "value",
+  "proto": 0
+ },
+ "nodes.id": {
+  "kind": "value",
+  "proto": 0
+ },
+ "nodes.malloc.alloc_bps": {
+  "kind": "value",
+  "proto": 0
+ },
+ "nodes.malloc.alloc_hz": {
+  "kind": "value",
+  "proto": 0
+ },
+ "nodes.malloc.free_bps": {
+  "kind": "value",
+  "proto": 0
+ },
+ "nodes.pid": {
+  "kind": "value",
+  "proto": 0
+ },
+ "other_processes.named.comm": {
+  "kind": "value",
+  "proto": 20
+ },
+ "other_processes.named.cpu_pct": {
+  "kind": "value",
+  "proto": 20
+ },
+ "other_processes.named.pid": {
+  "kind": "value",
+  "proto": 20
+ },
+ "other_processes.named.rss_bytes": {
+  "kind": "value",
+  "proto": 20
+ },
+ "other_processes.rest_count": {
+  "kind": "value",
+  "proto": 20
+ },
+ "other_processes.rest_cpu_pct": {
+  "kind": "value",
+  "proto": 20
+ },
+ "other_processes.rest_rss_bytes": {
+  "kind": "value",
+  "proto": 20
+ },
+ "other_processes.unattributed_cpu_pct": {
+  "kind": "value",
+  "proto": 20
+ },
+ "processes.cold": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.comm": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.cpu_pct": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.cuda.alloc_hz": {
+  "kind": "value",
+  "proto": 8
+ },
+ "processes.cuda.calls_hz": {
+  "kind": "value",
+  "proto": 8
+ },
+ "processes.cuda.copies.async_call_mean_ns": {
+  "kind": "value",
+  "proto": 12
+ },
+ "processes.cuda.copies.bps": {
+  "kind": "value",
+  "proto": 12
+ },
+ "processes.cuda.copies.calls_hz": {
+  "kind": "value",
+  "proto": 12
+ },
+ "processes.cuda.copies.kind": {
+  "kind": "value",
+  "proto": 12
+ },
+ "processes.cuda.copies.sync_gbps": {
+  "kind": "value",
+  "proto": 12
+ },
+ "processes.cuda.errors": {
+  "kind": "value",
+  "proto": 8
+ },
+ "processes.cuda.launch_hz": {
+  "kind": "value",
+  "proto": 8
+ },
+ "processes.cuda.memcpy_bps": {
+  "kind": "value",
+  "proto": 8
+ },
+ "processes.cuda.pinned.host_alloc_hz": {
+  "kind": "value",
+  "proto": 12
+ },
+ "processes.cuda.pinned.host_free_hz": {
+  "kind": "value",
+  "proto": 12
+ },
+ "processes.cuda.pinned.pinned_bytes": {
+  "kind": "value",
+  "proto": 12
+ },
+ "processes.cuda.pinned.ranges_full": {
+  "kind": "value",
+  "proto": 12
+ },
+ "processes.cuda.pinned.register": {
+  "kind": "lat",
+  "proto": 12
+ },
+ "processes.cuda.pinned.register_hz": {
+  "kind": "value",
+  "proto": 12
+ },
+ "processes.cuda.pinned.unregister_hz": {
+  "kind": "value",
+  "proto": 12
+ },
+ "processes.cuda.pinned.unseen": {
+  "kind": "value",
+  "proto": 12
+ },
+ "processes.cuda.sync": {
+  "kind": "lat",
+  "proto": 8
+ },
+ "processes.exited": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.fastdds_shm.opened": {
+  "kind": "value",
+  "proto": 20
+ },
+ "processes.fastdds_shm.own_bytes": {
+  "kind": "list",
+  "proto": 20
+ },
+ "processes.flux_gpu_wedged": {
+  "kind": "value",
+  "proto": 7
+ },
+ "processes.gpu_mem_bytes": {
+  "kind": "value",
+  "proto": 8
+ },
+ "processes.id": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.method": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.methods_available": {
+  "kind": "list",
+  "proto": 0
+ },
+ "processes.nodes": {
+  "kind": "list",
+  "proto": 0
+ },
+ "processes.ns_pid": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.overflow.depth": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.overflow.table": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.overflow.threads": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.pid": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.pss_bytes": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.ros.delivery_probes": {
+  "kind": "list",
+  "proto": 10
+ },
+ "processes.ros.distro": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.ros.executor_probes": {
+  "kind": "value",
+  "proto": 9
+ },
+ "processes.ros.gated_register": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.ros.publish_abi": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.ros.tracetools_lttng": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.rss_anon_bytes": {
+  "kind": "value",
+  "proto": 18
+ },
+ "processes.rss_bytes": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.rss_file_bytes": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.rss_shmem_bytes": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.shared_cpu_pct": {
+  "kind": "value",
+  "proto": 0
+ },
+ "processes.threads": {
+  "kind": "list",
+  "proto": 0
+ },
+ "replay": {
+  "kind": "value",
+  "proto": 0
+ },
+ "seq": {
+  "kind": "value",
+  "proto": 0
+ },
+ "spans.callback": {
+  "kind": "value",
+  "proto": 8
+ },
+ "spans.duration": {
+  "kind": "lat",
+  "proto": 8
+ },
+ "spans.hz": {
+  "kind": "value",
+  "proto": 8
+ },
+ "spans.id": {
+  "kind": "value",
+  "proto": 8
+ },
+ "spans.name": {
+  "kind": "value",
+  "proto": 8
+ },
+ "spans.node": {
+  "kind": "value",
+  "proto": 8
+ },
+ "spans.parent": {
+  "kind": "value",
+  "proto": 8
+ },
+ "spans.pid": {
+  "kind": "value",
+  "proto": 8
+ },
+ "subscriptions.deliver": {
+  "kind": "lat",
+  "proto": 10
+ },
+ "subscriptions.history_evicted": {
+  "kind": "value",
+  "proto": 0
+ },
+ "subscriptions.hold": {
+  "kind": "lat",
+  "proto": 10
+ },
+ "subscriptions.hop": {
+  "kind": "lat",
+  "proto": 0
+ },
+ "subscriptions.id": {
+  "kind": "value",
+  "proto": 0
+ },
+ "subscriptions.intra_pct": {
+  "kind": "value",
+  "proto": 0
+ },
+ "subscriptions.loaned": {
+  "kind": "value",
+  "proto": 10
+ },
+ "subscriptions.loss_pct": {
+  "kind": "value",
+  "proto": 0
+ },
+ "subscriptions.lost": {
+  "kind": "value",
+  "proto": 0
+ },
+ "subscriptions.node": {
+  "kind": "value",
+  "proto": 0
+ },
+ "subscriptions.paths.hop": {
+  "kind": "lat",
+  "proto": 10
+ },
+ "subscriptions.paths.path": {
+  "kind": "value",
+  "proto": 10
+ },
+ "subscriptions.paths.takes": {
+  "kind": "value",
+  "proto": 10
+ },
+ "subscriptions.py_convert": {
+  "kind": "lat",
+  "proto": 10
+ },
+ "subscriptions.qos.depth": {
+  "kind": "value",
+  "proto": 20
+ },
+ "subscriptions.qos.durability": {
+  "kind": "value",
+  "proto": 20
+ },
+ "subscriptions.qos.history": {
+  "kind": "value",
+  "proto": 20
+ },
+ "subscriptions.qos.reliability": {
+  "kind": "value",
+  "proto": 20
+ },
+ "subscriptions.recv_hz": {
+  "kind": "value",
+  "proto": 0
+ },
+ "subscriptions.rmw_take": {
+  "kind": "lat",
+  "proto": 14
+ },
+ "subscriptions.seq_lost": {
+  "kind": "value",
+  "proto": 20
+ },
+ "subscriptions.topic": {
+  "kind": "value",
+  "proto": 0
+ },
+ "subscriptions.transport_lost": {
+  "kind": "value",
+  "proto": 19
+ },
+ "subscriptions.wake": {
+  "kind": "lat",
+  "proto": 0
+ },
+ "t_mono_ns": {
+  "kind": "value",
+  "proto": 0
+ },
+ "t_real_ns": {
+  "kind": "value",
+  "proto": 0
+ },
+ "threads.bucket": {
+  "kind": "value",
+  "proto": 0
+ },
+ "threads.cpu_pct": {
+  "kind": "value",
+  "proto": 0
+ },
+ "threads.cpu_wait": {
+  "kind": "lat",
+  "proto": 0
+ },
+ "threads.cpus": {
+  "kind": "list",
+  "proto": 0
+ },
+ "threads.futex": {
+  "kind": "lat",
+  "proto": 8
+ },
+ "threads.id": {
+  "kind": "value",
+  "proto": 0
+ },
+ "threads.in_callback_cpu_pct": {
+  "kind": "value",
+  "proto": 0
+ },
+ "threads.name": {
+  "kind": "value",
+  "proto": 0
+ },
+ "threads.policy": {
+  "kind": "value",
+  "proto": 0
+ },
+ "threads.prio": {
+  "kind": "value",
+  "proto": 0
+ },
+ "threads.tid": {
+  "kind": "value",
+  "proto": 0
+ },
+ "topics.age_pub": {
+  "kind": "lat",
+  "proto": 0
+ },
+ "topics.age_take": {
+  "kind": "lat",
+  "proto": 0
+ },
+ "topics.bw_bps": {
+  "kind": "value",
+  "proto": 0
+ },
+ "topics.dds_write": {
+  "kind": "lat",
+  "proto": 0
+ },
+ "topics.drops.ambiguous": {
+  "kind": "value",
+  "proto": 0
+ },
+ "topics.drops.publish": {
+  "kind": "value",
+  "proto": 0
+ },
+ "topics.drops.record": {
+  "kind": "value",
+  "proto": 0
+ },
+ "topics.expected_hz": {
+  "kind": "value",
+  "proto": 0
+ },
+ "topics.hop": {
+  "kind": "lat",
+  "proto": 0
+ },
+ "topics.id": {
+  "kind": "value",
+  "proto": 0
+ },
+ "topics.loan_hold": {
+  "kind": "lat",
+  "proto": 10
+ },
+ "topics.name": {
+  "kind": "value",
+  "proto": 0
+ },
+ "topics.paths.hop": {
+  "kind": "lat",
+  "proto": 10
+ },
+ "topics.paths.path": {
+  "kind": "value",
+  "proto": 10
+ },
+ "topics.paths.takes": {
+  "kind": "value",
+  "proto": 10
+ },
+ "topics.pub_hz": {
+  "kind": "value",
+  "proto": 0
+ },
+ "topics.pub_to_dds": {
+  "kind": "lat",
+  "proto": 8
+ },
+ "topics.publisher_qos.publisher": {
+  "kind": "value",
+  "proto": 20
+ },
+ "topics.publisher_qos.qos.depth": {
+  "kind": "value",
+  "proto": 20
+ },
+ "topics.publisher_qos.qos.durability": {
+  "kind": "value",
+  "proto": 20
+ },
+ "topics.publisher_qos.qos.history": {
+  "kind": "value",
+  "proto": 20
+ },
+ "topics.publisher_qos.qos.reliability": {
+  "kind": "value",
+  "proto": 20
+ },
+ "topics.publishers": {
+  "kind": "list",
+  "proto": 0
+ },
+ "topics.py_convert": {
+  "kind": "lat",
+  "proto": 10
+ },
+ "topics.rmw_publish": {
+  "kind": "lat",
+  "proto": 14
+ },
+ "topics.subscribers": {
+  "kind": "list",
+  "proto": 0
+ },
+ "topics.transport": {
+  "kind": "value",
+  "proto": 0
+ },
+ "window_ns": {
+  "kind": "value",
+  "proto": 0
+ }
+}

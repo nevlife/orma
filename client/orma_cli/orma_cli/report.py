@@ -10,6 +10,8 @@ import sys
 
 from orma_client import view
 
+from orma_cli import report_detail
+
 # Ids carry `<pid>:<process start>`; drop the start so ids of different sources meet.
 START = re.compile(r"\b([pncte]):(\d+):(\d+):")
 DIP = 0.5  # a window under this share of the topic's usual rate is a dip
@@ -39,6 +41,16 @@ def ms(lat, field="max_ns"):
     return None if not lat else lat[field] / 1e6
 
 
+def total(values):
+    """The sum, or None when a value is missing: a missing value is not 0."""
+    values = list(values)
+    return None if any(v is None for v in values) else sum(values)
+
+
+def gib(value):
+    return None if value is None else value / 2**30
+
+
 class Recording:
     """Per window, the values the page draws, and the names and links between entities."""
 
@@ -59,6 +71,9 @@ class Recording:
         self.counts = {}
         self.publisher_qos, self.subscription_qos = {}, {}
         self.segment_warning = {}
+        self.details = report_detail.Details()
+        # Per other process `comm (pid)`: windows named, CPU values, largest RSS.
+        self.others = {}
 
     def put(self, key, value):
         values = self.series.setdefault(key, [])
@@ -72,11 +87,14 @@ class Recording:
     def add(self, w):
         self.t0 = w["t_mono_ns"] if self.t0 is None else self.t0
         self.t.append(round((w["t_mono_ns"] - self.t0) / 1e9, 1))
+        self.details.add(w)
         self._host(w)
+        self._machine(w)
         for p in w["processes"]:
             self.comm[p["pid"]] = p["comm"]
             self.put(f"cpu:{p['pid']}", p["cpu_pct"])
-            self.put(f"rss:{p['pid']}", (p["rss_bytes"] or 0) / 2**20)
+            rss = p["rss_bytes"]
+            self.put(f"rss:{p['pid']}", None if rss is None else rss / 2**20)
             if p.get("pss_bytes") is not None:
                 self.pss.add(p["pid"])
                 self.put(f"pss:{p['pid']}", p["pss_bytes"] / 2**20)
@@ -148,10 +166,6 @@ class Recording:
             self.put("host:udp_rcvbuf", udp["rcvbuf_errors"])
             self.put("host:udp_in", udp["in_errors"])
         usage = host.get("usage") or {}
-        self.put("host:cpu_all", usage.get("cpu_pct"))
-        m = usage.get("memory")
-        if m:
-            self.put("host:mem", (m["total_bytes"] - m["available_bytes"]) * 100 / m["total_bytes"])
         shm = usage.get("dev_shm")
         if shm:
             self.put("host:shm", shm["allocated_bytes"] / 2**20)
@@ -159,8 +173,33 @@ class Recording:
         if disks:
             self.put("host:disk_read", sum(d["read_bps"] for d in disks) / 2**20)
             self.put("host:disk_write", sum(d["write_bps"] for d in disks) / 2**20)
-        self.put("host:cpu_sum", sum(p["cpu_pct"] or 0 for p in w["processes"]))
         self.put("orma:collectd", w["agent"]["collectd"]["cpu_pct"])
+
+    def _machine(self, w):
+        """The whole machine, split: observed processes, the other processes named, the rest,
+        and CPU no process accounts for (design 20.17)."""
+        procs = w["processes"]
+        usage = (w.get("host") or {}).get("usage") or {}
+        others = w.get("other_processes")
+        named = others["named"] if others else None
+        self.put("cpu:host", usage.get("cpu_pct"))
+        self.put("cpu:observed", total(p["cpu_pct"] for p in procs))
+        self.put("cpu:named", None if named is None else total(p["cpu_pct"] for p in named))
+        self.put("cpu:rest", others and others["rest_cpu_pct"])
+        self.put("cpu:unattributed", others and others["unattributed_cpu_pct"])
+        m = usage.get("memory")
+        self.put("mem:total", gib(m and m["total_bytes"]))
+        self.put("mem:used", gib(m and m["total_bytes"] - m["available_bytes"]))
+        self.put("mem:observed_rss", gib(total(p["rss_bytes"] for p in procs)))
+        self.put("mem:observed_pss", gib(total(p.get("pss_bytes") for p in procs)))
+        self.put("mem:named", None if named is None else gib(total(p["rss_bytes"] for p in named)))
+        self.put("mem:rest", gib(others and others["rest_rss_bytes"]))
+        for p in named or []:
+            o = self.others.setdefault(f"{p['comm']} ({p['pid']})", [0, [], 0])
+            o[0] += 1
+            if p["cpu_pct"] is not None:
+                o[1].append(p["cpu_pct"])
+            o[2] = max(o[2], p["rss_bytes"])
 
     def process(self, pid):
         """`comm (pid)`, then its first node: an interpreter's comm (python3) names no program."""
@@ -322,6 +361,50 @@ def subscriber(rec, tid, node, index, rates, usual):
     }
 
 
+def stats(values):
+    """Mean, p50, p99 and max over the windows with a value, and how many had one."""
+    s = sorted(v for v in values if v is not None)
+    if not s:
+        return None
+    q = lambda f: s[min(len(s) - 1, int(f * len(s)))]  # noqa: E731
+    return {
+        "windows": len(s),
+        "mean": r1(sum(s) / len(s)),
+        "p50": q(0.5),
+        "p99": q(0.99),
+        "max": s[-1],
+    }
+
+
+def machine(rec):
+    """Section 1: the machine's CPU and memory, split into what the recording can name."""
+    pss = all(v is not None for v in rec.get("mem:observed_pss")) and rec.t
+    series = {k: rec.get(k) for k in ("cpu:host", "cpu:observed", "cpu:named", "cpu:rest",
+                                      "cpu:unattributed", "mem:total", "mem:used", "mem:named",
+                                      "mem:rest")}  # fmt: skip
+    series["mem:observed"] = rec.get("mem:observed_pss" if pss else "mem:observed_rss")
+    others = [
+        {"name": name, "windows": n, "cpu": stats(cpu), "rss_max": round(rss / 2**20, 1)}
+        for name, (n, cpu, rss) in rec.others.items()
+    ]
+    others.sort(key=lambda o: -((o["cpu"] or {}).get("mean") or 0) * o["windows"])
+    return {"series": series, "stats": {k: stats(v) for k, v in series.items()},
+            "mem_kind": "PSS" if pss else "RSS", "others": others[:40]}  # fmt: skip
+
+
+# What the page leaves out and the command that shows it (design 14.4, docs/usage.md).
+LEAVES_OUT = [
+    ["each message, each callback run, each publish (events recordings)",
+     "orma analyze DIR: analysis/deliveries.csv, callbacks.csv, publishes.csv, rmw_calls.csv"],
+    ["chains message by message and their deadline constraints", "orma analyze DIR --chain ...; orma deadline"],
+    ["latency histograms of each window (hists)", "orma export DIR -o OUT, or the windows file"],
+    ["every window's value of a field (this page gives the whole recording's summary)",
+     "orma export DIR -o OUT --metric processes|threads|...|host|agent"],
+    ["the events orma counted and lost per process, the system settings at start and end",
+     "orma record show DIR"],
+]  # fmt: skip
+
+
 def page_data(rec, meta):
     """The JSON the page script draws. Processes are referred to by their index."""
     pids = sorted(rec.comm, key=lambda p: -sum(v or 0 for v in rec.get(f"cpu:{p}")))
@@ -365,12 +448,6 @@ def page_data(rec, meta):
         )
     topics.sort(key=lambda t: (not t["periodic"], -len(t["dips"]), t["name"]))
     system = [
-        {"key": key, "values": rec.get(key)}
-        for key in ("host:cpu_all", "host:mem")
-        if any(v is not None for v in rec.get(key))
-    ]
-    system += [
-        {"key": "cpu", "values": rec.get("host:cpu_sum")},
         {"key": "clock", "values": rec.get("host:cpu_mhz")},
         {"key": "temp", "values": rec.get("host:temp")},
     ]
@@ -387,8 +464,13 @@ def page_data(rec, meta):
     system.append({"key": "collectd", "values": rec.get("orma:collectd")})
     started = meta["started"]
     start = (started["real_ns"] + ((rec.t0 or started["mono_ns"]) - started["mono_ns"])) / 1e9
+    options = meta.get("options") or {}
     return {"t": rec.t, "start": start, "info": info(meta), "system": system,
-            "processes": processes, "topics": topics, "dip": DIP}  # fmt: skip
+            "processes": processes, "topics": topics, "dip": DIP, "machine": machine(rec),
+            "details": rec.details.page(meta), "probes_missing": rec.details.probes_missing(meta),
+            "options": [[o, bool(options.get(o)), f] for o, f in report_detail.OPTION_FIELDS.items()],
+            "not_in_report": sorted(report_detail.NOT_IN_REPORT.items()),
+            "leaves_out": LEAVES_OUT}  # fmt: skip
 
 
 def info(meta):
@@ -407,6 +489,7 @@ def info(meta):
         "events": sum(c["events"] for c in counts),
         "lost": sum(c["lost"] for c in counts),
         "missing": sorted({m["point"] for m in meta["probes_missing"]}),
+        "proto": ".".join(map(str, meta.get("proto") or [])) or "1.19 or older",
     }
 
 

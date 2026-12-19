@@ -399,10 +399,33 @@ orma report <directory> [-o report.html]
   - 요약 끝의 `tail context`는 표마다 가장 나쁜 entity의 max를 같은 정보와 함께 한 줄로 출력한다.
   - 장비 상태는 window 단위 값이다.
 - `analyze --chain`은 이벤트 기록에서 그 chain을 다시 재어 `analysis/chains.csv`에 기록한다. 형식은 7절과 같고, 기록 시 chain을 지정하지 않았어도 된다.
-- `report`는 기록 하나를 HTML 파일 한 개로 출력한다. 기본 위치는 `<directory>/report.html`이다. 위에서부터 시스템 리소스(호스트 전체 CPU, 메모리 사용률, 관측 프로세스 CPU 합, 클럭, 온도, GPU, `/dev/shm` 할당 크기, 디스크, 네트워크)의 시계열, 프로세스별 CPU 히트맵, 토픽별 발행 빈도 히트맵(평소 빈도 대비 떨어진 구간 표시), 토픽 표 순서다. 토픽을 누르면 그 토픽의 빈도와 발행 노드의 프로세스 CPU, 발행 콜백의 실행 시간과 빈도, 그 노드의 입력 토픽 빈도를 같은 시간축에 보인다. 외부 파일 없이 브라우저로 열린다.
-  - 시스템 리소스에는 interface의 drop과 error 합, UDP `RcvbufErrors`와 `InErrors`의 window별 증가분도 있다. UDP로 받는 DDS(Cyclone DDS, 다른 호스트의 Fast DDS)에서 수신 버퍼가 넘치면 `RcvbufErrors`가 오른다.
-  - 프로세스 CPU 아래에 프로세스별 메모리 그래프가 있다. PSS를 기록했으면(`--pss`) PSS, 아니면 RSS다.
-  - 토픽 패널에는 메시지 크기(`--bandwidth`로 기록했을 때)와, 구독마다 window별 수신/발행 비율과 기록 전체의 수신/발행(`orma topic loss`의 `since start %`와 같은 규칙)이 있다. 이 비율도 전송 손실과 history 넘침을 합친 값이다. `--loss`로 기록했으면 구독 패널에 전송 중 손실과 history에서 밀려난 수가 따로 나온다. DDS마다 셀 수 있는 값은 [instrumentation.md](instrumentation.md) 5.6에 있다.
+- `report`는 기록 하나를 HTML 파일 한 개로 출력한다. 기본 위치는 `<directory>/report.html`이다. 외부 파일 없이 브라우저로 열린다. 절은 다음 순서다.
+  1. 머신 전체. 호스트 전체 CPU를 관측한 프로세스, 이름이 붙은 다른 프로세스, 나머지 프로세스, 어느 프로세스에도 들지 않은 CPU로 나눈 그래프와, 메모리 사용량(전체 - available, GiB와 %)을 같은 방식으로 나눈 그래프다. 각 값의 평균, p50, p99, max 표와, 다른 프로세스 표(창마다 CPU가 가장 많은 8개와 메모리가 가장 큰 8개, `comm`과 pid만 기록한다)가 있다. 그 아래 클럭, 온도, GPU, `/dev/shm`, 디스크, 네트워크, interface의 drop과 error, UDP `RcvbufErrors`와 `InErrors`의 시계열이 있다.
+  2. 프로세스별 CPU 히트맵과 메모리 그래프. PSS를 기록했으면(`--pss`) PSS, 아니면 RSS다. RSS는 공유 page를 프로세스마다 세므로 합이 사용량보다 클 수 있다.
+  3. 토픽별 발행 빈도 히트맵(평소 빈도 대비 떨어진 구간 표시).
+  4. 토픽 표. 토픽을 누르면 그 토픽의 빈도, 발행 노드의 프로세스 CPU, 발행 콜백의 실행 시간과 빈도, 입력 토픽 빈도, 메시지 크기(`--bandwidth`), 구독마다 수신/발행 비율, 기록 전체의 수신/발행(`orma topic loss`의 `since start %`와 같은 규칙), `--loss`로 기록했으면 전송 중 손실과 history에서 밀려난 수를 같은 시간축에 보인다. DDS마다 셀 수 있는 값은 [instrumentation.md](instrumentation.md) 5.6에 있다.
+  5. 값이 없는 것과 그 이유. 찾지 못한 수집 지점(`probes_missing`)과 이유, 선택 수집 옵션마다 이 기록에서 켜졌는지와 그 옵션이 채우는 필드다.
+  6. 모든 필드의 요약. 창 기록의 모든 필드를 entity마다 접힌 표로 보인다. 숫자는 값이 있는 창 수, 평균, p50, p99, max다. 어느 창에도 값이 없던 필드는 이유와 함께 절 끝에 있다(옵션이 꺼짐, 수집 지점이 없음, 기록한 orma의 프로토콜에 그 필드가 없음, 그 장비나 프로그램에만 있는 값, 또는 기록이 이유를 말하지 않음).
+  7. 이 보고서에 없는 것과 그것을 보는 명령(`orma analyze`, `orma export`, `orma record show`).
+  - 값이 없는 칸은 0으로 세지 않고 비운다. 예를 들어 CPU 값이 없는 프로세스가 하나라도 있는 창에서는 관측한 프로세스의 CPU 합도 비운다.
+
+보고서와 기록에 들어가는 값:
+
+| 값 | 수집 | 창 기록(`windows.jsonl`) | 보고서 |
+| --- | --- | --- | --- |
+| 호스트 CPU, 메모리, 디스크, 네트워크, 온도, 클럭, GPU | 늘 | 있다 | 1절 그래프, 6절 |
+| 관측하지 않은 프로세스의 CPU와 RSS(상위 8+8, 나머지 합, 귀속 없는 CPU) | 늘 | 있다(`other_processes`) | 1절, 6절 |
+| 관측한 프로세스의 CPU, RSS(`RssAnon`, `RssFile`, `RssShmem` 포함) | 늘 | 있다 | 2절, 6절 |
+| 관측한 프로세스의 PSS | `--pss` | 있다 | 2절, 6절 |
+| 스레드, 노드, executor, 콜백, 흐름, span, chain | 늘(chain은 `--chain`) | 있다 | 4절 일부, 6절 |
+| 토픽의 발행 빈도, hop, 구독의 수신 빈도, `lost` | 늘 | 있다 | 3, 4절, 6절 |
+| 메시지 크기(`bw_bps`) | `--bandwidth`, uprobe 방식만 | 있다 | 4절, 6절 |
+| `seq_lost`, `transport_lost`, `history_evicted` | `--loss` | 있다 | 4절, 6절 |
+| rmw 호출 시간, DDS write 시간 | `--rmw`, `--dds` | 있다 | 6절 |
+| CUDA, futex, 콜백 안 CPU, 콜백별 할당 | `--gpu`, `--futex`, `--sched`, `--malloc` | 있다 | 6절 |
+| 창별 지연 히스토그램 | 늘 | 있다(`hists`) | 없다. `orma export` |
+| 메시지 하나, 콜백 실행 한 번 | 이벤트 기록(`--kind events`) | 이벤트 파일 | 없다. `orma analyze` |
+
 - `export`는 `windows.jsonl`을 CSV로 변환하고 `meta.json`을 복사한다. `--metric`으로 `processes`, `threads`, `nodes`, `executors`, `callbacks`, `topics`, `subscriptions`, `flows`, `spans`, `chains`, `host`, `agent` 중에서 고르고, 생략하면 전부 내보낸다.
   - `host`의 id는 `cpu:<n>`, `thermal:<zone>`, `throttle:<name>`, `net:<interface>`, `udp`, `gpu:<index>`, `memory`, `shm`, `shm:<소유자>`다. `memory`는 `/proc/meminfo`의 값(`shmem_bytes` 포함), `shm`은 `/dev/shm` 전체, `shm:<소유자>`는 `orma top`의 `shm` 표의 행이다.
   - `processes`에는 `rss_bytes`를 나눈 `rss_anon_bytes`, `rss_file_bytes`, `rss_shmem_bytes`(`/proc/<pid>/status`의 `RssAnon`, `RssFile`, `RssShmem`)가 있다. `rss_shmem_bytes`는 그 프로세스가 매핑해 접근한 공유 메모리 page다. 여러 프로세스가 같은 segment를 매핑하면 각 프로세스에 모두 들어간다.
