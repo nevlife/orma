@@ -1444,6 +1444,42 @@ fn live_model_takes_callback_times_from_aggregates() {
     assert!(w.hists.unwrap().contains_key(&c.id));
 }
 
+/// The window a process exits in does not repeat its last memory reading.
+#[test]
+fn an_exited_process_has_no_memory() {
+    let mut child = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let mut m = Model::live();
+    let row = Aggregate {
+        pid,
+        tid: pid,
+        kind: ORMA_AGG_CALLBACK,
+        src: ORMA_SRC_ROS,
+        entry: 0,
+        key: 0x55,
+        count: 1,
+        sum: MS,
+        max: MS,
+        hist: vec![0; orma_common::BUCKETS],
+    };
+    m.aggregates(Method::Preload, &[row]);
+    let w = m.window(T0 + W, T0 + W + REAL, W, true);
+    let p = w.processes.iter().find(|p| p.pid == pid).unwrap();
+    assert!(!p.exited && p.rss_bytes.is_some());
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let w = m.window(T0 + 2 * W, T0 + 2 * W + REAL, W, true);
+    let p = w.processes.iter().find(|p| p.pid == pid).unwrap();
+    assert!(p.exited);
+    assert_eq!(
+        (p.rss_bytes, p.rss_anon_bytes, p.pss_bytes),
+        (None, None, None)
+    );
+}
+
 #[inline(never)]
 fn a_function_to_name() -> u64 {
     std::hint::black_box(7)

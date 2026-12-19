@@ -537,3 +537,35 @@ fn a_damaged_ring_stops_that_file_only() {
     c.until(|m| matches!(m, ServerMessage::EventLine(l) if l.kind == "shm_corrupt"));
     until(|| !armed(&shm));
 }
+
+/// A second orma-collectd of the same user finds the file held by the first: it says so in each
+/// window and recording, instead of recording empty windows silently.
+#[test]
+fn a_file_another_reader_holds_is_named_in_the_windows_and_the_recording() {
+    let dir = scratch("held");
+    let shm = writer(&dir);
+    let first = Server::start(&dir, config(&dir));
+    let mut a = first.client("orma");
+    a.request(ClientOp::Subscribe {
+        streams: vec![Stream::Window],
+    })
+    .unwrap();
+    until(|| armed(&shm));
+    let other = scratch("held_second");
+    let second = Server::start(
+        &other,
+        orma_collectd::server::Config {
+            shm_dir: dir.join("shm"),
+            ..config(&other)
+        },
+    );
+    let mut b = second.client("orma");
+    b.request(ClientOp::Subscribe {
+        streams: vec![Stream::Window],
+    })
+    .unwrap();
+    let (_, rec) = b.start(pid_only(&other.join("rec"), RecordMethod::Preload));
+    let held = |m: &ProbeMissing| m.pid == Some(std::process::id()) && m.point == "shm_reader";
+    b.until(|m| matches!(m, ServerMessage::Window(w) if w.agent.probes_missing.iter().any(held)));
+    until(|| meta(&rec).probes_missing.iter().any(held));
+}

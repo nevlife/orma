@@ -86,6 +86,7 @@ table.sum td, table.sum th { padding: 2px 8px; font-size: 13px; }
 <span class="k" style="background:#fb8c00"></span>50% 미만
 <span class="k" style="background:#d50000"></span>발행 없음
 <span class="k" style="background:repeating-linear-gradient(45deg,#fff 0 3px,#000 3px 4px)"></span>첫 발행 전
+<span class="k" style="background:#90caf9"></span>발행 process 없음(중앙값에 넣지 않는다)
 | 가끔 발행하는 topic: <span class="k" style="background:#222"></span>발행 있음 <span class="k" style="background:#fff"></span>발행 없음</div>
 <div class="heatwrap" id="topicwrap"><div id="topicheat" class="heat"></div></div></section>
 
@@ -258,11 +259,11 @@ function cpuColor(v) {
   if (v == null) return null;
   return v < 5 ? "#ffffff" : v < 25 ? "#bdbdbd" : v < 50 ? "#616161" : v < 75 ? "#fdd835" : v < 100 ? "#fb8c00" : "#d50000";
 }
-const STATE = { "-1": null, 0: "#bdbdbd", 1: "#fdd835", 2: "#fb8c00", 3: "#d50000", 4: "#222222", 5: "#ffffff" };
-const STATE_NAME = { "-1": "첫 발행 전", 0: "중앙값의 90% 이상", 1: "중앙값의 90% 미만", 2: "중앙값의 50% 미만", 3: "발행 없음", 4: "발행 있음 (가끔 발행하는 topic)", 5: "발행 없음 (가끔 발행하는 topic)" };
+const STATE = { "-1": null, 0: "#bdbdbd", 1: "#fdd835", 2: "#fb8c00", 3: "#d50000", 4: "#222222", 5: "#ffffff", 6: "#90caf9" };
+const STATE_NAME = { "-1": "첫 발행 전", 0: "중앙값의 90% 이상", 1: "중앙값의 90% 미만", 2: "중앙값의 50% 미만", 3: "발행 없음", 4: "발행 있음 (가끔 발행하는 topic)", 5: "발행 없음 (가끔 발행하는 topic)", 6: "발행 node의 process가 없음 (끝났거나 아직 시작 전)" };
 const VERDICT = { "-1": null, 0: "#bdbdbd", 1: "#ffffff", 2: "#fb8c00", 3: "#000000", 4: "#d50000" };
 const VERDICT_NAME = { "-1": "값 없음", 0: "정상: 수신 topic Hz = 발행 topic Hz", 1: "발행이 적음: 발행 topic Hz < 중앙값의 50%",
-  2: "밀림: 수신 topic Hz < 발행의 50%, lost 0개", 3: "몰림: 수신 topic Hz > 발행의 1.5배", 4: "버려짐: lost 1개 이상인 1 s 구간이 2개 이상 연속" };
+  2: "밀림: 수신 topic Hz < 발행의 50%, lost 0개 (구독의 첫 창은 판정하지 않는다)", 3: "몰림: 수신 topic Hz > 발행의 1.5배", 4: "버려짐: lost 1개 이상인 1 s 구간이 2개 이상 연속" };
 const VKEY = [0, 1, 2, 3, 4].map(k => `<span class="k" style="background:${VERDICT[k]}"></span>${VERDICT_NAME[k]}`).join("<br>");
 function swatch(col) { return `<span class="sw" style="background:${col == null ? "repeating-linear-gradient(45deg,#fff 0 3px,#555 3px 4px)" : col}"></span>`; }
 

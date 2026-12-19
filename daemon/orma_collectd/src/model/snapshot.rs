@@ -116,7 +116,9 @@ impl Model {
             let st = self.procs[&pid].starttime;
             let stat = self.kept.read(pid, 0, "stat").and_then(procfs::parse_stat);
             if stat.is_none_or(|s| s.starttime() != st) {
-                self.procs.get_mut(&pid).expect("listed").exited = true;
+                // An exited process holds no memory: its last reading is not repeated.
+                let p = self.procs.get_mut(&pid).expect("listed");
+                (p.exited, p.rss, p.pss) = (true, None, None);
                 self.kept.retain(pid, None);
                 continue;
             }

@@ -845,6 +845,10 @@ impl Core {
                     let text = format!("{}: {reason}", path.display());
                     self.event_line(Level::Warn, "shm_rejected", text, Vec::new());
                 }
+                Change::Held { pid, path } => {
+                    let text = format!("process {pid}, {}: {HELD}", path.display());
+                    self.event_line(Level::Warn, "shm_held", text, Vec::new());
+                }
             }
         }
         self.refresh();
@@ -965,7 +969,7 @@ impl Core {
         for (event, id) in new_missing {
             self.missing_line(event, id);
         }
-        let missing: Vec<ProbeMissing> = self
+        let mut missing: Vec<ProbeMissing> = self
             .shm
             .files
             .values()
@@ -978,6 +982,12 @@ impl Core {
                 })
             })
             .collect();
+        missing.extend(self.shm.held.iter().map(|(path, &pid)| ProbeMissing {
+            pid: Some(pid),
+            method: Method::Preload,
+            point: "shm_reader".into(),
+            reason: format!("{}: {HELD}", path.display()),
+        }));
         for r in &mut self.active {
             let mine: Vec<ProbeMissing> = missing
                 .iter()
@@ -1858,6 +1868,10 @@ impl Core {
         }
     }
 }
+
+/// Why a held shared memory file leaves its process's values empty (design 20.17.4).
+const HELD: &str = "another orma-collectd of this user reads this file, so this one gets none of \
+                    the process's records";
 
 /// `--bandwidth` reads the serialized size with uprobes only (design 13.7): a process recorded
 /// another way has no `bw_bps`, and the window says why.

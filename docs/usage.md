@@ -380,6 +380,7 @@ orma-20261008-153012/
 - `interference`: 기록 시작부터 끝까지 늘어난 커널 counter다. CPU별 interrupt(`LOC`, `RES`, `CAL`, `TLB`, device interrupt 합 `dev`)와 softirq, vmstat의 reclaim, compaction, major fault, TLB flush, PSI, steal, 대상 스레드별 minor fault와 major fault, 실행 시간과 대기 시간을 담는다.
 - `realtime_steps`: 기록 중에 CLOCK_REALTIME이 점프한 시각이다. 그 근처의 `header.stamp` 나이와 timestamp matching은 신뢰하지 않는다.
 - `probe_changes`: ormad가 probe를 부착하거나 해제한 구간이다. 그동안 커널이 코드를 고치고 TLB를 비우므로, 그 구간의 tail은 orma가 만든 것으로 본다.
+- `probes_missing`의 `shm_reader`: 같은 사용자의 다른 orma-collectd(다른 `XDG_RUNTIME_DIR`)가 그 프로세스의 공유 메모리 파일을 읽고 있어, 이 기록에는 그 프로세스의 값이 없다. 한 사용자에 orma-collectd 하나를 쓴다.
 - `proto`: 기록한 orma-collectd의 프로토콜 버전이다. 1.20 전의 기록에는 없다. 보고서는 이것으로 기록에 없을 수 있는 필드를 가린다.
 
 `event_lines.jsonl`은 기록하는 동안 orma-collectd와 ormad가 클라이언트에 보낸 알림(다른 기록의 종료, 수집 지점 없음, chain 경보 등)이다. 한 줄이 JSON 하나이고, `orma record show`와 보고서 5절에 나온다. 그 기록 자신의 종료 알림은 파일을 닫은 뒤에 나가므로 들어 있지 않다. 1.20 전의 기록에는 이 파일이 없고, 그래도 열린다.
@@ -411,6 +412,8 @@ orma report <directory> [-o report.html]
   5. 값이 없는 것과 그 이유. 찾지 못한 수집 지점(`probes_missing`)과 이유, 선택 수집 옵션마다 이 기록에서 켜졌는지와 그 옵션이 채우는 필드다.
   6. 모든 필드의 요약. 창 기록의 모든 필드를 entity마다 접힌 표로 보인다. 숫자는 값이 있는 창 수, 평균, p50, p99, max다. 어느 창에도 값이 없던 필드는 이유와 함께 절 끝에 있다(옵션이 꺼짐, 수집 지점이 없음, 기록한 orma의 프로토콜에 그 필드가 없음, 그 장비나 프로그램에만 있는 값, 또는 기록이 이유를 말하지 않음).
   7. 이 보고서에 없는 것과 그것을 보는 명령(`orma analyze`, `orma export`, `orma record show`).
+  - 발행 노드의 프로세스가 끝난 뒤의 창은 3절에서 따로 칠하고(발행 process 없음), 평소 빈도와 빈도 저하는 발행자가 살아 있던 창으로만 판단한다. 기록 중에 시작한 구독은 시작한 창을 판정하지 않는다.
+  - 프로세스가 끝난 창부터 그 프로세스의 메모리 값은 비어 있다.
   - 값이 없는 칸은 0으로 세지 않고 비운다. 예를 들어 CPU 값이 없는 프로세스가 하나라도 있는 창에서는 관측한 프로세스의 CPU 합도 비운다.
 
 보고서와 기록에 들어가는 값:

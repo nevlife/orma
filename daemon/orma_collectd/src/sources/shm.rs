@@ -128,8 +128,10 @@ unsafe impl Send for ShmFile {}
 
 enum Open {
     File(Box<ShmFile>),
-    /// Not ready yet, or another reader holds it: try again at the next scan.
+    /// Not ready yet: try again at the next scan.
     Later,
+    /// Another reader, another orma-collectd of this user, holds it.
+    Held,
     Dead,
     Bad(String),
 }
@@ -188,7 +190,7 @@ impl ShmFile {
             return Ok(Open::Bad(format!("header says {}.{}", h.pid, h.starttime)));
         }
         if lock_probe(&file, libc::F_WRLCK, ORMA_LOCK_READER, libc::F_OFD_SETLK).is_err() {
-            return Ok(Open::Later);
+            return Ok(Open::Held);
         }
         // SAFETY: a shared mapping of the whole file, which keeps its size; unmapped in Drop.
         let map = unsafe {
@@ -606,6 +608,11 @@ pub enum Change {
         path: PathBuf,
         reason: String,
     },
+    /// Another reader holds the file: the process's records go to that reader, not this one.
+    Held {
+        pid: u32,
+        path: PathBuf,
+    },
 }
 
 /// Every shim file of this user in one directory.
@@ -614,6 +621,8 @@ pub struct Shm {
     uid: u32,
     pub files: BTreeMap<PathBuf, ShmFile>,
     rejected: BTreeMap<PathBuf, String>,
+    /// The files another reader holds, by path: their writer's pid.
+    pub held: BTreeMap<PathBuf, u32>,
 }
 
 impl Shm {
@@ -623,6 +632,7 @@ impl Shm {
             uid,
             files: BTreeMap::new(),
             rejected: BTreeMap::new(),
+            held: BTreeMap::new(),
         }
     }
 
@@ -668,6 +678,11 @@ impl Shm {
                     changes.push(Change::Opened { pid, starttime });
                 }
                 Ok(Open::Later) => {}
+                Ok(Open::Held) => {
+                    if self.held.insert(path.clone(), pid).is_none() {
+                        changes.push(Change::Held { pid, path });
+                    }
+                }
                 Ok(Open::Dead) => {
                     let _ = std::fs::remove_file(&path);
                 }
@@ -686,6 +701,9 @@ impl Shm {
             }
         }
         self.rejected.retain(|p, _| p.exists());
+        let files = &self.files;
+        self.held
+            .retain(|p, _| p.exists() && !files.contains_key(p));
         changes
     }
 

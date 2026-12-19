@@ -229,3 +229,21 @@ def test_the_recordings_event_lines_are_on_the_page_and_an_old_recording_opens(t
     }
     (tmp_path / "event_lines.jsonl").write_text(json.dumps(line) + "\n" + '{"t_real')
     assert page()["event_lines"] == [[5.0, "warn", "record_limit", "ended"]]
+
+
+def test_a_publisher_that_exits_makes_no_dip_and_keeps_the_topic_periodic():
+    rates = [10.0] * 6 + [0.0] * 10
+    live = [True] * 6 + [False] * 10
+    median, periodic, states, dips = report.topic_states(rates, live)
+    assert (median, periodic, dips) == (10.0, True, [])
+    assert states[6:] == [report.GONE] * 10
+    # Without knowing the publisher left, the same rates read as an occasional topic.
+    assert report.topic_states(rates)[1] is False
+
+
+def test_a_subscription_is_not_judged_in_its_first_window():
+    published = [10.0, 10.0, 10.0, 10.0]
+    received = [None, 3.0, 10.0, 10.0]
+    assert report.verdicts(published, received, [0, 0, 0, 0], 10.0) == [
+        report.NONE, report.NONE, report.NORMAL, report.NORMAL,
+    ]  # fmt: skip

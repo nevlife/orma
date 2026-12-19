@@ -102,6 +102,7 @@ class Recording:
             node = norm(n["id"])
             self.node[node], self.node_pid[node] = n["fqn"], n["pid"]
             self.put(f"ncpu:{node}", n.get("cpu_pct"))
+        alive = {p["pid"] for p in w["processes"] if not p.get("exited")}
         for t in w["topics"]:
             if view.INFRA_TOPICS.fullmatch(t["name"]):
                 continue
@@ -111,6 +112,8 @@ class Recording:
                 owner = p["publisher"]
                 self.publisher_qos[t["id"], norm(owner)] = view.publisher_qos(t, owner)
             self.put(f"hz:{t['id']}", t["pub_hz"])
+            pubs = t["publishers"]  # none listed: publishers orma does not see, taken as alive
+            self.put(f"live:{t['id']}", not pubs or any(view.pid_of(p) in alive for p in pubs))
             warning = view.segment_warning(w, t)
             if warning:
                 self.segment_warning[t["id"]] = warning
@@ -239,32 +242,40 @@ class Recording:
         return sorted({i for n, i, o in self.flows if n == node and o == topic})
 
 
-def topic_states(rates):
+GONE = 6  # no publisher of the topic was alive in the window
+
+
+def topic_states(rates, live=None):
     """Per window: -1 before the first publish, 0 normal, 1 under 90%, 2 under half, 3 none of
-    the topic's usual rate; 4 published, 5 silent for an event topic. A topic slower than a few per second
-    is judged on the mean over several windows, as one second holds one message or none.
+    the topic's usual rate; 4 published, 5 silent for an event topic; 6 no publisher alive.
+    A topic slower than a few per second is judged on the mean over several windows, as one
+    second holds one message or none. The usual rate comes from windows with a live publisher
+    only, so a publisher that exits makes no dip and does not make the topic occasional.
     Returns the median the states compare against, whether the topic is periodic, the states
     and the dip windows."""
-    known = sorted(v for v in rates if v)
+    live = live or [True] * len(rates)
+    known = sorted(v for v, up in zip(rates, live) if v and up)
     if not known:
         return None, False, [], []
-    first = next(i for i, v in enumerate(rates) if v)
-    live = rates[first:]
-    periodic = len(known) >= PERIODIC * len(live)
+    first = next(i for i, (v, up) in enumerate(zip(rates, live)) if v and up)
+    alive = [i for i in range(first, len(rates)) if live[i]]
+    periodic = len(known) >= PERIODIC * len(alive)
     median = known[len(known) // 2]
+    states = [-1] * first + [GONE] * (len(rates) - first)
     if not periodic:
-        return median, False, [-1] * first + [4 if v else 5 for v in live], []
-    mean = sum(v or 0 for v in live) / len(live)
+        for i in alive:
+            states[i] = 4 if rates[i] else 5
+        return median, False, states, []
+    values = [rates[i] or 0 for i in alive]
+    mean = sum(values) / len(values)
     span = max(1, min(30, int(3 / mean) + 1)) if mean else 1
     smooth = [
-        sum(v or 0 for v in live[max(0, i - span + 1) : i + 1]) / min(span, i + 1)
-        for i in range(len(live))
+        sum(values[max(0, k - span + 1) : k + 1]) / min(span, k + 1) for k in range(len(values))
     ]
     level = sorted(smooth)[len(smooth) // 2]
-    states = [-1] * first
-    for v in smooth:
-        states.append(3 if v == 0 else 2 if v < DIP * level else 1 if v < 0.9 * level else 0)
-    return level, True, states, [i for i, st in enumerate(states) if st >= 2]
+    for i, v in zip(alive, smooth):
+        states[i] = 3 if v == 0 else 2 if v < DIP * level else 1 if v < 0.9 * level else 0
+    return level, True, states, [i for i, st in enumerate(states) if st in (2, 3)]
 
 
 def verdicts(published, received, lost, usual):
@@ -277,7 +288,8 @@ def verdicts(published, received, lost, usual):
 
     out = []
     for i, (p, r) in enumerate(zip(published, received)):
-        if p is None or r is None:
+        # A subscription that appears during the recording began partway into its first window.
+        if p is None or r is None or (i > 0 and received[i - 1] is None):
             out.append(NONE)
         elif usual and p < DIP * usual:
             out.append(FEWER)
@@ -439,7 +451,7 @@ def page_data(rec, meta, lines=None):
     topics = []
     for tid, name in rec.topic.items():
         rates = rec.get(f"hz:{tid}")
-        median, periodic, states, dipped = topic_states(rates)
+        median, periodic, states, dipped = topic_states(rates, rec.get(f"live:{tid}"))
         if not median:
             continue
         usual = median if periodic else None
