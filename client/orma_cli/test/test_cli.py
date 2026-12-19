@@ -899,3 +899,24 @@ def test_topic_info(fake, env, capsys):
         f"  {cli.view.owner_label(json.loads((GOLDEN / 'server' / 'window.json').read_text()), 'n:4021:771234:5581e0a0')}  qos -",
     ]
     assert main(["topic", "info", "/none"]) == 1
+
+
+def test_help_texts_cite_no_design_section():
+    """The help is public; the design document and its section numbers are not."""
+    import argparse
+    import re
+
+    texts = []
+
+    def walk(p):
+        texts.append(p.description or "")
+        for a in p._actions:
+            texts.append(a.help or "")
+            if isinstance(a, argparse._SubParsersAction):
+                texts.extend(c.help or "" for c in a._choices_actions)
+                for sub in a.choices.values():
+                    walk(sub)
+
+    walk(cli.parser())
+    cited = [t for t in texts if "design" in t or re.search(r"\b\d+\.\d+ interval", t)]
+    assert not cited

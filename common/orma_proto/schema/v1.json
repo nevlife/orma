@@ -134,7 +134,7 @@
       "type": "object"
     },
     "Attach": {
-      "description": "`node`, `topic` and `exclude` are regular expressions over whole names (design 14.3). In\n`state`, `pids` also holds the processes they matched. Proto 1.5.",
+      "description": "`node`, `topic` and `exclude` are regular expressions over whole names. In\n`state`, `pids` also holds the processes they matched. Proto 1.5.",
       "properties": {
         "all": {
           "default": false,
@@ -180,7 +180,7 @@
             "type": "integer"
           },
           "default": {},
-          "description": "Thread id to the address of its slot's `cur_cb` (design 15.2), host ids.",
+          "description": "Thread id to the address of its slot's `cur_cb`, host ids.",
           "type": "object"
         }
       },
@@ -242,7 +242,7 @@
               "type": "null"
             }
           ],
-          "description": "Proto 1.8 (design 20.1)."
+          "description": "Proto 1.8."
         },
         "dispatch": {
           "anyOf": [
@@ -278,7 +278,7 @@
           ]
         },
         "futex_mean_ns": {
-          "description": "Mean futex wait per run. Proto 1.8 (design 20.4).",
+          "description": "Mean futex wait per run. Proto 1.8.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -367,7 +367,7 @@
       "type": "string"
     },
     "Chain": {
-      "description": "One configured chain (design 20.6). `steps[k]` is the time from the source's publish to\nthe publish on `topics[k + 1]`; the last is `e2e`. `broken` counts the publishes on a\nlater topic that did not reach the source.",
+      "description": "One configured chain. `steps[k]` is the time from the source's publish to\nthe publish on `topics[k + 1]`; the last is `e2e`. `broken` counts the publishes on a\nlater topic that did not reach the source.",
       "properties": {
         "broken": {
           "format": "uint64",
@@ -504,7 +504,7 @@
               "type": "null"
             }
           ],
-          "description": "Early deadline miss detection (design 20.14). Proto 1.16."
+          "description": "Early deadline miss detection. Proto 1.16."
         },
         "mode": {
           "$ref": "#/$defs/ChainMode"
@@ -875,7 +875,7 @@
           ]
         },
         "chains": {
-          "description": "Replaces the chains measured end to end (design 20.6). Proto 1.8.",
+          "description": "Replaces the chains measured end to end. Proto 1.8.",
           "items": {
             "$ref": "#/$defs/ChainSpec"
           },
@@ -885,7 +885,7 @@
           ]
         },
         "dds": {
-          "description": "DDS write calls (design 20.2). Proto 1.8.",
+          "description": "DDS write calls. Proto 1.8.",
           "type": [
             "boolean",
             "null"
@@ -902,21 +902,21 @@
           ]
         },
         "futex": {
-          "description": "Futex waits of the selected threads (design 20.4). Proto 1.8.",
+          "description": "Futex waits of the selected threads. Proto 1.8.",
           "type": [
             "boolean",
             "null"
           ]
         },
         "gpu": {
-          "description": "CUDA driver calls (design 20.1). Proto 1.8.",
+          "description": "CUDA driver calls. Proto 1.8.",
           "type": [
             "boolean",
             "null"
           ]
         },
         "latest_nodes": {
-          "description": "Regular expressions over node names whose outputs link to their latest inputs\n(design 20.7). Proto 1.8.",
+          "description": "Regular expressions over node names whose outputs link to their latest inputs.\nProto 1.8.",
           "items": {
             "type": "string"
           },
@@ -926,7 +926,7 @@
           ]
         },
         "loss": {
-          "description": "Fast DDS reader losses (design 20.15). Proto 1.19.",
+          "description": "Fast DDS reader losses. Proto 1.19.",
           "type": [
             "boolean",
             "null"
@@ -946,7 +946,7 @@
           ]
         },
         "rmw": {
-          "description": "rmw publish and take calls (design 20.13). Proto 1.14.",
+          "description": "rmw publish and take calls. Proto 1.14.",
           "type": [
             "boolean",
             "null"
@@ -969,7 +969,7 @@
       "type": "object"
     },
     "CopyKind": {
-      "description": "The memory a CUDA copy touched (design 20.1.1).",
+      "description": "The memory a CUDA copy touched.",
       "enum": [
         "pageable",
         "pinned",
@@ -1211,7 +1211,7 @@
       "type": "string"
     },
     "DevShm": {
-      "description": "The files of `/dev/shm` at the window's end (design 20.3). `bytes` is their size,\n`allocated_bytes` the pages they hold (`st_blocks`); a segment mapped but not written\nholds fewer. At most 4096 files are looked at; `truncated` says there were\nmore.",
+      "description": "The files of `/dev/shm` at the window's end. `bytes` is their size,\n`allocated_bytes` the pages they hold (`st_blocks`); a segment mapped but not written\nholds fewer. At most 4096 files are looked at; `truncated` says there were\nmore.",
       "properties": {
         "allocated_bytes": {
           "format": "uint64",
@@ -1873,7 +1873,7 @@
           "type": "array"
         },
         "engines": {
-          "description": "A Jetson's fixed-function engines (design 20.3). Proto 1.13.",
+          "description": "A Jetson's fixed-function engines. Proto 1.13.",
           "items": {
             "$ref": "#/$defs/Engine"
           },
@@ -1911,7 +1911,7 @@
               "type": "null"
             }
           ],
-          "description": "Proto 1.20 (design 20.17.6); recordings from before read null."
+          "description": "Proto 1.20; recordings from before read null."
         },
         "thermal": {
           "items": {
@@ -1979,7 +1979,7 @@
       "type": "object"
     },
     "Interference": {
-      "description": "Kernel counters over a recording, end minus start (design 14.9). Per CPU vectors are\nindexed by CPU number.",
+      "description": "Kernel counters over a recording, end minus start. Per CPU vectors are\nindexed by CPU number.",
       "properties": {
         "interrupts": {
           "additionalProperties": {
@@ -2706,7 +2706,7 @@
           "type": "object"
         },
         {
-          "description": "ormad's items of design 6.7 over `duration_s`, answered with a `selfcheck` reply.\n`pids` is orma-collectd's selection; empty: every process.",
+          "description": "ormad's selfcheck items over `duration_s`, answered with a `selfcheck` reply.\n`pids` is orma-collectd's selection; empty: every process.",
           "properties": {
             "duration_s": {
               "format": "double",
@@ -2855,7 +2855,7 @@
               "type": "null"
             }
           ],
-          "description": "ormad's own CPU over the window and its RSS (design 6.8). Proto 1.4."
+          "description": "ormad's own CPU over the window and its RSS. Proto 1.4."
         },
         "window_ns": {
           "format": "uint64",
@@ -3065,7 +3065,7 @@
       "type": "string"
     },
     "ProbeChange": {
-      "description": "One program attached to or detached from the points of one file (design 6.8): the\nkernel patched code and flushed TLBs on the CPUs then, monotonic ns.",
+      "description": "One program attached to or detached from the points of one file: the\nkernel patched code and flushed TLBs on the CPUs then, monotonic ns.",
       "properties": {
         "attach": {
           "type": "boolean"
@@ -3162,7 +3162,7 @@
           "type": "number"
         },
         "copies": {
-          "description": "The copies by the memory they touched, the kinds that had one (design 20.1.1).\nProto 1.12.",
+          "description": "The copies by the memory they touched, the kinds that had one.\nProto 1.12.",
           "items": {
             "$ref": "#/$defs/CudaCopies"
           },
@@ -3258,7 +3258,7 @@
               "type": "null"
             }
           ],
-          "description": "Proto 1.8 (design 20.1)."
+          "description": "Proto 1.8."
         },
         "exited": {
           "type": "boolean"
@@ -3272,7 +3272,7 @@
               "type": "null"
             }
           ],
-          "description": "Null without Fast DDS in the process, or where orma-collectd may not read its maps.\nProto 1.20 (design 20.16.5)."
+          "description": "Null without Fast DDS in the process, or where orma-collectd may not read its maps.\nProto 1.20."
         },
         "flux_gpu_wedged": {
           "description": "The `CUresult` that wedged the process's GPU (`flux_trace_gpu_wedged`); its GPU\nchannels refuse claims, loans and takes from then on. Proto 1.7.",
@@ -3333,7 +3333,7 @@
               "type": "null"
             }
           ],
-          "description": "`LD_PRELOAD` processes only (design 13.2)."
+          "description": "`LD_PRELOAD` processes only."
         },
         "pid": {
           "format": "uint32",
@@ -3707,7 +3707,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "The host's settings that change what a measurement means, read at the start and at\nthe end; an unreadable one is left out (design 14.9). Proto 1.7.",
+          "description": "The host's settings that change what a measurement means, read at the start and at\nthe end; an unreadable one is left out. Proto 1.7.",
           "type": "object"
         }
       },
@@ -3741,7 +3741,7 @@
       "type": "string"
     },
     "RecordOptions": {
-      "description": "The options of design 14.3, one field each. An absent field takes the default there.",
+      "description": "The `orma record` options, one field each. An absent field takes orma-collectd's default.",
       "properties": {
         "bandwidth": {
           "type": [
@@ -4149,7 +4149,7 @@
       "type": "object"
     },
     "Select": {
-      "description": "`node`, `topic` and `exclude` are regular expressions over whole names (design 14.3). In\n`state`, `pids` also holds the processes they matched. Proto 1.5.",
+      "description": "`node`, `topic` and `exclude` are regular expressions over whole names. In\n`state`, `pids` also holds the processes they matched. Proto 1.5.",
       "properties": {
         "all": {
           "default": false,
@@ -4193,7 +4193,7 @@
       "type": "object"
     },
     "Selection": {
-      "description": "`node`, `topic` and `exclude` are regular expressions over whole names (design 14.3). In\n`state`, `pids` also holds the processes they matched. Proto 1.5.",
+      "description": "`node`, `topic` and `exclude` are regular expressions over whole names. In\n`state`, `pids` also holds the processes they matched. Proto 1.5.",
       "properties": {
         "all": {
           "default": false,
@@ -4451,7 +4451,7 @@
       "type": "object"
     },
     "Span": {
-      "description": "One `liborma_span.so` span (design 20.5). `parent` is the span it ran inside.",
+      "description": "One `liborma_span.so` span. `parent` is the span it ran inside.",
       "properties": {
         "callback": {
           "type": [
@@ -4502,7 +4502,7 @@
     "State": {
       "properties": {
         "lives": {
-          "description": "The processes this orma-collectd's windows showed: those alive, and the latest\nthat ended. Clients tell a restarted program from them. Proto 1.21 (design 20.17.11).",
+          "description": "The processes this orma-collectd's windows showed: those alive, and the latest\nthat ended. Clients tell a restarted program from them. Proto 1.21.",
           "items": {
             "$ref": "#/$defs/Life"
           },
@@ -4542,7 +4542,7 @@
       "type": "object"
     },
     "Stream": {
-      "description": "`host` (proto 1.15) is the host's usage each window length; it arms no source, so a\nclient that takes it and `state` costs the observed processes nothing (design 23.4).",
+      "description": "`host` (proto 1.15) is the host's usage each window length; it arms no source, so a\nclient that takes it and `state` costs the observed processes nothing.",
       "enum": [
         "state",
         "window",
@@ -4636,7 +4636,7 @@
               "type": "null"
             }
           ],
-          "description": "How `lost` was counted (design 20.16.8): `flux` its own drops, `sequence` skipped\npublication numbers, `count` publishes minus takes in the window (rcl ABI), `pairing`\npublishes no connected subscription took within 5 s, counted 5 s late. Null with\n`lost`. Proto 1.20."
+          "description": "How `lost` was counted: `flux` its own drops, `sequence` skipped\npublication numbers, `count` publishes minus takes in the window (rcl ABI), `pairing`\npublishes no connected subscription took within 5 s, counted 5 s late. Null with\n`lost`. Proto 1.20."
         },
         "node": {
           "type": "string"
@@ -4660,7 +4660,7 @@
           "description": "rclpy's take to the end of its conversion to Python, part of `deliver`. Proto 1.10."
         },
         "qos": {
-          "description": "The different `QoS` of the node's subscriptions of the topic, one as a rule; empty when\norma did not see them made. Proto 1.20 (design 20.16.3).",
+          "description": "The different `QoS` of the node's subscriptions of the topic, one as a rule; empty when\norma did not see them made. Proto 1.20.",
           "items": {
             "$ref": "#/$defs/Qos"
           },
@@ -4682,10 +4682,10 @@
               "type": "null"
             }
           ],
-          "description": "The `rmw_take_with_info` calls that took a message. Proto 1.14 (design 20.13)."
+          "description": "The `rmw_take_with_info` calls that took a message. Proto 1.14."
         },
         "seq_lost": {
-          "description": "Publication sequence numbers skipped between takes, over the window and all publishers:\nwhat was lost on the way and what the history dropped, together. When it is not null\n`lost` is the same count. Null without `loss`, with an rmw that gives no number\n(Cyclone DDS), before the first take, and for a window some of whose records were\ndropped. Proto 1.20 (design 20.16.4).",
+          "description": "Publication sequence numbers skipped between takes, over the window and all publishers:\nwhat was lost on the way and what the history dropped, together. When it is not null\n`lost` is the same count. Null without `loss`, with an rmw that gives no number\n(Cyclone DDS), before the first take, and for a window some of whose records were\ndropped. Proto 1.20.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -4697,7 +4697,7 @@
           "type": "string"
         },
         "transport_lost": {
-          "description": "Samples Fast DDS counted lost on the way (its sample lost status), and samples its\nhistory removed before they were taken, over the window; null without `loss` or\nwithout a Fast DDS reader orma saw made. Proto 1.19 (design 20.15).",
+          "description": "Samples Fast DDS counted lost on the way (its sample lost status), and samples its\nhistory removed before they were taken, over the window; null without `loss` or\nwithout a Fast DDS reader orma saw made. Proto 1.19.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -4814,7 +4814,7 @@
               "type": "null"
             }
           ],
-          "description": "Proto 1.8 (design 20.4)."
+          "description": "Proto 1.8."
         },
         "id": {
           "type": "string"
@@ -5006,10 +5006,10 @@
               "type": "null"
             }
           ],
-          "description": "`rclcpp_publish` to the DDS write call, and the call itself. Proto 1.8 (design 20.2)."
+          "description": "`rclcpp_publish` to the DDS write call, and the call itself. Proto 1.8."
         },
         "publisher_qos": {
-          "description": "The publishers whose making orma saw, with their `QoS`; two publishers of one node are\ntwo entries. Proto 1.20 (design 20.16.3).",
+          "description": "The publishers whose making orma saw, with their `QoS`; two publishers of one node are\ntwo entries. Proto 1.20.",
           "items": {
             "$ref": "#/$defs/PublisherQos"
           },
@@ -5041,7 +5041,7 @@
               "type": "null"
             }
           ],
-          "description": "The publishers' `rmw_publish` calls. Proto 1.14 (design 20.13)."
+          "description": "The publishers' `rmw_publish` calls. Proto 1.14."
         },
         "subscribers": {
           "items": {
@@ -5103,7 +5103,7 @@
       "type": "object"
     },
     "Usage": {
-      "description": "The whole machine over the window, from `/proc` (design 20.3).",
+      "description": "The whole machine over the window, from `/proc`.",
       "properties": {
         "cpu_pct": {
           "description": "Busy share summed over the CPUs, in % of one CPU as `Process::cpu_pct`; null without\nan earlier sample.",
@@ -5214,7 +5214,7 @@
           "type": "array"
         },
         "event_lines": {
-          "description": "What orma-collectd told its clients during the recording, from `event_lines.jsonl`.\nProto 1.20 (design 20.17.3).",
+          "description": "What orma-collectd told its clients during the recording, from `event_lines.jsonl`.\nProto 1.20.",
           "items": {
             "$ref": "#/$defs/EventLine"
           },
@@ -5304,7 +5304,7 @@
           "type": "array"
         },
         "chains": {
-          "description": "Proto 1.8 (design 20.6).",
+          "description": "Proto 1.8.",
           "items": {
             "$ref": "#/$defs/Chain"
           },
@@ -5329,7 +5329,7 @@
             },
             "type": "object"
           },
-          "description": "Window records only (14.4): entity id, then latency field name.",
+          "description": "Window records only: entity id, then latency field name.",
           "type": [
             "object",
             "null"
@@ -5344,7 +5344,7 @@
               "type": "null"
             }
           ],
-          "description": "The host's GPUs, network, temperatures and clocks over the window. Proto 1.8 (design\n20.3)."
+          "description": "The host's GPUs, network, temperatures and clocks over the window. Proto 1.8."
         },
         "nodes": {
           "items": {
@@ -5361,7 +5361,7 @@
               "type": "null"
             }
           ],
-          "description": "The host's processes that are not in `processes`. Proto 1.20 (design 20.17.1)."
+          "description": "The host's processes that are not in `processes`. Proto 1.20."
         },
         "processes": {
           "items": {
@@ -5378,7 +5378,7 @@
           "type": "integer"
         },
         "spans": {
-          "description": "Proto 1.8 (design 20.5).",
+          "description": "Proto 1.8.",
           "items": {
             "$ref": "#/$defs/Span"
           },

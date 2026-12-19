@@ -1469,7 +1469,9 @@ def parser():
     show.add_argument("target", metavar="ID_OR_DIR")
     show.set_defaults(run=cmd_record_show)
 
-    a = sub.add_parser("analyze", help="split a recording into the 2.5 intervals")
+    a = sub.add_parser(
+        "analyze", help="split a recording into transport, wakeup, dispatch and callback intervals"
+    )
     a.add_argument("dir")
     a.add_argument("--chain", action="append", default=[], metavar="NAME=T1,T2,...[:first]")
     a.set_defaults(run=cmd_analyze)

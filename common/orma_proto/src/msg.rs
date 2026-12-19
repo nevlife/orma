@@ -37,7 +37,7 @@ enums! {
     pub enum Method { Uprobe, Preload, Lttng }
     pub enum RecordMethod { Auto, Uprobe, Preload, Lttng }
     /// `host` (proto 1.15) is the host's usage each window length; it arms no source, so a
-    /// client that takes it and `state` costs the observed processes nothing (design 23.4).
+    /// client that takes it and `state` costs the observed processes nothing.
     pub enum Stream { State, Window, EventLine, Host }
     pub enum DetailWhat { Hist, Flows, Threads }
     pub enum RecordKind { Events, Windows }
@@ -62,7 +62,7 @@ enums! {
     pub enum Transport { Ros, Flux }
     pub enum LostBy { Flux, Sequence, Count, Pairing }
     pub enum FlowKind { Sync, Stamp, Blind, Latest }
-    /// The memory a CUDA copy touched (design 20.1.1).
+    /// The memory a CUDA copy touched.
     pub enum CopyKind { Pageable, Pinned, Device, Unknown }
     pub enum ChainMode { Lineage, First }
     /// How a message reached its subscription (docs/instrumentation.md 2.13): the rcl broker of
@@ -117,7 +117,7 @@ types! {
         pub pid: u32,
     }
 
-    /// `node`, `topic` and `exclude` are regular expressions over whole names (design 14.3). In
+    /// `node`, `topic` and `exclude` are regular expressions over whole names. In
     /// `state`, `pids` also holds the processes they matched. Proto 1.5.
     #[derive(Default)]
     pub struct Selection {
@@ -155,26 +155,26 @@ types! {
         pub pss: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub expected_hz: Option<BTreeMap<String, f64>>,
-        /// CUDA driver calls (design 20.1). Proto 1.8.
+        /// CUDA driver calls. Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub gpu: Option<bool>,
-        /// DDS write calls (design 20.2). Proto 1.8.
+        /// DDS write calls. Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub dds: Option<bool>,
-        /// rmw publish and take calls (design 20.13). Proto 1.14.
+        /// rmw publish and take calls. Proto 1.14.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub rmw: Option<bool>,
-        /// Fast DDS reader losses (design 20.15). Proto 1.19.
+        /// Fast DDS reader losses. Proto 1.19.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub loss: Option<bool>,
-        /// Futex waits of the selected threads (design 20.4). Proto 1.8.
+        /// Futex waits of the selected threads. Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub futex: Option<bool>,
-        /// Replaces the chains measured end to end (design 20.6). Proto 1.8.
+        /// Replaces the chains measured end to end. Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub chains: Option<Vec<ChainSpec>>,
-        /// Regular expressions over node names whose outputs link to their latest inputs
-        /// (design 20.7). Proto 1.8.
+        /// Regular expressions over node names whose outputs link to their latest inputs.
+        /// Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub latest_nodes: Option<Vec<String>>,
     }
@@ -184,7 +184,7 @@ types! {
         pub name: String,
         pub topics: Vec<String>,
         pub mode: ChainMode,
-        /// Early deadline miss detection (design 20.14). Proto 1.16.
+        /// Early deadline miss detection. Proto 1.16.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub deadline: Option<ChainDeadline>,
     }
@@ -211,7 +211,7 @@ types! {
         pub exclude: Option<String>,
     }
 
-    /// The options of design 14.3, one field each. An absent field takes the default there.
+    /// The `orma record` options, one field each. An absent field takes orma-collectd's default.
     #[derive(Default)]
     pub struct RecordOptions {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -314,7 +314,7 @@ types! {
         pub monitor: Monitor,
         pub recordings: Vec<Recording>,
         /// The processes this orma-collectd's windows showed: those alive, and the latest
-        /// that ended. Clients tell a restarted program from them. Proto 1.21 (design 20.17.11).
+        /// that ended. Clients tell a restarted program from them. Proto 1.21.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub lives: Vec<Life>,
         /// Ended lives left out of `lives` for its bound.
@@ -446,7 +446,7 @@ types! {
         pub end_reason: Option<EndReason>,
         pub end_detail: Option<String>,
         /// What orma-collectd told its clients during the recording, from `event_lines.jsonl`.
-        /// Proto 1.20 (design 20.17.3).
+        /// Proto 1.20.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub event_lines: Vec<EventLine>,
     }
@@ -492,21 +492,20 @@ types! {
         pub topics: Vec<Topic>,
         pub subscriptions: Vec<Subscription>,
         pub flows: Vec<Flow>,
-        /// Proto 1.8 (design 20.5).
+        /// Proto 1.8.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub spans: Vec<Span>,
-        /// Proto 1.8 (design 20.6).
+        /// Proto 1.8.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub chains: Vec<Chain>,
-        /// The host's GPUs, network, temperatures and clocks over the window. Proto 1.8 (design
-        /// 20.3).
+        /// The host's GPUs, network, temperatures and clocks over the window. Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub host: Option<HostWindow>,
-        /// The host's processes that are not in `processes`. Proto 1.20 (design 20.17.1).
+        /// The host's processes that are not in `processes`. Proto 1.20.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub other_processes: Option<OtherProcesses>,
         pub agent: Agent,
-        /// Window records only (14.4): entity id, then latency field name.
+        /// Window records only: entity id, then latency field name.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub hists: Option<BTreeMap<String, BTreeMap<String, Hist>>>,
     }
@@ -569,21 +568,21 @@ types! {
         pub nodes: Vec<String>,
         pub exited: bool,
         pub cold: bool,
-        /// `LD_PRELOAD` processes only (design 13.2).
+        /// `LD_PRELOAD` processes only.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub overflow: Option<Overflow>,
         /// The `CUresult` that wedged the process's GPU (`flux_trace_gpu_wedged`); its GPU
         /// channels refuse claims, loans and takes from then on. Proto 1.7.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub flux_gpu_wedged: Option<i32>,
-        /// Proto 1.8 (design 20.1).
+        /// Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub cuda: Option<ProcCuda>,
         /// Device memory the process holds, from the GPU driver. Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub gpu_mem_bytes: Option<u64>,
         /// Null without Fast DDS in the process, or where orma-collectd may not read its maps.
-        /// Proto 1.20 (design 20.16.5).
+        /// Proto 1.20.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub fastdds_shm: Option<FastDdsShm>,
     }
@@ -607,7 +606,7 @@ types! {
         pub errors: u64,
         /// Time blocked in the synchronize calls.
         pub sync: Option<Lat>,
-        /// The copies by the memory they touched, the kinds that had one (design 20.1.1).
+        /// The copies by the memory they touched, the kinds that had one.
         /// Proto 1.12.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub copies: Vec<CudaCopies>,
@@ -672,7 +671,7 @@ types! {
         pub cpu_pct: Option<f64>,
         pub in_callback_cpu_pct: Option<f64>,
         pub cpu_wait: Option<Lat>,
-        /// Proto 1.8 (design 20.4).
+        /// Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub futex: Option<Lat>,
         pub bucket: String,
@@ -729,10 +728,10 @@ types! {
         pub age: Option<Lat>,
         pub intra_pct: Option<f64>,
         pub nested: bool,
-        /// Proto 1.8 (design 20.1).
+        /// Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub cuda: Option<CudaUse>,
-        /// Mean futex wait per run. Proto 1.8 (design 20.4).
+        /// Mean futex wait per run. Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub futex_mean_ns: Option<u64>,
     }
@@ -759,12 +758,12 @@ types! {
         pub age_pub: Option<Lat>,
         pub age_take: Option<Lat>,
         pub drops: Drops,
-        /// `rclcpp_publish` to the DDS write call, and the call itself. Proto 1.8 (design 20.2).
+        /// `rclcpp_publish` to the DDS write call, and the call itself. Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub pub_to_dds: Option<Lat>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub dds_write: Option<Lat>,
-        /// The publishers' `rmw_publish` calls. Proto 1.14 (design 20.13).
+        /// The publishers' `rmw_publish` calls. Proto 1.14.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub rmw_publish: Option<Lat>,
         /// The takes of each delivery path and their hop. Proto 1.10.
@@ -777,7 +776,7 @@ types! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub py_convert: Option<Lat>,
         /// The publishers whose making orma saw, with their `QoS`; two publishers of one node are
-        /// two entries. Proto 1.20 (design 20.16.3).
+        /// two entries. Proto 1.20.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub publisher_qos: Vec<PublisherQos>,
     }
@@ -834,12 +833,12 @@ types! {
         /// rclpy's take to the end of its conversion to Python, part of `deliver`. Proto 1.10.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub py_convert: Option<Lat>,
-        /// The `rmw_take_with_info` calls that took a message. Proto 1.14 (design 20.13).
+        /// The `rmw_take_with_info` calls that took a message. Proto 1.14.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub rmw_take: Option<Lat>,
         /// Samples Fast DDS counted lost on the way (its sample lost status), and samples its
         /// history removed before they were taken, over the window; null without `loss` or
-        /// without a Fast DDS reader orma saw made. Proto 1.19 (design 20.15).
+        /// without a Fast DDS reader orma saw made. Proto 1.19.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub transport_lost: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -848,14 +847,14 @@ types! {
         /// what was lost on the way and what the history dropped, together. When it is not null
         /// `lost` is the same count. Null without `loss`, with an rmw that gives no number
         /// (Cyclone DDS), before the first take, and for a window some of whose records were
-        /// dropped. Proto 1.20 (design 20.16.4).
+        /// dropped. Proto 1.20.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub seq_lost: Option<u64>,
         /// The different `QoS` of the node's subscriptions of the topic, one as a rule; empty when
-        /// orma did not see them made. Proto 1.20 (design 20.16.3).
+        /// orma did not see them made. Proto 1.20.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub qos: Vec<Qos>,
-        /// How `lost` was counted (design 20.16.8): `flux` its own drops, `sequence` skipped
+        /// How `lost` was counted: `flux` its own drops, `sequence` skipped
         /// publication numbers, `count` publishes minus takes in the window (rcl ABI), `pairing`
         /// publishes no connected subscription took within 5 s, counted 5 s late. Null with
         /// `lost`. Proto 1.20.
@@ -874,7 +873,7 @@ types! {
         pub ambiguous: u64,
     }
 
-    /// One `liborma_span.so` span (design 20.5). `parent` is the span it ran inside.
+    /// One `liborma_span.so` span. `parent` is the span it ran inside.
     pub struct Span {
         pub id: String,
         pub name: String,
@@ -886,7 +885,7 @@ types! {
         pub duration: Lat,
     }
 
-    /// One configured chain (design 20.6). `steps[k]` is the time from the source's publish to
+    /// One configured chain. `steps[k]` is the time from the source's publish to
     /// the publish on `topics[k + 1]`; the last is `e2e`. `broken` counts the publishes on a
     /// later topic that did not reach the source.
     pub struct Chain {
@@ -929,13 +928,13 @@ types! {
         /// Proto 1.11; recordings from before read null.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub memory_bus: Option<MemoryBus>,
-        /// A Jetson's fixed-function engines (design 20.3). Proto 1.13.
+        /// A Jetson's fixed-function engines. Proto 1.13.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub engines: Vec<Engine>,
         /// Proto 1.15; recordings from before read null.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub usage: Option<Usage>,
-        /// Proto 1.20 (design 20.17.6); recordings from before read null.
+        /// Proto 1.20; recordings from before read null.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub power: Option<Power>,
     }
@@ -961,7 +960,7 @@ types! {
         pub reason: String,
     }
 
-    /// The whole machine over the window, from `/proc` (design 20.3).
+    /// The whole machine over the window, from `/proc`.
     pub struct Usage {
         /// Busy share summed over the CPUs, in % of one CPU as `Process::cpu_pct`; null without
         /// an earlier sample.
@@ -976,7 +975,7 @@ types! {
         pub dev_shm: Option<DevShm>,
     }
 
-    /// The files of `/dev/shm` at the window's end (design 20.3). `bytes` is their size,
+    /// The files of `/dev/shm` at the window's end. `bytes` is their size,
     /// `allocated_bytes` the pages they hold (`st_blocks`); a segment mapped but not written
     /// holds fewer. At most 4096 files are looked at; `truncated` says there were
     /// more.
@@ -1141,7 +1140,7 @@ types! {
         Detach { pids: Vec<u32>, sets: Vec<ProbeSet> },
         Stream { on: bool, pids: Vec<u32> },
         Window { window_s: f64 },
-        /// ormad's items of design 6.7 over `duration_s`, answered with a `selfcheck` reply.
+        /// ormad's selfcheck items over `duration_s`, answered with a `selfcheck` reply.
         /// `pids` is orma-collectd's selection; empty: every process.
         Selfcheck { duration_s: f64, pids: Vec<u32> },
         /// Sends the records ormad holds, then answers: every record from before the request
@@ -1158,7 +1157,7 @@ types! {
         #[serde(flatten)]
         pub selection: Selection,
         pub sets: Vec<ProbeSet>,
-        /// Thread id to the address of its slot's `cur_cb` (design 15.2), host ids.
+        /// Thread id to the address of its slot's `cur_cb`, host ids.
         #[serde(default)]
         pub user_words: BTreeMap<String, u64>,
     }
@@ -1182,7 +1181,7 @@ types! {
         pub maps: Vec<MapUse>,
         pub lost: BTreeMap<String, u64>,
         pub probes_missing: Vec<ProbeMissing>,
-        /// ormad's own CPU over the window and its RSS (design 6.8). Proto 1.4.
+        /// ormad's own CPU over the window and its RSS. Proto 1.4.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub usage: Option<ProcUse>,
         /// The attaches and detaches that ended since the last window. Proto 1.7.
@@ -1202,7 +1201,7 @@ types! {
         pub watts: f64,
     }
 
-    /// One program attached to or detached from the points of one file (design 6.8): the
+    /// One program attached to or detached from the points of one file: the
     /// kernel patched code and flushed TLBs on the CPUs then, monotonic ns.
     pub struct ProbeChange {
         pub from_ns: u64,
@@ -1258,7 +1257,7 @@ types! {
         pub files: Vec<String>,
         pub bytes: u64,
         /// The host's settings that change what a measurement means, read at the start and at
-        /// the end; an unreadable one is left out (design 14.9). Proto 1.7.
+        /// the end; an unreadable one is left out. Proto 1.7.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         pub system_start: BTreeMap<String, String>,
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1279,7 +1278,7 @@ types! {
         pub proto: Option<Version>,
     }
 
-    /// Kernel counters over a recording, end minus start (design 14.9). Per CPU vectors are
+    /// Kernel counters over a recording, end minus start. Per CPU vectors are
     /// indexed by CPU number.
     pub struct Interference {
         /// `/proc/interrupts` by row; the numbered (device) rows are summed into `dev`.

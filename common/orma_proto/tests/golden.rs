@@ -112,6 +112,36 @@ fn schema_is_generated() {
     check_file(&dir().join("schema/v1.json"), text.as_bytes());
 }
 
+/// The schema is public and the design document is not: no description cites its sections.
+#[test]
+fn schema_descriptions_cite_no_design_section() {
+    fn walk(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Object(m) => {
+                for (k, v) in m {
+                    match (k.as_str(), v) {
+                        ("description", Value::String(s)) => out.push(s.clone()),
+                        _ => walk(v, out),
+                    }
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|v| walk(v, out)),
+            _ => {}
+        }
+    }
+    let mut descriptions = Vec::new();
+    walk(&schema(), &mut descriptions);
+    let section = |s: &str| {
+        s.contains("design")
+            || s.split('(').skip(1).any(|after| {
+                let inside = after.split(')').next().unwrap_or("");
+                !inside.is_empty() && inside.chars().all(|c| c.is_ascii_digit() || c == '.')
+            })
+    };
+    let cited: Vec<&String> = descriptions.iter().filter(|s| section(s)).collect();
+    assert!(cited.is_empty(), "descriptions citing sections: {cited:#?}");
+}
+
 /// One record of each string count, a cut string, and a payload-less event.
 fn golden_batch() -> Vec<u8> {
     let mut b = Vec::new();
