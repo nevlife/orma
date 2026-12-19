@@ -566,11 +566,12 @@ impl Model {
                 name: t.name.clone(),
                 publishers: t.publishers.iter().map(|&o| self.owner_id(o)).collect(),
                 subscribers: t.subscribers.iter().map(|&o| self.owner_id(o)).collect(),
-                pub_hz: t
-                    .publishers
-                    .iter()
-                    .all(|o| self.measured(self.owner_pid(*o)))
-                    .then_some(pub_hz),
+                // No publisher known: its publishes are not counted, not 0.
+                pub_hz: (!t.publishers.is_empty()
+                    && t.publishers
+                        .iter()
+                        .all(|o| self.measured(self.owner_pid(*o))))
+                .then_some(pub_hz),
                 expected_hz: self
                     .expected
                     .get(&id)
@@ -801,17 +802,20 @@ impl Model {
         }
     }
 
-    /// Whether the window's events of `pid` all reached the model: measured since the window
-    /// began, and until it ended or the process did. A process that became measured in this
-    /// window sent nothing before that, so its counts here are short.
+    /// Whether the window's events of `pid` all reached the model: known and measured since the
+    /// window began, and until it ended or the process did. A process that became measured in
+    /// this window sent nothing before that; one the model first learned of in this window had
+    /// its first publishes before orma knew its publishers. Either way its counts here are short.
     fn measured(&self, pid: u32) -> bool {
         let exited = self.procs.get(&pid).is_some_and(|p| p.exited);
-        self.hot_before.contains(pid) && (exited || self.hot.contains(pid))
+        let known = self.known_before.as_ref().is_none_or(|k| k.contains(&pid));
+        known && self.hot_before.contains(pid) && (exited || self.hot.contains(pid))
     }
 
     pub(super) fn end_window(&mut self) {
         self.chains.end_window();
         self.hot_before = self.hot.clone();
+        self.known_before = Some(self.procs.keys().copied().collect());
         let mut win = std::mem::take(&mut self.win);
         for (key, th) in &mut self.threads {
             let owners = win

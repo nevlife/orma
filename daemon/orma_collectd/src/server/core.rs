@@ -941,8 +941,8 @@ impl Core {
         let window_ns = now - self.window_start;
         self.window_start = now;
         let real = sys::real_ns();
-        let mut rows = Vec::new();
-        let mut lost = Vec::new();
+        let mut rows = std::mem::take(&mut self.shm.closed_rows);
+        let mut lost = std::mem::take(&mut self.shm.closed_drops);
         let mut new_missing = Vec::new();
         for f in self.shm.files.values_mut() {
             new_missing.extend(f.read_missing().into_iter().map(|e| (e, f.entity())));

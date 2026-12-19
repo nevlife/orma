@@ -550,6 +550,8 @@ pub struct Model {
     /// until it ended, though it has left `hot`; one that joined it in this window was not
     /// measured for the whole window.
     hot_before: Sel,
+    /// The processes known at the end of the last window; none before the first window.
+    known_before: Option<BTreeSet<u32>>,
     /// The time this window's `LTTng` chunks cover; 0 when none came.
     lttng_span: u64,
     /// The end of the last window.
@@ -646,6 +648,7 @@ impl Model {
             sched: Sel::None,
             hot: Sel::All,
             hot_before: Sel::All,
+            known_before: None,
             lttng_span: 0,
             now: 0,
             clock: Clock::default(),

@@ -623,6 +623,10 @@ pub struct Shm {
     rejected: BTreeMap<PathBuf, String>,
     /// The files another reader holds, by path: their writer's pid.
     pub held: BTreeMap<PathBuf, u32>,
+    /// The tables of files whose writer ended since the last window: their last counts, and the
+    /// records each file dropped (pid, entity, count).
+    pub closed_rows: Vec<Aggregate>,
+    pub closed_drops: Vec<(u32, String, u64)>,
 }
 
 impl Shm {
@@ -633,6 +637,8 @@ impl Shm {
             files: BTreeMap::new(),
             rejected: BTreeMap::new(),
             held: BTreeMap::new(),
+            closed_rows: Vec::new(),
+            closed_drops: Vec::new(),
         }
     }
 
@@ -652,6 +658,12 @@ impl Shm {
             let n = f.drain(&mut out);
             if n > 0 {
                 sink(&f, &out, n);
+            }
+            // The counts since the last window, which that window would otherwise lose.
+            let mut dropped = 0;
+            f.tables(&mut self.closed_rows, &mut |_, d| dropped += d);
+            if dropped > 0 {
+                self.closed_drops.push((f.pid, f.entity(), dropped));
             }
             let _ = std::fs::remove_file(&path);
             changes.push(Change::Closed {

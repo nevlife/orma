@@ -1626,7 +1626,13 @@ fn analyze_reads_a_recording_and_reports_exact_tails() {
 #[test]
 fn lttng_counts_are_over_the_chunk_span() {
     let mut h = H::offline();
+    // Both processes are known from windows before: a process's first window has no rates.
+    h.method = Method::Preload;
+    h.node(600, 0xb0, "other", "/");
+    h.window(T0 - W);
     h.method = Method::Lttng;
+    h.node(500, 0xa0, "burner", "/");
+    h.window(T0);
     for i in 0..53 {
         let t = T0 + i * 19 * MS;
         h.cb(500, 500, t, t + 2 * MS, 0xa1);
@@ -1669,6 +1675,25 @@ fn a_process_measured_from_partway_into_a_window_has_rates_from_the_next() {
     h.cb(200, 200, T0 + 2 * W + 2 * MS, T0 + 2 * W + 3 * MS, 0xc1);
     let w = h.window(T0 + 3 * W);
     assert_eq!(cb(&w, 200, 0xc1).hz, Some(1.0));
+    // Measured all along, but first seen in this window: its first publishes came before orma
+    // knew its publishers.
+    h.m.set_hot(Sel::All);
+    h.cb(300, 300, T0 + 3 * W + 2 * MS, T0 + 3 * W + 3 * MS, 0xe1);
+    let w = h.window(T0 + 4 * W);
+    assert_eq!(cb(&w, 300, 0xe1).hz, None, "first seen in this window");
+    h.cb(300, 300, T0 + 4 * W + 2 * MS, T0 + 4 * W + 3 * MS, 0xe1);
+    assert_eq!(cb(&h.window(T0 + 5 * W), 300, 0xe1).hz, Some(1.0));
+}
+
+/// A topic orma knows only from a subscription has no publish rate: the publishers it does not
+/// know may be publishing.
+#[test]
+fn a_topic_without_a_known_publisher_has_no_publish_rate() {
+    let mut h = H::offline();
+    h.node(200, 0xc0, "listener", "/");
+    h.subscription(200, 0xd0, 0xc0, "/chatter");
+    h.window(T0 + W);
+    assert_eq!(topic(&h.window(T0 + 2 * W), CHATTER).pub_hz, None);
 }
 
 #[test]

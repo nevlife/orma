@@ -463,6 +463,55 @@ fn what_the_ring_holds_at_stop_reaches_the_recording() {
     }
 }
 
+/// A writer that ends between two windows: its tables' counts since the last window still reach
+/// the model, as its ring's records do.
+#[test]
+fn the_tables_of_a_writer_that_ended_reach_the_next_window() {
+    let dir = scratch("ended_tables");
+    let shm = writer(&dir);
+    let server = Server::start(&dir, config(&dir));
+    let mut c = server.client("orma");
+    let (id, _) = c.start(pid_only(&dir, RecordMethod::Preload));
+    until(|| armed(&shm));
+    let configure = Configure {
+        window_s: Some(5.0),
+        bandwidth: None,
+        sched: None,
+        malloc: None,
+        pss: None,
+        expected_hz: None,
+        gpu: None,
+        dds: None,
+        rmw: None,
+        loss: None,
+        futex: None,
+        chains: None,
+        latest_nodes: None,
+    };
+    c.request(ClientOp::Configure(configure)).unwrap();
+    let slot = shm.claim(11).unwrap();
+    for _ in 0..7 {
+        assert!(shm.add(slot, ORMA_AGG_CALLBACK, ORMA_SRC_ROS, 0, 0x77, 100));
+    }
+    let path = shm.path().to_path_buf();
+    drop(shm);
+    until(|| !path.exists());
+    let counted = || {
+        let seen = server.seen.0.lock().unwrap();
+        seen.aggregates
+            .iter()
+            .filter(|(_, a)| a.key == 0x77)
+            .map(|(_, a)| a.count)
+            .sum::<u64>()
+    };
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while counted() < 7 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(counted(), 7);
+    c.stop(&id);
+}
+
 #[test]
 fn exited_slots_are_freed_and_dead_files_removed() {
     let dir = scratch("dead");
