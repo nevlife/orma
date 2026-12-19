@@ -211,17 +211,17 @@ sequenceDiagram
 
 ### 2.6 메시지 발행
 
-`publish()`는 rclcpp, rcl, rmw를 차례로 지난다. `rmw_publish`가 DDS의 source timestamp를 싣기 때문에, orma는 rmw 층의 이벤트를 발행 시각과 matching key로 사용한다.
+`publish()`는 rclcpp, rcl, rmw를 차례로 지난다. 모든 rmw는 source timestamp를 `rmw_publish` 호출 안에서 `CLOCK_REALTIME`으로 정한다. orma는 librcl이 부르는 `rmw_publish`, `rmw_publish_serialized_message`, `rmw_publish_loaned_message`의 진입과 반환을 `rmw_publish_ret` 이벤트 하나로 기록하고, 그 호출의 realtime 구간을 take와 짝짓는 데 사용한다. 모든 distro와 rmw에서 같은 지점이다. rmw 안쪽의 `rmw_publish` tracepoint는 사용하지 않는다. rmw_zenoh 0.10(Lyrical)은 `uint8[]`가 든 타입을 buffer를 아는 구독자에게 보낼 때 그 tracepoint를 부르지 않기 때문이다.
 
 수집하는 것:
 
-- 발행 수와 빈도(`rmw_publish`의 rmw 핸들)
-- source timestamp(`rmw_publish`). take 쪽과 짝짓는 값이다(2.7)
+- 발행 수와 빈도(`rmw_publish_ret`의 rmw 핸들). `preload` 방식에서 발행마다 약 30 ns가 든다(`CLOCK_REALTIME` 두 번과 이벤트 하나). 기록하지 않을 때는 감싼 함수 한 겹만 남는다
+- 호출의 realtime 구간(`rmw_publish_ret`). source timestamp가 이 구간 안에 있고, take 쪽과 짝짓는 값이다(2.7)
 - 메시지 앞 8 B. 메시지가 `header.stamp`로 시작하면 data age가 된다. orma는 메시지 타입을 모르므로 clock 검사를 통과한 값만 사용한다
 - `/clock` 발행자의 메시지 앞 8 B. sim time으로 data age를 잴 때 사용한다
 - serialized size(`dds_serialized_size`, opt-in). Fast DDS의 `TypeSupport::serialize`, Cyclone DDS의 `serdata_rmw_from_sample`(dbgsym 패키지가 있는 경우만)에 부착한다. 이 함수들은 function pointer로만 호출되므로 uprobe로만 잰다
 - late attach인 경우 발행자의 토픽 이름(`rmw_publisher_topic`, uprobe). rmw 발행자 핸들에서 처음 한 번 읽는다
-- Jazzy rclcpp는 `rclcpp_publish`의 발행자 핸들 자리에 NULL을 넘긴다. 발행자는 `rcl_publish`와 `rmw_publish`의 핸들로 구별한다
+- Jazzy rclcpp는 `rclcpp_publish`의 발행자 핸들 자리에 NULL을 넘긴다. 발행자는 `rcl_publish`와 `rmw_publish_ret`의 핸들로 구별한다
 
 ```mermaid
 sequenceDiagram
@@ -237,7 +237,8 @@ sequenceDiagram
     rcl-->>orma: rcl_publish(publisher_handle, message) [hot]
     rcl->>rmw: rmw_publish(rmw_handle, message)
     rmw-->>orma: dds_serialized_size(size) [bandwidth]
-    rmw-->>orma: rmw_publish(rmw_handle, message, timestamp) [hot]
+    rmw-->>rcl: ret
+    rcl-->>orma: rmw_publish_ret(rmw_handle, message, realtime interval) [hot]
 ```
 
 `header.stamp` clock 검사:
@@ -255,10 +256,9 @@ executor가 구독을 고르면 rmw에서 메시지를 take하고 콜백을 호�
 
 - take 수와 빈도, 손실(`rmw_take`)
 - take는 rmw의 `rmw_take` tracepoint가 아니라 librcl이 부르는 `rmw_take_with_info`, `rmw_take_serialized_message_with_info`, `rmw_take_dynamic_message_with_info`, `rmw_take_loaned_message_with_info`의 반환에서 기록한다. 모든 distro와 rmw에서 같은 지점이다. rmw_fastrtps 9(Lyrical)는 `uint8[]`가 든 타입을 받을 때 tracepoint를 부르지 않기 때문이다. take 시각은 tracepoint보다 1 μs 안쪽으로 늦다
-- rmw_zenoh 0.10(Lyrical)은 `uint8[]`가 든 타입을 buffer를 아는 구독자에게만 보낼 때 `rmw_publish` tracepoint를 부르지 않는다. 그 발행은 `rcl_publish`에서 세지만 take와 짝지을 수 없어, 그 토픽의 `hop`, `wake`, 배달 경로는 `-`이고 `probes_missing`에 `rmw_publish`와 이유가 나온다
 - `--bandwidth`의 `bw_bps`는 uprobe 방식만 잰다. 다른 방식의 프로세스는 `probes_missing`에 `dds_serialized_size`와 이유가 나온다
 - 콜백은 도는데 take가 보이지 않는 구독은 `recv_hz`, `hop`, `lost`가 0이 아니라 `-`이고, `probes_missing`에 `rmw_take`와 이유가 나온다
-- source timestamp(`rmw_take`). 발행 쪽 `rmw_publish`와 `(topic, source timestamp)`로 짝지어 transport latency를 산출한다
+- source timestamp(`rmw_take`). 같은 토픽에서 realtime 구간이 이 값을 품는 발행 호출(`rmw_publish_ret`)과 짝지어 transport latency를 산출한다. 발행 시각은 source timestamp를 monotonic으로 옮긴 값이다(호출이 끝난 시각 - (구간 끝 - source timestamp)). rmw_zenoh는 put 전에 source timestamp를 정하므로, zenoh의 `hop`에는 put 시간이 들어간다
 - 메시지 앞 8 B(`rmw_take`). 규칙은 2.6과 같다
 - 콜백 시작과 끝(`callback_start`, `callback_end`). `callback_start`는 intra-process 여부를 싣는다
 - 콜백의 code address(`callback_code`). 콜백이 처음 실행될 때 콜백 객체 안 `std::function`의 code address를 읽고, orma-collectd가 `/proc/<pid>/maps`와 ELF 심볼로 함수 이름을 해석한다. gate 때문에 `rclcpp_callback_register`가 오지 않는 uprobe method와, 이름 문자열이 비는 Humble에서 사용한다
@@ -286,7 +286,7 @@ sequenceDiagram
     rclcpp-->>orma: callback_end(callback) [hot]
 ```
 
-같은 토픽의 발행자 둘이 같은 source timestamp를 내면 잇지 않고 ambiguous로 센다. 다른 토픽의 메시지가 같은 nanosecond 값을 가질 수 있으므로 matching key에 토픽을 넣는다.
+같은 토픽의 서로 다른 발행자 둘의 호출 구간이 함께 source timestamp를 품으면 잇지 않고 ambiguous로 센다. 그 호출들은 다른 take와 짝지어지지 않아도 손실로 세지 않는다. 다른 토픽의 메시지가 같은 시각을 가질 수 있으므로 짝짓기는 토픽 안에서 한다.
 
 ### 2.8 intra-process
 
@@ -313,11 +313,11 @@ rcl broker(`RCL_INTRA_PROCESS=1`)는 rclcpp `IntraProcessManager`와 다른 경�
 
 ### 2.10 rclpy
 
-rclpy는 `ros_trace_*`를 직접 호출하지 않는다. rcl과 rmw를 거치는 이벤트(init, `rcl_publish`, `rmw_publish`, `rmw_take`, `rcl_wait`)는 Python 노드에서도 나오지만, 등록과 콜백 이벤트는 나오지 않는다. 그 빈칸은 `orma_rclpy`가 채운다. `orma_rclpy`는 C++ 노드와 같은 `libtracetools.so`의 `ros_trace_*`를 호출하므로, 세 method가 C++ 노드와 똑같이 받는다.
+rclpy는 `ros_trace_*`를 직접 호출하지 않는다. rcl과 rmw를 거치는 이벤트(init, `rcl_publish`, `rmw_publish_ret`, `rmw_take`, `rcl_wait`)는 Python 노드에서도 나오지만, 등록과 콜백 이벤트는 나오지 않는다. 그 빈칸은 `orma_rclpy`가 채운다. `orma_rclpy`는 C++ 노드와 같은 `libtracetools.so`의 `ros_trace_*`를 호출하므로, 세 method가 C++ 노드와 똑같이 받는다.
 
 | 이벤트 | rclpy에서 나오는가 | `orma_rclpy`가 하는 일 |
 | --- | --- | --- |
-| `rcl_*_init`, `rcl_publish`, `rmw_publish`, `rmw_take`, `rcl_wait` | 나온다 | - |
+| `rcl_*_init`, `rcl_publish`, `rmw_publish_ret`, `rmw_take`, `rcl_wait` | 나온다 | - |
 | `rclcpp_subscription_init`, `rclcpp_subscription_callback_added` | 나오지 않는다 | 구독 생성 시 호출한다. rclcpp 구독 객체 자리에 Python `Subscription` 객체 주소를 넣는다 |
 | `rclcpp_service_callback_added` | 나오지 않는다 | 서비스 생성 시 호출한다 |
 | `rclcpp_timer_callback_added`, `rclcpp_timer_link_node` | 나오지 않는다 | 타이머 생성 시 호출한다 |
@@ -478,7 +478,7 @@ sequenceDiagram
     rmw->>rcl: broker prepare(source_timestamp)
     rcl-->>orma: rcl_ipc_publish(publisher, source_timestamp, readers) [hot]
     rmw-->>orma: zenoh_shm_payload [hot, SHM일 때]
-    rmw-->>orma: rmw_publish(rmw_handle, source_timestamp) [hot, 다른 process reader가 있을 때]
+    rcl-->>orma: rmw_publish_ret(rmw_handle, realtime interval) [hot, 다른 process reader가 있을 때]
     sub->>rcl: take
     rcl-->>orma: rcl_ipc_take(subscription, message, source_timestamp, local) [hot]
     sub-->>orma: callback_start, callback_end [hot]
@@ -489,7 +489,7 @@ sequenceDiagram
 경로 판정:
 
 - `broker`: `local`이 1인 `rcl_ipc_take`. 모든 reader가 broker reader면 rmw_zenoh가 `rmw_publish`를 호출하지 않으므로, 발행 쪽 key는 `rcl_ipc_publish`의 `(topic, source timestamp)`다
-- 그 밖의 take는 짝지은 발행의 경로를 받는다. 발행 경로는 같은 스레드에서 `rcl_publish`부터 `rmw_publish`까지 본 이벤트로 정한다. `rcl_loan_publish`가 있으면 `loan`, `zenoh_shm_payload`가 있으면 `shm`, 둘 다 없으면 `net`이다
+- 그 밖의 take는 짝지은 발행의 경로를 받는다. 발행 경로는 같은 스레드에서 `rcl_publish`부터 `rmw_publish_ret`까지 본 이벤트로 정한다. `rcl_loan_publish`가 있으면 `loan`, `zenoh_shm_payload`가 있으면 `shm`, 둘 다 없으면 `net`이다
 - 한 발행이 broker reader와 다른 프로세스 reader를 함께 가지면, 같은 source timestamp의 take가 reader마다 다른 경로로 수집된다
 - 경로별 값은 `orma topic path`(사용법 4절)와 window의 `paths`에 있다. 경로별 hop 표본 수의 합은 토픽과 구독의 hop 표본 수와 같다
 
@@ -497,7 +497,7 @@ sequenceDiagram
 
 | 구간 | 정의 |
 | --- | --- |
-| hop by path | 경로별 transport latency. take - 발행(`rmw_publish` 또는 `rcl_ipc_publish`) |
+| hop by path | 경로별 transport latency. take - 발행(`rmw_publish_ret` 구간 안의 source timestamp 또는 `rcl_ipc_publish`) |
 | take -> callback start | take(`rmw_take`, `rcl_ipc_take`) - 그 take의 `callback_start` |
 | rclpy take -> converted | `rclpy_take_converted` - 같은 스레드의 마지막 take. take -> callback start의 일부 |
 | rclpy publish -> rcl | `rcl_publish` - `rclpy_publish_enter`. Python 메시지에서 C 메시지로의 변환 |
@@ -715,7 +715,7 @@ DDS write 함수의 entry와 return을 수집한다. 호출 하나가 레코드 
 
 ### 5.5 rmw 호출
 
-`librmw_implementation.so`의 `rmw_publish`와 `rmw_take_with_info`의 entry와 return을 수집한다. librcl이 부르는 함수이고, 그 안에서 실제 rmw(rmw_zenoh, Cyclone DDS, Fast DDS)의 같은 함수를 부른다. 그래서 rmw 종류와 관계없이 발행 호출과 take 호출에 걸린 시간을 잰다. 2.6의 `rmw_publish`와 2.7의 `rmw_take` 이벤트는 이 호출 안에서 난다.
+`librmw_implementation.so`의 `rmw_publish`와 `rmw_take_with_info`의 entry와 return을 수집한다. librcl이 부르는 함수이고, 그 안에서 실제 rmw(rmw_zenoh, Cyclone DDS, Fast DDS)의 같은 함수를 부른다. 그래서 rmw 종류와 관계없이 발행 호출과 take 호출에 걸린 시간을 잰다. 2.6의 `rmw_publish_ret`와 2.7의 `rmw_take`는 같은 호출의 반환에서 기록한다.
 
 수집하는 것(`rmw_call`, return 시): rmw 발행자나 구독 핸들, 호출 시간, 발행인지 take인지, 반환값, take가 메시지를 받았는지
 
@@ -742,7 +742,7 @@ librcl이 발행자와 구독을 만들며 부르는 `rmw_publisher_get_actual_q
 
 `seq_lost`는 두 단계를 나누지 않고 받지 못한 메시지를 모두 센다. `rmw_take_with_info`가 돌려주는 발행 번호(`publication_sequence_number`)와 발행자 gid를 기록하고(`rmw_take_seq`, `--loss`를 켰을 때만), 구독과 발행자마다 건너뛴 번호를 orma-collectd가 센다.
 
-- rmw_fastrtps와 rmw_zenoh에서 나온다. rmw_cyclonedds는 번호를 주지 않아 `-`다.
+- rmw_fastrtps와 rmw_zenoh는 번호를 준다. rmw_cyclonedds는 주지 않으므로, Cyclone DDS 0.10과 11 모두 다른 프로세스가 보낸 샘플의 writer sequence number를 shim이 읽는다. librmw_cyclonedds_cpp는 serdata 함수 표를 `ddsi_sertype_init`, `ddsi_sertype_init_flags`, `ddsi_sertype_init_props`로 libddsc에 넘기고 이 호출은 PLT를 지난다. shim은 그 표의 사본을 넘기고, 사본의 `from_ser`가 받은 DATA나 DATA_FRAG submessage의 writerSN을 serdata에 붙이고, take가 그 serdata를 메시지로 바꿀 때 그 번호를 기록한다. 같은 프로세스 안의 전달은 `from_ser`를 지나지 않아 번호가 없다. 이 방식은 preload와 LTTng 방식만이다
 - 발행자를 관측하지 않아도 된다. 값이 있으면 `lost`와 `loss %`도 이 값이다.
 - 첫 take 앞과 마지막 take 뒤의 손실은 세지 않는다. 순서가 바뀐 번호는 100 ms 기다린 뒤 센다. 다시 시작한 발행자는 새로 센다.
 - content filter가 거른 메시지도 건너뛴 번호로 센다. loan take는 세지 않는다.
@@ -791,8 +791,8 @@ ROS 토픽과 flux 채널을 같은 구간으로 잰다.
 
 | 이벤트 | ROS | flux |
 | --- | --- | --- |
-| 발행 | `rmw_publish`, broker만 받는 발행은 `rcl_ipc_publish`(2.13) | `flux_commit` |
-| matching key | `(topic, source timestamp)` | `(segment, ticket)` |
+| 발행 | `rmw_publish_ret`, broker만 받는 발행은 `rcl_ipc_publish`(2.13) | `flux_commit` |
+| matching key | 토픽 안에서 source timestamp를 품는 발행 호출, broker는 `(topic, source timestamp)` | `(segment, ticket)` |
 | take | `rmw_take`(`taken`이 참), `rcl_ipc_take` | `flux_take` |
 | 대기 시작 | `rcl_wait` entry, `rcl_executor_trace_wait_enter`(2.12) | `flux_wait` |
 | 깨어남 | `rcl_wait` return, `rcl_executor_trace_wait_exit` | `flux_wake` |
@@ -827,7 +827,7 @@ ROS 토픽과 flux 채널을 같은 구간으로 잰다.
 | --- | --- | --- |
 | `libtracetools.so`의 LTTng | X. `lttng` 방식에서는 `liborma_lttng.so`의 `ros2` provider가 대신 이벤트를 만든다 | O |
 | `rclcpp_callback_register` | gate가 없다. 이름 문자열이 빌 가능성이 있어 `callback_code`로 채운다 | gated(1절) |
-| 발행 ABI | rcl: `ros_trace_rmw_publish(message)`(orma 이벤트 `rmw_publish_rcl`). 발행자 key는 `rcl_publish`의 rcl 핸들 | rmw: `ros_trace_rmw_publish(rmw_handle, message, timestamp)` |
+| 발행 ABI | rcl: `ros_trace_rmw_publish(message)`(orma 이벤트 `rmw_publish_rcl`). 발행자 key는 `rcl_publish`의 rcl 핸들 | rmw: librcl의 rmw publish 호출 반환(`rmw_publish_ret`). tracepoint는 쓰지 않는다 |
 | transport latency | take 시각 - source timestamp(wall clock). 발행 쪽 시각이 없어 짝짓기가 불가능하고, 같은 호스트에서만 맞는 값이다 | 짝지은 monotonic 시각의 차 |
 | `rclcpp_intra_publish` | X. intra-process로만 오가는 토픽은 행이 생기지 않는다 | O |
 | executor 소속 | `Executor::add_callback_group_to_map`(`rclcpp_executor_add_group`) | `ExecutorEntitiesCollector` 함수 |
@@ -868,7 +868,7 @@ orma는 ROS 2를 고치지 않는다. 그래서 한계마다 우회 방법을 �
 | gated tracepoint(1절) | uprobe는 콜백 함수 이름과 zenoh 발행자 gid를 수신 불가능하다 | 함수 이름은 `callback_code`로 채운다. 측정값은 같다 |
 | rclpy는 콜백 이벤트를 내지 않는다 | Python callback duration과 소속이 없다 | `orma_rclpy`(2.10). 이미 실행 중인 Python 노드는 재시작해야 한다 |
 | Humble, Jazzy에는 rmw client, service tracepoint가 없다 | 서비스 request와 response latency를 측정 불가능하다 | 서비스 콜백 duration만 산출한다 |
-| 발행과 take를 잇는 값은 source timestamp뿐이다 | source timestamp만으로 짝지으면 다른 토픽의 메시지가 섞인다 | matching key에 토픽을 넣고, 같은 토픽에서 겹치면 ambiguous로 센다 |
+| 발행과 take를 잇는 값은 source timestamp뿐이고, 발행 쪽에서는 rmw 안에서만 정해진다 | 발행 호출의 인자와 반환에 source timestamp가 없다 | 호출의 realtime 구간이 source timestamp를 품는 발행과 같은 토픽 안에서 짝짓고, 다른 발행자의 호출이 함께 품으면 ambiguous로 센다(2.7) |
 | intra-process 전달에는 take가 없다 | transport latency와 take 빈도가 없다 | `is_intra_process`로 경로를 구별하고 발행 빈도를 표시한다(2.8) |
 | executor와 콜백 그룹 소속에는 tracepoint가 없다 | 소속 없이는 대기와 무거운 콜백을 구별 불가능하다 | rclcpp C++ 함수에서 읽는다(2.4). inline된 함수는 보이지 않는다 |
 | DDS 스레드와 heap은 프로세스의 노드 전부가 공유한다 | 노드에 나눌 근거가 없다 | 프로세스 공용 몫으로 따로 표시한다 |

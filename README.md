@@ -48,6 +48,7 @@ colcon build --symlink-install --packages-up-to orma_cli rqt_orma orma_daemon or
 | 대상 | 수집 지점 | 조건 |
 | --- | --- | --- |
 | ROS tracetools | `libtracetools.so`의 `ros_trace_*`(rcl, rclcpp, rmw가 호출) | |
+| 발행 | librcl이 부르는 `rmw_publish`, `rmw_publish_serialized_message`, `rmw_publish_loaned_message`의 진입과 반환. source timestamp가 든 호출 구간으로 take와 짝짓는다. rmw의 `ros_trace_rmw_publish`는 쓰지 않는다 | |
 | tracepoint 없는 ROS 함수 | `librcl.so`의 `rcl_wait`(entry, return)와 `rcl_timer_fini`, `librclcpp.so`의 C++ 함수(콜백 그룹, executor 소속, intra-process 연결), DDS 직렬화 크기 | |
 | rcl_executor | `librcl_executor.so`의 `rcl_executor_trace_*`와 `rcl_executor_next_excluding` | 이 core를 매핑한 프로세스, `uprobe` 방식만([`docs/instrumentation.md`](docs/instrumentation.md) 2.12) |
 | rcl broker 전달 경로 | `librcl.so`의 broker anchor(`rcl_ipc_trace_*`)와 loan 함수, `libzenohc.so`의 `z_bytes_from_shm_mut`, rclpy의 `rclpy_trace_*` | export된 프로세스, 세 방식 모두([`docs/instrumentation.md`](docs/instrumentation.md) 2.13) |
@@ -59,7 +60,7 @@ colcon build --symlink-install --packages-up-to orma_cli rqt_orma orma_daemon or
 | QoS | `librmw_implementation.so`의 `rmw_publisher_get_actual_qos`, `rmw_subscription_get_actual_qos`. librcl이 endpoint를 만들 때 부른다 | 만드는 것을 본 endpoint |
 | rmw 호출 | `librmw_implementation.so`의 `rmw_publish`, `rmw_take_with_info`. rmw 종류와 관계없다 | 선택 수집 |
 | DDS 수신 손실 | Fast DDS 2.x(`libfastrtps.so`)와 3.x(`libfastdds.so`)의 `DataReaderImpl::update_sample_lost_status`, `DataReaderHistory::remove_change_sub`. reader와 history의 생성자로 구독에 붙인다. `libddsc.so` 0.10의 `nn_defrag_rsample`(proxy writer가 다 모은 샘플의 sequence number). `ddsi_new_reader`, `ddsi_new_proxy_writer`, `nn_defrag_new`로 토픽에 붙인다 | 선택 수집 |
-| 건너뛴 발행 번호 | `rmw_take_with_info`의 `publication_sequence_number`와 발행자 gid. Fast DDS와 rmw_zenoh | 선택 수집 |
+| 건너뛴 발행 번호 | `rmw_take_with_info`의 `publication_sequence_number`와 발행자 gid. Fast DDS와 rmw_zenoh. Cyclone DDS 0.10과 11은 rmw의 serdata 함수 표를 감싸 받은 샘플의 writer sequence number를 읽는다 | 선택 수집 |
 | Fast DDS SHM | `/proc/<pid>/maps`와 `/proc/<pid>/fd`에서 프로세스가 만든 segment의 크기와 연 segment 수 | |
 | 커널 | `sched_switch`, `sched_wakeup` | |
 | futex 대기 | `sys_enter_futex`/`sys_exit_futex`, `futex_waitv` | 선택 수집 |
