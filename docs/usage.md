@@ -146,7 +146,7 @@ orma topic list|info|hz|bw|delay|path ...  # see orma topic below
 명령별 열:
 
 - `orma top`: CPU clock(최소, 평균, 최대 MHz와 CPU 수), 메모리 버스(EMC) 사용률과 clock(Jetson), 호스트 전체 CPU 사용률(CPU 1개 기준 %와 최대값), `cpu by process` 줄(관측한 프로세스 합, 이름이 붙은 다른 프로세스 합, 나머지 프로세스 수와 합, 어느 프로세스에도 들지 않은 CPU. 값이 없는 부분은 `-`이고 0으로 세지 않는다), 메모리 사용량과 swap과 `Shmem`, `/dev/shm` 줄(파일 수, 크기, 할당 크기)과 `shm` 표(소유자마다 파일 수, 크기, 할당 크기, segment 수, 가장 작은 segment와 가장 큰 segment), `disks` 표(디스크마다 초당 읽기와 쓰기 bytes), `other processes` 표(관측하지 않은 프로세스 중 CPU가 가장 많은 8개와 RSS가 가장 큰 8개의 pid, `comm`, CPU, RSS, 그리고 나머지의 수와 합. command line은 읽지 않는다), thermal zone 온도, throttle counter 증가분(x86), interface별 rx와 tx의 초당 bytes, 초당 패킷 수, drop, error, UDP error counter 증가분, `gpus` 표(번호, 이름, 사용률, 메모리(사용/전체), SM clock, 온도, 전력, clock 제한 이유), `engines` 표(Jetson의 VIC, NVENC, NVDEC, NVJPG, OFA마다 clock과 켜져 있던 비율), `power` 표(센서마다 W. x86의 RAPL zone은 ormad가 읽어 보내고, Jetson의 INA3221 채널은 라벨마다 나온다. 한 센서가 다른 센서를 포함하므로 더하지 않는다. 값이 없는 출처는 이유가 나온다)
-- `orma node cpu`: 노드 이름, pid, CPU%, CPU source, busy%(wall time), 콜백 Hz, RSS.
+- `orma node cpu`: 노드 이름, pid, CPU%, CPU source, busy%(wall time), 콜백 Hz, RSS, `restarted`(아래 "다시 시작한 프로세스").
   - RSS는 프로세스 단위 값이라, 한 프로세스에 노드가 여럿이면 `(shared)`로 표시한다.
   - 표 아래에 프로세스 경고(표 넘침, flux GPU wedged)가 나온다.
 - `orma node cb`: 콜백, 노드, pid, Hz, expected Hz, 콜백 실행 시간 p50, p90, p99, max, dispatch latency p99.
@@ -156,7 +156,7 @@ orma topic list|info|hz|bw|delay|path ...  # see orma topic below
   - `cuda`: 프로세스마다 pid, comm, 호출 Hz, launch Hz, copy 대역폭, 할당 Hz, 오류 수, GPU 메모리, synchronize 시간 p50, p90, p99, max, pinned(창 끝에 쥔 pinned 메모리), register Hz.
   - `copies`: (프로세스, 메모리 종류)마다 한 행. 종류(`pageable`, `pinned`, `device`, `unknown`), 호출 Hz, 대역폭, 동기 copy의 GB/s, 비동기 copy 호출이 돌아오기까지의 평균 시간. 종류는 [instrumentation.md](instrumentation.md) 5.2에 있다.
   - `--gpu` 전에 할당이나 등록을 한 프로세스가 있으면 표 아래에 그 pid가 나온다. 그 프로세스의 호스트 쪽 copy는 `unknown`이다.
-- `orma node sub`: (토픽, 구독 노드)마다 한 행. 토픽, 노드, pid, take Hz, loss%, loss 수, wakeup latency p50, p90, p99, max. TOPIC을 주면 그 토픽만 보인다.
+- `orma node sub`: (토픽, 구독 노드)마다 한 행. 토픽, 노드, pid, take Hz, loss%, loss 수, loss 수를 센 방법(`lost by`, `orma topic loss`와 같다), wakeup latency p50, p90, p99, max, QoS. TOPIC을 주면 그 토픽만 보인다.
 - `orma span`: span 이름, 감싼 span, 감싼 콜백, 노드, pid, Hz, 길이 p50, p90, p99, max. NAME을 주면 그 이름만 보인다(8절).
 
 ```bash
@@ -230,7 +230,13 @@ callbacks
 orma: collectd cpu 1.0% rss 6.9MiB, ormad cpu 0.4% rss 22.5MiB, shm files 0 ring drops 0, probes missing 6, collect 1.7ms
 ```
 
-`probes missing`은 부착되지 않은 수집 지점 수다. 그 함수가 없는 라이브러리의 지점도 센다. 이유는 `orma check`에 나온다.
+`probes missing`은 부착되지 않은 수집 지점 수다. 그 함수가 없는 라이브러리의 지점도 센다. 그 아래 `probes missing` 표가 지점마다 pid, 방식, 지점, 이유를 보인다. `orma check`에도 나온다.
+
+다시 시작한 프로세스:
+
+- orma-collectd는 window에 나온 프로세스마다 처음 나온 window와 마지막으로 살아 있던 window를 기억한다. 끝난 프로세스는 최근 64개까지 기억하고, orma-collectd가 다시 시작하면 비운다.
+- 지금 살아 있는 프로세스가 같은 `comm`과 같은 node 이름(node가 없으면 같은 `comm`)으로 앞서 끝난 프로세스의 자리를 이었으면 `restarted 1x, 12 s ago`(다시 시작한 횟수, 그 프로세스가 처음 나온 뒤의 시간)를 붙인다. 같은 이름의 프로세스가 동시에 산 적이 있으면 붙이지 않는다. 보고서가 한 줄로 합치는 규칙과 같다(6절).
+- `orma node cpu`의 `restarted` 열, `orma node info`의 줄, `orma top` 끝의 줄, rqt Processes tree의 프로세스 이름에 나온다. 기억에서 버린 프로세스가 있으면 횟수에 `+`가 붙는다.
 
 `preload` 프로세스의 표가 넘치면 `orma node cpu` 표 아래에 경고가 나온다.
 
@@ -425,6 +431,20 @@ orma report <directory> [-o report.html]
   - 프로세스가 끝난 창부터 그 프로세스의 메모리 값은 비어 있다.
   - 같은 프로그램을 껐다 켜면(같은 `comm`과 같은 node 이름, node가 없으면 같은 `comm`, 산 시간이 겹치지 않음) 2절부터 한 줄로 합치고 pid를 모두 적는다. 2절 아래에 pid마다 산 구간이 나온다. 같은 이름의 프로세스가 동시에 살았으면 합치지 않는다. pid가 같아도 시작 시각이 다르면 다른 프로세스다. 기록 파일은 바꾸지 않는다.
   - 값이 없는 칸은 0으로 세지 않고 비운다. 예를 들어 CPU 값이 없는 프로세스가 하나라도 있는 창에서는 관측한 프로세스의 CPU 합도 비운다.
+
+기능마다 보이는 곳:
+
+| 기능 | 보고서 | CLI | rqt |
+| --- | --- | --- | --- |
+| endpoint마다의 QoS | 4절 토픽 패널의 발행자와 구독 | `orma topic info`, `orma topic loss`, `orma node sub`의 QoS 열 | Topics 표의 `publisher QoS`, Subscriptions 표의 `QoS` |
+| 손실과 센 방법(`lost_by`, `seq_lost`, `transport_lost`, `history_evicted`) | 4절 구독 그래프 | `orma topic loss`(모두), `orma node sub`(`lost`, `lost by`) | Subscriptions 표의 `lost`, `lost by`, `seq lost`, `DDS lost`, `evicted` |
+| Fast DDS segment 경고 | 4절 토픽 패널 | `orma topic loss` 표 아래 | Topics 표의 `msg size` 칸 |
+| 다른 프로세스 | 1절 | `orma top`의 `cpu by process` 줄과 `other processes` 표 | Host tab의 Other processes |
+| 전력 | 1절 | `orma top`의 `power` 표 | Host tab의 System |
+| 없는 수집 지점과 이유 | 5절 | `orma status`의 `probes missing` 표, `orma record show`, `orma check` | orma cost tab의 Probes missing |
+| 기록 중의 알림 | 5절 | `orma record show`, 실시간 명령은 window 사이에 한 줄씩 | 창 아래 알림 표(연결한 뒤), Recordings tab의 `Show` |
+| 다시 시작한 프로그램 | 2절의 한 줄과 pid별 산 구간 | `orma node cpu`, `orma node info`, `orma top`(4절) | Processes tree의 프로세스 이름 |
+| 값끼리의 규칙 | 맨 위 | `orma check DIR` | Checks tab(window마다) |
 
 보고서와 기록에 들어가는 값:
 
@@ -699,6 +719,9 @@ rqt --standalone rqt_orma.plugin.Orma
 - 플러그인을 닫아도 기록은 계속된다.
 - Subscriptions 표의 `recv/pub %`는 `orma topic loss`의 `taken %`(이 window)이고, `seq lost`, `DDS lost`와 `evicted`는 `--loss`(Selection tab의 `loss`)의 값이다. Topics 표의 `msg size`는 `orma topic bw`의 `msg size`다. Topics 표의 `publisher QoS`와 Subscriptions 표의 `QoS`는 `orma topic info`의 값이다.
 - Monitor tab의 Host tab과 Spans tab은 `orma top`, `orma span`과 같은 열을 보인다. Host tab에는 CPU별 사용률과 clock 표, 디스크 표, `/dev/shm`의 소유자별 표(Shared memory), 관측하지 않은 프로세스 표(Other processes, 첫 행은 `cpu by process`와 같다)가 있다. 다른 호스트를 볼 때도 Host tab의 값은 그 호스트의 값이다. GPU tab에는 엔진 표, 프로세스별 CUDA 표와 copy 메모리 종류 표(`orma node cuda`와 같은 열)도 있다. Processes tree에는 CUDA api, CUDA sync, futex 열이, Topics 표에는 DDS 열과 rmw publish 열이, Subscriptions 표에는 rmw take 열이, Threads 표에는 futex p99 열이 있다.
+- Checks tab은 window마다 `orma check DIR`과 같은 규칙(5절)을 보고 어긋난 규칙, entity, 값을 보인다. 연결한 뒤 첫 window는 보지 않는다. `taken_over_published`는 모든 발행자를 보는지 알 수 없어 보지 않고, `long_window`는 설정한 window 길이와 비교한다. 어긋난 수가 tab 이름에 나온다.
+- 창 아래의 표는 연결한 뒤의 알림(프로세스 시작과 끝, 시계 변화, 공유 메모리 손상, 경고)이다. 연결하기 전의 알림은 나오지 않는다.
+- Recordings tab의 `Show`는 고른 기록의 `orma record show` 내용(entity, 경고, 기록 중의 알림)을 창으로 보인다.
 - Selection tab의 `gpu`, `dds`, `rmw`, `futex` 체크로 선택 수집을 활성화하고 비활성화한다. `Chains (--chain)` 칸은 CLI 형식의 chain을 공백으로 나눠 받고, 비우면 chain을 지운다.
 - 기록 시작 form에는 `--gpu`, `--dds`, `--rmw`, `--futex` 체크와 `--chain`, `--latest-node` 칸이 있다(칸은 공백으로 구분).
 
