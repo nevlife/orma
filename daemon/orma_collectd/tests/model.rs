@@ -1946,6 +1946,75 @@ fn callbacks_without_a_take_leave_the_rate_unknown() {
     assert_eq!(sub(&w, CHATTER, 200).recv_hz, Some(0.0), "silent");
 }
 
+/// Fast DDS publishes on its own `ros_discovery_info` publisher, which no init event names and no
+/// `rcl_publish` precedes: that is no sign of a late attach.
+#[test]
+fn an_rmw_publish_of_the_rmws_own_publisher_does_not_make_the_process_cold() {
+    let mut h = H::offline();
+    h.node(800, 0xa0, "talker", "/");
+    let p = orma_ev_rmw_publish {
+        rmw_publisher: 0xdd,
+        message: 1,
+        timestamp: 5,
+        stamp: 0,
+    };
+    h.ev(800, 800, T0 + MS, ORMA_EV_RMW_PUBLISH, p, &[]);
+    let w = h.window(T0 + W);
+    assert!(!w.processes.iter().any(|p| p.cold));
+    let p = orma_ev_publish {
+        publisher: 0xee,
+        message: 1,
+        stamp: 0,
+    };
+    h.ev(800, 800, T0 + W + MS, ORMA_EV_RCL_PUBLISH, p, &[]);
+    let p = orma_ev_rmw_publish {
+        rmw_publisher: 0xef,
+        message: 1,
+        timestamp: 6,
+        stamp: 0,
+    };
+    h.ev(800, 800, T0 + W + MS + 1, ORMA_EV_RMW_PUBLISH, p, &[]);
+    let w = h.window(T0 + 2 * W);
+    assert!(
+        w.processes.iter().any(|p| p.cold),
+        "an unknown publisher after rcl_publish"
+    );
+}
+
+/// `rmw_zenoh` 0.10 publishes to buffer channels without its `rmw_publish` point: such a publish is
+/// counted, but it is not taken for the rcl ABI, so no hop by another definition stands in.
+#[test]
+fn a_publish_without_the_rmw_point_leaves_the_hop_unknown_and_says_why() {
+    let mut h = H::offline();
+    h.node(800, 0xa0, "talker", "/");
+    h.publisher(800, 0x81, 0xa0, 0x82, "/z");
+    h.node(900, 0xc0, "listener", "/");
+    h.subscription(900, 0x90, 0xc0, "/z");
+    for i in 1..=4u64 {
+        let t = T0 + i * 100 * MS;
+        let p = orma_ev_publish {
+            publisher: 0x81,
+            message: 1,
+            stamp: 0,
+        };
+        h.ev(800, 800, t, ORMA_EV_RCL_PUBLISH, p, &[]);
+        h.take(900, 900, t + 20 * US, 0x91, (t + REAL) as i64, 0);
+    }
+    let w = h.window(T0 + W);
+    let s = sub(&w, "topic:ros:/z", 900);
+    assert_eq!(
+        (s.hop.is_none(), s.lost, s.wake.is_none()),
+        (true, None, true)
+    );
+    let missing = &w.agent.probes_missing;
+    assert!(
+        missing
+            .iter()
+            .any(|m| m.pid == Some(800) && m.point == "rmw_publish"),
+        "{missing:?}"
+    );
+}
+
 /// Humble's `lost` is the window's publishes less its takes, so a message taken in the next window
 /// reads as lost; the publication number does not.
 #[test]

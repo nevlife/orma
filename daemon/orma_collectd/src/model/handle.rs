@@ -101,7 +101,8 @@ impl Model {
             )
             && let Some((h, stamp, t0)) = self.thread(pid, tid).pending_rcl.take()
         {
-            self.publish_rcl(pid, tid, t0, h, stamp);
+            let rcl = self.procs.get(&pid).and_then(|p| p.abi) == Some(PublishAbi::Rcl);
+            self.publish_rcl(pid, tid, t0, h, stamp, rcl);
         }
         let iv = self.records_intervals(method);
         match e {
@@ -269,7 +270,7 @@ impl Model {
             E::RmwPublishRcl => {
                 self.proc_mut(pid).abi = Some(PublishAbi::Rcl);
                 if let Some((h, stamp, t0)) = self.thread(pid, tid).pending_rcl.take() {
-                    self.publish_rcl(pid, tid, t0, h, stamp);
+                    self.publish_rcl(pid, tid, t0, h, stamp, true);
                 }
             }
             E::RmwPublish {
@@ -967,7 +968,7 @@ impl Model {
 
     fn publish_rmw(&mut self, pid: u32, tid: u32, t: u64, rmw: u64, timestamp: i64, stamp: u64) {
         let th = self.thread(pid, tid);
-        th.pending_rcl = None;
+        let from_rcl = th.pending_rcl.take().is_some();
         let path = if std::mem::take(&mut th.loan_publish) {
             DeliveryPath::Loan
         } else if std::mem::take(&mut th.shm_payload) {
@@ -982,7 +983,10 @@ impl Model {
             .map(|ep| (ep.topic, Some(ep.node)))
             .or_else(|| self.rmw_topics.get(&(pid, rmw)).map(|&tp| (tp, None)));
         let Some((topic, node)) = found else {
-            self.proc_mut(pid).cold = true;
+            // An rmw's own publisher (Fast DDS's ros_discovery_info) publishes with no rcl_publish.
+            if from_rcl {
+                self.proc_mut(pid).cold = true;
+            }
             return;
         };
         let owner = self.owner(pid, node);
@@ -998,12 +1002,19 @@ impl Model {
         }
     }
 
-    fn publish_rcl(&mut self, pid: u32, tid: u32, t: u64, handle: u64, stamp: u64) {
+    /// A publish whose rmw call orma did not see: through the rcl ABI (`rcl`, Humble), or one the
+    /// rmw made without its `rmw_publish` point, which no take can be paired with.
+    fn publish_rcl(&mut self, pid: u32, tid: u32, t: u64, handle: u64, stamp: u64, rcl: bool) {
         let Some(ep) = self.pubs.get(&(pid, handle)).copied() else {
             self.proc_mut(pid).cold = true;
             return;
         };
-        self.topics[ep.topic].rcl_abi = true;
+        if rcl {
+            self.topics[ep.topic].rcl_abi = true;
+        } else {
+            let tw = self.win.topics.entry(ep.topic).or_default();
+            tw.untraced_publish.insert(pid);
+        }
         let owner = self.owner(pid, Some(ep.node));
         let key = PubKey { pid, handle };
         self.dds_publish(pid, tid, ep.topic);

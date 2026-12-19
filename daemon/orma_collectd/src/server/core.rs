@@ -1004,6 +1004,15 @@ impl Core {
             ring_drops: drops,
         };
         w.agent.probes_missing.extend(missing);
+        let bandwidth = self.bandwidth
+            || self
+                .active
+                .iter()
+                .any(|r| r.options().bandwidth == Some(true));
+        let methods: Vec<_> = w.processes.iter().map(|p| (p.pid, p.method)).collect();
+        w.agent
+            .probes_missing
+            .extend(bandwidth_missing(bandwidth, &methods));
         self.lttng_window(&mut w);
         self.lttng_rotate();
         if let Some(a) = &self.ormad_window {
@@ -1834,5 +1843,47 @@ impl Core {
             let text = format!("ormad sent a bad event batch: {e}");
             self.event_line(Level::Error, "ormad_error", text, Vec::new());
         }
+    }
+}
+
+/// `--bandwidth` reads the serialized size with uprobes only (design 13.7): a process recorded
+/// another way has no `bw_bps`, and the window says why.
+fn bandwidth_missing(on: bool, processes: &[(u32, Option<Method>)]) -> Vec<ProbeMissing> {
+    if !on {
+        return Vec::new();
+    }
+    processes
+        .iter()
+        .filter_map(|&(pid, method)| {
+            let method = method.filter(|m| *m != Method::Uprobe)?;
+            Some(ProbeMissing {
+                pid: Some(pid),
+                method,
+                point: "dds_serialized_size".into(),
+                reason: "--bandwidth reads the serialized size with uprobes; this process is not \
+                         recorded by uprobes, so its bw_bps is not measured"
+                    .into(),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bandwidth_of_a_process_not_on_uprobes_is_missing_with_a_reason() {
+        let procs = [
+            (1, Some(Method::Uprobe)),
+            (2, Some(Method::Preload)),
+            (3, Some(Method::Lttng)),
+            (4, None),
+        ];
+        assert!(bandwidth_missing(false, &procs).is_empty());
+        let missing = bandwidth_missing(true, &procs);
+        let pids: Vec<_> = missing.iter().map(|m| m.pid).collect();
+        assert_eq!(pids, [Some(2), Some(3)]);
+        assert!(missing.iter().all(|m| m.point == "dds_serialized_size"));
     }
 }

@@ -677,6 +677,25 @@ impl Model {
             });
         }
 
+        for (&tp, tw) in &self.win.topics {
+            for &pid in &tw.untraced_publish {
+                probes_missing.push(orma_proto::msg::ProbeMissing {
+                    pid: Some(pid),
+                    method: self
+                        .procs
+                        .get(&pid)
+                        .and_then(|p| p.method)
+                        .unwrap_or(Method::Preload),
+                    point: "rmw_publish".into(),
+                    reason: format!(
+                        "publishes to {} did not pass the rmw's rmw_publish point: their hop, wake \
+                         and delivery path are not known",
+                        self.topics[tp].name
+                    ),
+                });
+            }
+        }
+
         let mut flow_keys: Vec<&FlowKey> = self.win.flows.keys().collect();
         flow_keys.sort();
         let mut flows = Vec::new();

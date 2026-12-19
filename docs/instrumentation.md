@@ -255,6 +255,8 @@ executor가 구독을 고르면 rmw에서 메시지를 take하고 콜백을 호�
 
 - take 수와 빈도, 손실(`rmw_take`)
 - take는 rmw의 `rmw_take` tracepoint가 아니라 librcl이 부르는 `rmw_take_with_info`, `rmw_take_serialized_message_with_info`, `rmw_take_dynamic_message_with_info`, `rmw_take_loaned_message_with_info`의 반환에서 기록한다. 모든 distro와 rmw에서 같은 지점이다. rmw_fastrtps 9(Lyrical)는 `uint8[]`가 든 타입을 받을 때 tracepoint를 부르지 않기 때문이다. take 시각은 tracepoint보다 1 μs 안쪽으로 늦다
+- rmw_zenoh 0.10(Lyrical)은 `uint8[]`가 든 타입을 buffer를 아는 구독자에게만 보낼 때 `rmw_publish` tracepoint를 부르지 않는다. 그 발행은 `rcl_publish`에서 세지만 take와 짝지을 수 없어, 그 토픽의 `hop`, `wake`, 배달 경로는 `-`이고 `probes_missing`에 `rmw_publish`와 이유가 나온다
+- `--bandwidth`의 `bw_bps`는 uprobe 방식만 잰다. 다른 방식의 프로세스는 `probes_missing`에 `dds_serialized_size`와 이유가 나온다
 - 콜백은 도는데 take가 보이지 않는 구독은 `recv_hz`, `hop`, `lost`가 0이 아니라 `-`이고, `probes_missing`에 `rmw_take`와 이유가 나온다
 - source timestamp(`rmw_take`). 발행 쪽 `rmw_publish`와 `(topic, source timestamp)`로 짝지어 transport latency를 산출한다
 - 메시지 앞 8 B(`rmw_take`). 규칙은 2.6과 같다

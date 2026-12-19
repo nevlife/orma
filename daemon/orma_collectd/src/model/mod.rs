@@ -355,6 +355,8 @@ struct TopicWin {
     dds_write: LatAcc,
     pub_to_dds: LatAcc,
     rmw_publish: LatAcc,
+    /// Processes whose publishes never reached the rmw's `rmw_publish` point (design 20.16.7).
+    untraced_publish: BTreeSet<u32>,
     paths: BTreeMap<DeliveryPath, PathWin>,
     loan_hold: LatAcc,
     py_convert: LatAcc,
