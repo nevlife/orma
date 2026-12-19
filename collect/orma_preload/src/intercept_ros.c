@@ -225,6 +225,7 @@ ROS_POINT(
     .taken = taken,
   };
   orma_emit_rmw_take(&ev);
+  orma_take_traced = true;
 }
 
 ROS_POINT(rcl_take, ORMA_EV_RCL_TAKE, (const void * message), (message))

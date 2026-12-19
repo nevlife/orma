@@ -47,6 +47,8 @@ pub enum Cond {
     RclIpc,
     /// An rclpy module with the conversion anchors of the overhaul (`RCLPY_CONTRACT`).
     RclpyAnchors,
+    /// `rmw_fastrtps` 9, whose takes from a buffer channel are untraced.
+    BufferTakes,
     /// Cyclone DDS 0.10: 11 renamed `nn_defrag_*`, hides them, and moved the arguments of
     /// `ddsi_new_proxy_writer` (design 20.16.1).
     Cyclone010,
@@ -223,6 +225,12 @@ const FASTDDS_HISTORY_REMOVE: Sym = Sym::Names(&[
      CacheChange_tE",
 ]);
 
+/// The takes with a `rmw_message_info_t` (librcl makes no other of one message but a loan's).
+const RMW_TAKES: Sym = Sym::Names(&[
+    "rmw_take_with_info",
+    "rmw_take_serialized_message_with_info",
+]);
+
 const RMW_ACTUAL_QOS: Sym = Sym::Names(&[
     "rmw_publisher_get_actual_qos",
     "rmw_subscription_get_actual_qos",
@@ -284,6 +292,17 @@ pub const PROGS: &[Prog] = &[
         ..tp("rmw_publish", Hot)
     },
     tp("rmw_take", Hot),
+    Prog {
+        point: "rmw_take",
+        cond: Cond::BufferTakes,
+        ..p("rmw_take_untraced", Lib::RmwFastrtps, Hot, RMW_TAKES)
+    },
+    Prog {
+        point: "rmw_take",
+        cond: Cond::BufferTakes,
+        ret: true,
+        ..p("rmw_take_untraced_ret", Lib::RmwFastrtps, Hot, RMW_TAKES)
+    },
     tp("rcl_take", Hot),
     tp("rclcpp_take", Hot),
     tp("callback_start", Hot),
@@ -750,22 +769,12 @@ pub const PROGS: &[Prog] = &[
     // The publication sequence number of each message taken (design 20.16.4).
     Prog {
         point: "rmw_take_seq",
-        ..p(
-            "rmw_take_seq",
-            Lib::RmwImplementation,
-            Loss,
-            Sym::Name("rmw_take_with_info"),
-        )
+        ..p("rmw_take_seq", Lib::RmwImplementation, Loss, RMW_TAKES)
     },
     Prog {
         point: "rmw_take_seq",
         ret: true,
-        ..p(
-            "rmw_take_seq_ret",
-            Lib::RmwImplementation,
-            Loss,
-            Sym::Name("rmw_take_with_info"),
-        )
+        ..p("rmw_take_seq_ret", Lib::RmwImplementation, Loss, RMW_TAKES)
     },
     // The QoS the rmw gave each endpoint librcl makes (design 20.16.3).
     Prog {

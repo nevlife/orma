@@ -1894,6 +1894,7 @@ fn skipped_publication_numbers_are_lost_messages() {
     .into_iter()
     .enumerate()
     {
+        h.take(200, 200, T0 + i as u64 * MS, 0xd1, 0, 0);
         numbered(&mut h, 200, T0 + i as u64 * MS, 0xd1, gid, seq);
     }
     // Skipped just before the window's end: it waits for the next.
@@ -1901,8 +1902,7 @@ fn skipped_publication_numbers_are_lost_messages() {
     let w = h.window(T0 + W);
     let s = sub(&w, CHATTER, 200);
     assert_eq!((s.seq_lost, s.lost), (Some(3), Some(3)));
-    // No rmw_take tracepoint here: the numbers count the takes.
-    assert_eq!((s.recv_hz, s.loss_pct), (Some(10.0), Some(300.0 / 13.0)));
+    assert_eq!((s.recv_hz, s.loss_pct), (Some(9.0), Some(300.0 / 12.0)));
     let other = sub(&w, CHATTER, 300);
     assert_eq!((other.seq_lost, other.lost), (None, None), "no number");
     let w = h.window(T0 + 2 * W);
@@ -1919,6 +1919,31 @@ fn skipped_publication_numbers_are_lost_messages() {
     h.m.set_loss(false);
     let w = h.window(T0 + 5 * W);
     assert_eq!(sub(&w, CHATTER, 200).seq_lost, None);
+}
+
+/// A callback with no take before it, from a library whose takes orma does not catch: the rate is
+/// not 0 but unknown, with the reason. An intra-process message has no take to see.
+#[test]
+fn callbacks_without_a_take_leave_the_rate_unknown() {
+    let mut h = H::offline();
+    h.node(200, 0xc0, "listener", "/");
+    h.subscription(200, 0xd0, 0xc0, "/chatter");
+    h.cb(200, 200, T0 + MS, T0 + 2 * MS, 0xd3);
+    let w = h.window(T0 + W);
+    let s = sub(&w, CHATTER, 200);
+    assert_eq!((s.recv_hz, s.lost, s.hop.is_none()), (None, None, true));
+    let missing = &w.agent.probes_missing;
+    assert_eq!(
+        (missing[0].pid, missing[0].point.as_str()),
+        (Some(200), "rmw_take")
+    );
+    h.take(200, 200, T0 + W + MS, 0xd1, 0, 0);
+    h.cb(200, 200, T0 + W + 2 * MS, T0 + W + 3 * MS, 0xd3);
+    let w = h.window(T0 + 2 * W);
+    assert_eq!(sub(&w, CHATTER, 200).recv_hz, Some(1.0));
+    assert!(w.agent.probes_missing.is_empty());
+    let w = h.window(T0 + 3 * W);
+    assert_eq!(sub(&w, CHATTER, 200).recv_hz, Some(0.0), "silent");
 }
 
 /// Humble's `lost` is the window's publishes less its takes, so a message taken in the next window

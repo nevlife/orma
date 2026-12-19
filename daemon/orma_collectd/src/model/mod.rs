@@ -383,7 +383,6 @@ struct SubWin {
     rmw_take: LatAcc,
     transport_lost: u64,
     history_evicted: u64,
-    seq_takes: u64,
     seq_lost: u64,
 }
 
@@ -582,6 +581,9 @@ pub struct Model {
     cyclone_writers: HashMap<(u32, u64), calls::CycloneWriter>,
     /// The publication numbers taken, by process, rmw subscription and publisher gid.
     taken: HashMap<(u32, u64, [u64; 2]), calls::Taken>,
+    /// The subscriptions with a callback that ran since the last take orma saw of it, outside
+    /// another callback and not from intra-process: their takes are not seen (design 20.16.6).
+    unseen_takes: HashSet<SubKey>,
     /// The subscriptions whose rmw gave a publication number.
     numbered: HashSet<SubKey>,
     /// Processes whose records do not all reach this window: their loss records were just turned
@@ -662,6 +664,7 @@ impl Model {
             cyclone_subs: HashSet::new(),
             cyclone_writers: HashMap::new(),
             taken: HashMap::new(),
+            unseen_takes: HashSet::new(),
             numbered: HashSet::new(),
             broken: Sel::None,
             rmw_topics: HashMap::new(),

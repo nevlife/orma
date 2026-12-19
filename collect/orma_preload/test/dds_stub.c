@@ -69,9 +69,11 @@ STUB int32_t rmw_take_with_info(
 {
   (void)subscription, (void)ros_message, (void)allocation;
   *taken = true;
-  // rmw_message_info_t: the publication sequence number third, the gid's bytes sixth and seventh.
+  // rmw_message_info_t: the source timestamp, the sequence number third, the gid sixth. As
+  // rmw_fastrtps 9 can, it took without the rmw_take point.
   if (message_info != NULL) {
     uint64_t * info = message_info;
+    info[0] = 77;
     info[2] = ++take_seq;
     info[5] = 0x61;
     info[6] = 0x62;

@@ -287,6 +287,7 @@ int main(int argc, char ** argv)
     expect("orma:dds_sample", 1);
     expect("orma:rmw_qos", 1);
     expect("orma:rmw_take_seq", 1);
+    expect("orma:rmw_take", 2);
   }
 #if ORMA_FLUX
   const char * flux[] = {

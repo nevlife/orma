@@ -254,6 +254,8 @@ executor가 구독을 고르면 rmw에서 메시지를 take하고 콜백을 호�
 수집하는 것:
 
 - take 수와 빈도, 손실(`rmw_take`)
+- rmw_fastrtps 9(Lyrical)는 `uint8[]`가 든 타입(Image, PointCloud2 등)을 받을 때 `rmw_take` tracepoint를 부르지 않는다. 이때는 orma가 `rmw_take_with_info`와 `rmw_take_serialized_message_with_info`의 반환에서 같은 이벤트를 만든다(uprobe는 `librmw_fastrtps_cpp.so`의 두 함수)
+- 콜백은 도는데 take가 보이지 않는 구독은 `recv_hz`, `hop`, `lost`가 0이 아니라 `-`이고, `probes_missing`에 `rmw_take`와 이유가 나온다
 - source timestamp(`rmw_take`). 발행 쪽 `rmw_publish`와 `(topic, source timestamp)`로 짝지어 transport latency를 산출한다
 - 메시지 앞 8 B(`rmw_take`). 규칙은 2.6과 같다
 - 콜백 시작과 끝(`callback_start`, `callback_end`). `callback_start`는 intra-process 여부를 싣는다
@@ -741,7 +743,7 @@ librcl이 발행자와 구독을 만들며 부르는 `rmw_publisher_get_actual_q
 - rmw_fastrtps와 rmw_zenoh에서 나온다. rmw_cyclonedds는 번호를 주지 않아 `-`다.
 - 발행자를 관측하지 않아도 된다. 값이 있으면 `lost`와 `loss %`도 이 값이다.
 - 첫 take 앞과 마지막 take 뒤의 손실은 세지 않는다. 순서가 바뀐 번호는 100 ms 기다린 뒤 센다. 다시 시작한 발행자는 새로 센다.
-- content filter가 거른 메시지도 건너뛴 번호로 센다. serialized take(rosbag2)와 loan take는 세지 않는다.
+- content filter가 거른 메시지도 건너뛴 번호로 센다. loan take는 세지 않는다.
 - 이벤트 기록이 빠진 window(ring이 넘침, 막 켠 직후)는 `-`다.
 
 #### 5.6.1 Fast DDS

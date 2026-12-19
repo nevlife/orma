@@ -2,6 +2,9 @@
 // librcl calls them through its PLT into librmw_implementation.so, which passes them to the rmw
 // the process loaded; the ros_trace_rmw_publish and ros_trace_rmw_take points lie inside them.
 //
+// rmw_fastrtps 9 does not reach its rmw_take point when it takes a type that holds a uint8[] from
+// its buffer channels (20.16.6): a take that took a message without it is recorded here instead.
+//
 // With the loss option a take also records the publication sequence number the rmw gave the message
 // (20.16.4); orma-collectd counts the numbers skipped.
 //
@@ -32,6 +35,12 @@ rmw_publish(const void * publisher, const void * ros_message, void * allocation)
 ORMA_EXPORT rmw_ret_t rmw_take_with_info(
   const void * subscription, void * ros_message, bool * taken, void * message_info,
   void * allocation);
+ORMA_EXPORT rmw_ret_t rmw_take_serialized_message_with_info(
+  const void * subscription, void * serialized_message, bool * taken, void * message_info,
+  void * allocation);
+
+// Whether ros_trace_rmw_take was called on this thread since the running take began.
+__thread bool orma_take_traced __attribute__((tls_model("initial-exec")));
 
 // The front of rmw_message_info_t, held to rmw/types.h by test/signatures.c too.
 struct orma_message_info
@@ -44,7 +53,20 @@ struct orma_message_info
   uint64_t gid[2];
 };
 
-static void took(const void * subscription, const struct orma_message_info * info)
+static void untraced(
+  const void * subscription, const void * message, const struct orma_message_info * info)
+{
+  orma_ev_rmw_take ev = {
+    .rmw_subscription = ORMA_U64(subscription),
+    .message = ORMA_U64(message),
+    .source_timestamp = info == NULL ? 0 : info->source_timestamp,
+    .stamp = orma_stamp(message),
+    .taken = 1,
+  };
+  orma_emit_rmw_take(&ev);
+}
+
+static void numbered(const void * subscription, const struct orma_message_info * info)
 {
   const uint64_t seq = info->publication_sequence_number;
   // 0 is what librcl passed in, and all ones RMW_MESSAGE_INFO_SEQUENCE_NUMBER_UNSUPPORTED.
@@ -98,18 +120,40 @@ rmw_ret_t rmw_take_with_info(
     return RMW_RET_ERROR;
   }
   const bool timed = orma_backend_rmw_on();
-  const bool loss = orma_backend_loss_on();
-  if (!timed && !loss) {
-    return next(subscription, ros_message, taken, message_info, allocation);
-  }
   uint64_t t0 = timed ? orma_now() : 0;
+  orma_take_traced = false;
   rmw_ret_t r = next(subscription, ros_message, taken, message_info, allocation);
-  const bool got = taken != NULL && *taken;
-  if (timed) {
-    called(subscription, ORMA_RMW_CALL_TAKE, r, got, t0);
+  const bool got = r == 0 && taken != NULL && *taken;
+  if (got && !orma_take_traced) {
+    untraced(subscription, ros_message, message_info);
   }
-  if (loss && r == 0 && got && message_info != NULL) {
-    took(subscription, message_info);
+  if (timed) {
+    called(subscription, ORMA_RMW_CALL_TAKE, r, taken != NULL && *taken, t0);
+  }
+  if (got && message_info != NULL && orma_backend_loss_on()) {
+    numbered(subscription, message_info);
+  }
+  return r;
+}
+
+rmw_ret_t rmw_take_serialized_message_with_info(
+  const void * subscription, void * serialized_message, bool * taken, void * message_info,
+  void * allocation)
+{
+  rmw_ret_t (*next)(const void *, void *, bool *, void *, void *) =
+    ORMA_NEXT(rmw_take_serialized_message_with_info, RMW, ORMA_EV_RMW_TAKE);
+  if (next == NULL) {
+    return RMW_RET_ERROR;
+  }
+  orma_take_traced = false;
+  rmw_ret_t r = next(subscription, serialized_message, taken, message_info, allocation);
+  if (r == 0 && taken != NULL && *taken) {
+    if (!orma_take_traced) {
+      untraced(subscription, serialized_message, message_info);
+    }
+    if (message_info != NULL && orma_backend_loss_on()) {
+      numbered(subscription, message_info);
+    }
   }
   return r;
 }

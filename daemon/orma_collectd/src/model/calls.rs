@@ -349,7 +349,6 @@ impl Model {
             taken.gaps.next(t, seq, REORDER_WAIT_NS)
         };
         let w = self.win.subs.entry(sub).or_default();
-        w.seq_takes += 1;
         w.seq_lost += lost;
         self.numbered.insert(sub);
     }

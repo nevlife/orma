@@ -125,6 +125,10 @@ pub static RMW_CALLS: LruHashMap<u32, RmwPending> = LruHashMap::with_max_entries
 #[map]
 pub static TAKE_CALLS: LruHashMap<u32, [u64; 3]> = LruHashMap::with_max_entries(MAX_THREADS, 0);
 
+/// A take in which no `rmw_take` point came yet: the first four arguments of the call.
+#[map]
+pub static UNTRACED_TAKES: LruHashMap<u32, [u64; 4]> = LruHashMap::with_max_entries(MAX_THREADS, 0);
+
 /// An actual `QoS` query this thread began: the rmw endpoint and the `rmw_qos_profile_t *` it fills.
 #[map]
 pub static QOS_CALLS: LruHashMap<u32, [u64; 2]> = LruHashMap::with_max_entries(MAX_THREADS, 0);

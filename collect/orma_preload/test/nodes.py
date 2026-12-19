@@ -18,10 +18,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 CHATTER = "/orma_test/chatter"
+BYTES = "/orma_test/bytes"
 TRIGGER = "/orma_test/trigger"
 WANT = {
-    "cpp": {"t1": 100, "sub": 100, "t2": 50, "srv": 20},
-    "py": {"t1": 100, "sub": 100, "srv": 20},
+    "cpp": {"t1": 100, "sub": 100, "bytes": 100, "raw": 100, "t2": 50, "srv": 20},
+    "py": {"t1": 100, "sub": 100, "bytes": 100, "raw": 100, "srv": 20},
 }
 STAMPS = {7 << 32 | (1000 + i) for i in range(100)}
 
@@ -149,6 +150,8 @@ def main():
     srv = [r[0] for r in d.get("rcl_service_init", "<QQQ", 1) if r[3] == TRIGGER]
     srv_cb = dict(d.get("rclcpp_service_callback_added", "<QQ"))
     cbs = {"t1": timer_cb[2_000_000], "sub": sub_cb[obj[rcl_sub[0]]], "srv": srv_cb[srv[0]]}
+    bytes_subs = [r for r in d.get("rcl_subscription_init", "<QQQQ", 1) if r[4] == BYTES]
+    cbs["bytes"], cbs["raw"] = (sub_cb[obj[r[0]]] for r in bytes_subs)
     if kind == "cpp":
         cbs["t2"] = timer_cb[3_000_000]
 
@@ -179,6 +182,12 @@ def main():
     rmw_sub = [r[2] for r in d.get("rcl_subscription_init", "<QQQQ", 1) if r[4] == CHATTER]
     taken = {r[3] for r in d.get("rmw_take", "<QQqQII") if r[0] == rmw_sub[0] and r[4]}
     check(taken == STAMPS, f"rmw_take stamps {len(taken)}")
+    # Each take once, with the publish's timestamp: rmw_fastrtps 9 traces none of these itself.
+    sent = [r[2] for r in d.get("rmw_publish", "<QQqQ")]
+    for what, r in zip(("bytes", "raw"), bytes_subs):
+        times = [t[2] for t in d.get("rmw_take", "<QQqQII") if t[0] == r[2] and t[4]]
+        check(len(times) == len(set(times)) == WANT[kind][what], f"rmw_take of {what} {len(times)}")
+        check(not sent or set(times) <= set(sent), f"rmw_take timestamps of {what}")
     # handle, depth, history, reliability, durability: keep last 10, reliable, volatile.
     qos = {r[0]: r[1:5] for r in d.get("rmw_qos", "<QQIIII")}
     for what, handle in ("publisher", pubs[0][2]), ("subscription", rmw_sub[0]):

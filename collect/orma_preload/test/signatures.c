@@ -27,6 +27,9 @@ SAME(rmw_publish, rmw_ret_t, const rmw_publisher_t *, const void *, rmw_publishe
 SAME(
   rmw_take_with_info, rmw_ret_t, const rmw_subscription_t *, void *, bool *, rmw_message_info_t *,
   rmw_subscription_allocation_t *);
+SAME(
+  rmw_take_serialized_message_with_info, rmw_ret_t, const rmw_subscription_t *,
+  rmw_serialized_message_t *, bool *, rmw_message_info_t *, rmw_subscription_allocation_t *);
 
 SAME(rmw_publisher_get_actual_qos, rmw_ret_t, const rmw_publisher_t *, rmw_qos_profile_t *);
 SAME(rmw_subscription_get_actual_qos, rmw_ret_t, const rmw_subscription_t *, rmw_qos_profile_t *);
@@ -37,6 +40,7 @@ AT(rmw_qos_profile_t, history, 0);
 AT(rmw_qos_profile_t, depth, 8);
 AT(rmw_qos_profile_t, reliability, 16);
 AT(rmw_qos_profile_t, durability, 20);
+AT(rmw_message_info_t, source_timestamp, 0);
 AT(rmw_message_info_t, publication_sequence_number, 16);
 AT(rmw_message_info_t, publisher_gid.data, 40);
 _Static_assert(RMW_MESSAGE_INFO_SEQUENCE_NUMBER_UNSUPPORTED == UINT64_MAX, "unsupported");

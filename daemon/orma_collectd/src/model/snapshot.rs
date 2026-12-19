@@ -602,6 +602,7 @@ impl Model {
         sub_keys.extend(self.win.subs.keys().copied());
         let empty_sub = SubWin::default();
         let mut subscriptions = Vec::new();
+        let mut probes_missing = Vec::new();
         for s in &sub_keys {
             let sw = self.win.subs.get(s).unwrap_or(&empty_sub);
             let topic = &self.topics[s.topic];
@@ -613,8 +614,19 @@ impl Model {
             let numbered =
                 self.loss && measured && self.numbered.contains(s) && !self.broken.contains(pid);
             let seq_lost = numbered.then_some(sw.seq_lost);
-            // rmw_fastrtps 9 takes some types without its rmw_take tracepoint (design 20.16.2).
-            let takes = sw.takes.max(sw.seq_takes);
+            let unseen = self.unseen_takes.contains(s) && sw.takes == 0;
+            if unseen && measured {
+                probes_missing.push(orma_proto::msg::ProbeMissing {
+                    pid: Some(pid),
+                    method: self.procs[&pid].method.unwrap_or(Method::Preload),
+                    point: "rmw_take".into(),
+                    reason: format!(
+                        "callbacks of {} ran without a take orma saw: its recv_hz, hop and lost \
+                         are not known",
+                        topic.name
+                    ),
+                });
+            }
             let lost = if topic.transport == Transport::Flux {
                 sw.flux_lost
             } else if seq_lost.is_some() {
@@ -629,7 +641,7 @@ impl Model {
             } else {
                 connected.then_some(sw.lost)
             }
-            .filter(|_| measured);
+            .filter(|_| measured && !unseen);
             let id = self.sub_id(s);
             keep(&id, "hop", &sw.hop);
             keep(&id, "wake", &sw.wake);
@@ -637,10 +649,11 @@ impl Model {
             subscriptions.push(Subscription {
                 topic: self.topic_id(s.topic),
                 node: self.owner_id(s.owner),
-                recv_hz: measured.then(|| hz(takes, window_ns) * self.scale(pid, window_ns)),
+                recv_hz: (measured && !unseen)
+                    .then(|| hz(sw.takes, window_ns) * self.scale(pid, window_ns)),
                 loss_pct: lost
-                    .filter(|l| takes + l > 0)
-                    .map(|l| l as f64 * 100.0 / (takes + l) as f64),
+                    .filter(|l| sw.takes + l > 0)
+                    .map(|l| l as f64 * 100.0 / (sw.takes + l) as f64),
                 lost,
                 intra_pct: (sw.callbacks > 0)
                     .then(|| sw.intra as f64 * 100.0 / sw.callbacks as f64),
@@ -741,7 +754,7 @@ impl Model {
                 },
                 lttng_discarded: None,
                 collect_ns: 0,
-                probes_missing: Vec::new(),
+                probes_missing,
             },
             hists: hists.then_some(hist_map),
         }
@@ -860,6 +873,8 @@ impl Model {
             Owner::Proc(p) => p != pid,
         };
         self.known_subs.retain(|s| alive(&s.owner));
+        self.unseen_takes.retain(|s| alive(&s.owner));
+        self.numbered.retain(|s| alive(&s.owner));
         self.dds_subs.retain(|s| alive(&s.owner));
         self.cyclone_subs.retain(|s| alive(&s.owner));
         self.latest.retain(|n, _| nodes[*n].pid != pid);

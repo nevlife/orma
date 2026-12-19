@@ -801,6 +801,9 @@ impl Model {
             && let Some(topic) = topic.filter(|_| matches!(cb.owner, Some(CbOwner::Sub(_))))
         {
             let owner = node.map_or(Owner::Proc(pid), Owner::Node);
+            if !intra && !nested {
+                self.unseen_takes.insert(SubKey { topic, owner });
+            }
             let take = self.next_take;
             self.next_take += 1;
             if let Some(o) = self.chains.intra.get(&topic) {
@@ -1398,6 +1401,7 @@ impl Model {
         path: Option<DeliveryPath>,
     ) {
         self.known_subs.insert(sub);
+        self.unseen_takes.remove(&sub);
         self.win.subs.entry(sub).or_default().takes += 1;
         let take = self.next_take;
         self.next_take += 1;

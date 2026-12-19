@@ -814,6 +814,10 @@ impl Kernel {
             Cond::Rclcpp28 => file.rclcpp_major.is_some_and(|m| m >= 28),
             Cond::RclIpc => file.symbols.contains_key(orma_common::RCL_IPC_CONTRACT),
             Cond::RclpyAnchors => file.symbols.contains_key(orma_common::RCLPY_CONTRACT),
+            Cond::BufferTakes => file
+                .imports
+                .iter()
+                .any(|i| i.contains("rosidl_buffer_backend_registry")),
             Cond::Cyclone010 => file.symbols.contains_key("nn_defrag_new"),
         }
     }
