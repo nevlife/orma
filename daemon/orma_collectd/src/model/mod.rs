@@ -546,6 +546,10 @@ pub struct Model {
     /// The processes whose publish, take and callback events reach the model; the others have
     /// no rates (null), not zero ones.
     hot: Sel,
+    /// `hot` at the end of the last window: a process that ended in this window was measured
+    /// until it ended, though it has left `hot`; one that joined it in this window was not
+    /// measured for the whole window.
+    hot_before: Sel,
     /// The time this window's `LTTng` chunks cover; 0 when none came.
     lttng_span: u64,
     /// The end of the last window.
@@ -641,6 +645,7 @@ impl Model {
             seq: 0,
             sched: Sel::None,
             hot: Sel::All,
+            hot_before: Sel::All,
             lttng_span: 0,
             now: 0,
             clock: Clock::default(),

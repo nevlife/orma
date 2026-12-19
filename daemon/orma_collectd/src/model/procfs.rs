@@ -18,6 +18,7 @@ pub fn proc_path(pid: u32, rest: &str) -> PathBuf {
 /// The fields after `comm`, numbered as proc(5) numbers them from 3.
 pub struct Stat {
     pub comm: String,
+    state: char,
     fields: Vec<u64>,
 }
 
@@ -27,6 +28,10 @@ impl Stat {
     }
     pub fn starttime(&self) -> u64 {
         self.field(22)
+    }
+    /// A zombie has ended: only its parent has not collected it yet.
+    pub fn ended(&self) -> bool {
+        matches!(self.state, 'Z' | 'X')
     }
     pub fn minflt(&self) -> u64 {
         self.field(10)
@@ -68,13 +73,13 @@ impl Stat {
 pub fn parse_stat(text: &str) -> Option<Stat> {
     let open = text.find('(')?;
     let close = text.rfind(')')?;
-    let numbers = text[close + 1..]
-        .split_whitespace()
-        .skip(1)
-        .map(|f| f.parse::<i64>().map_or(0, |v| v as u64));
+    let mut rest = text[close + 1..].split_whitespace();
+    let state = rest.next()?.chars().next()?;
+    let numbers = rest.map(|f| f.parse::<i64>().map_or(0, |v| v as u64));
     let fields = std::iter::once(0).chain(numbers).collect();
     Some(Stat {
         comm: text[open + 1..close].to_string(),
+        state,
         fields,
     })
 }
@@ -513,6 +518,23 @@ mod tests {
             fastdds_shm(std::process::id()).is_none(),
             "no Fast DDS here"
         );
+    }
+
+    /// A child its parent has not waited for is a zombie: ended, though `/proc` still lists it.
+    #[test]
+    fn a_zombie_has_ended() {
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let pid = child.id();
+        let zombie = (0..2000).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            stat(pid).is_some_and(|s| s.ended())
+        });
+        assert!(zombie);
+        assert!(!stat(std::process::id()).unwrap().ended());
+        child.wait().unwrap();
+        let text = "7 (a b) Z 1 7 7 0 -1 4 0 0 0 0 0 0 0 0 20 0 1 0 99";
+        let s = parse_stat(text).unwrap();
+        assert!(s.ended() && s.comm == "a b" && s.starttime() == 99);
     }
 
     #[test]

@@ -115,7 +115,7 @@ impl Model {
         for pid in pids {
             let st = self.procs[&pid].starttime;
             let stat = self.kept.read(pid, 0, "stat").and_then(procfs::parse_stat);
-            if stat.is_none_or(|s| s.starttime() != st) {
+            if stat.is_none_or(|s| s.starttime() != st || s.ended()) {
                 // An exited process holds no memory: its last reading is not repeated.
                 let p = self.procs.get_mut(&pid).expect("listed");
                 (p.exited, p.rss, p.pss) = (true, None, None);
@@ -337,7 +337,7 @@ impl Model {
             keep(&id, "duration", &cw.dur);
             keep(&id, "dispatch", &cw.dispatch);
             keep(&id, "age", &cw.age);
-            let hot = self.hot.contains(k.pid);
+            let hot = self.measured(k.pid);
             let runs = (hot && cw.n > 0).then_some(cw.n);
             let cuda_proc = self.gpu && self.procs.get(&k.pid).is_some_and(|p| p.cuda);
             callbacks.push(Callback {
@@ -389,7 +389,7 @@ impl Model {
             }
             let (cbs, count, busy) = node_cbs.remove(&ix).unwrap_or_default();
             let id = self.node_id(ix);
-            let measured = self.hot.contains(n.pid);
+            let measured = self.measured(n.pid);
             nodes.push(Node {
                 fqn: n.fqn.clone(),
                 pid: n.pid,
@@ -430,7 +430,7 @@ impl Model {
                 comm: p.comm.clone(),
                 ros,
                 methods_available: p.methods.iter().copied().collect(),
-                method: p.method.filter(|_| self.hot.contains(pid)),
+                method: p.method.filter(|_| self.measured(pid)),
                 cpu_pct: cpu.map(|c| pct(c, window_ns)),
                 rss_bytes: p.rss.map(|r| r.total),
                 pss_bytes: p.pss,
@@ -439,7 +439,7 @@ impl Model {
                 rss_shmem_bytes: p.rss.map(|r| r.shmem),
                 fastdds_shm: p.fastdds_shm.clone(),
                 flux_gpu_wedged: p.gpu_wedged,
-                cuda: (self.gpu && p.cuda && self.hot.contains(pid)).then(|| {
+                cuda: (self.gpu && p.cuda && self.measured(pid)).then(|| {
                     let empty = CudaWin::default();
                     let c = self.win.cuda.get(&pid).unwrap_or(&empty);
                     let scale = self.scale(pid, window_ns);
@@ -479,7 +479,7 @@ impl Model {
                 }),
                 gpu_mem_bytes: None,
                 shared_cpu_pct: cpu
-                    .filter(|_| self.hot.contains(pid))
+                    .filter(|_| self.measured(pid))
                     .map(|c| pct(c.saturating_sub(nodes_sum), window_ns)),
                 threads: threads
                     .iter()
@@ -569,7 +569,7 @@ impl Model {
                 pub_hz: t
                     .publishers
                     .iter()
-                    .all(|o| self.hot.contains(self.owner_pid(*o)))
+                    .all(|o| self.measured(self.owner_pid(*o)))
                     .then_some(pub_hz),
                 expected_hz: self
                     .expected
@@ -608,7 +608,7 @@ impl Model {
         for s in &sub_keys {
             let sw = self.win.subs.get(s).unwrap_or(&empty_sub);
             let topic = &self.topics[s.topic];
-            let measured = self.hot.contains(self.owner_pid(s.owner));
+            let measured = self.measured(self.owner_pid(s.owner));
             let connected = self.pair.connected.values().any(|c| c.contains_key(s));
             let fastdds = self.loss && measured && self.dds_subs.contains(s);
             let cyclone = self.loss && measured && self.cyclone_subs.contains(s);
@@ -801,8 +801,17 @@ impl Model {
         }
     }
 
+    /// Whether the window's events of `pid` all reached the model: measured since the window
+    /// began, and until it ended or the process did. A process that became measured in this
+    /// window sent nothing before that, so its counts here are short.
+    fn measured(&self, pid: u32) -> bool {
+        let exited = self.procs.get(&pid).is_some_and(|p| p.exited);
+        self.hot_before.contains(pid) && (exited || self.hot.contains(pid))
+    }
+
     pub(super) fn end_window(&mut self) {
         self.chains.end_window();
+        self.hot_before = self.hot.clone();
         let mut win = std::mem::take(&mut self.win);
         for (key, th) in &mut self.threads {
             let owners = win

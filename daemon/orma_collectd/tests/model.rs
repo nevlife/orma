@@ -1480,6 +1480,45 @@ fn an_exited_process_has_no_memory() {
     );
 }
 
+/// A measured process that ends partway into a window leaves `hot` before the window closes; its
+/// callbacks up to its end still count.
+#[test]
+fn a_process_that_ends_in_a_window_keeps_its_rates() {
+    let mut child = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let mut m = Model::live();
+    m.set_hot(Sel::pids([pid]));
+    let row = |count| Aggregate {
+        pid,
+        tid: pid,
+        kind: ORMA_AGG_CALLBACK,
+        src: ORMA_SRC_ROS,
+        entry: 0,
+        key: 0x55,
+        count,
+        sum: count * MS,
+        max: MS,
+        hist: vec![0; orma_common::BUCKETS],
+    };
+    m.aggregates(Method::Preload, &[row(1)]);
+    m.window(T0 + W, T0 + W + REAL, W, true);
+    m.aggregates(Method::Preload, &[row(4)]);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    m.set_hot(Sel::None);
+    let w = m.window(T0 + 2 * W, T0 + 2 * W + REAL, W, true);
+    let c = w
+        .callbacks
+        .iter()
+        .find(|c| c.id.ends_with(":ros:55"))
+        .unwrap();
+    assert_eq!(c.hz, Some(4.0));
+    assert!(w.processes.iter().any(|p| p.pid == pid && p.exited));
+}
+
 #[inline(never)]
 fn a_function_to_name() -> u64 {
     std::hint::black_box(7)
@@ -1612,6 +1651,24 @@ fn lttng_counts_are_over_the_chunk_span() {
         .cloned()
         .unwrap();
     assert_eq!(c.hz, Some(1.0), "a preload process keeps the window");
+}
+
+/// A process that joins the measured set partway into a window sent nothing before that: its
+/// rates start with the next window.
+#[test]
+fn a_process_measured_from_partway_into_a_window_has_rates_from_the_next() {
+    let mut h = H::offline();
+    h.m.set_hot(Sel::pids([100]));
+    h.node(100, 0xa0, "talker", "/");
+    h.node(200, 0xc0, "listener", "/");
+    h.window(T0 + W);
+    h.m.set_hot(Sel::pids([100, 200]));
+    h.cb(200, 200, T0 + W + 2 * MS, T0 + W + 3 * MS, 0xc1);
+    let w = h.window(T0 + 2 * W);
+    assert_eq!(cb(&w, 200, 0xc1).hz, None, "joined in this window");
+    h.cb(200, 200, T0 + 2 * W + 2 * MS, T0 + 2 * W + 3 * MS, 0xc1);
+    let w = h.window(T0 + 3 * W);
+    assert_eq!(cb(&w, 200, 0xc1).hz, Some(1.0));
 }
 
 #[test]
