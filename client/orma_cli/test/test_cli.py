@@ -538,6 +538,17 @@ def test_the_host_cpu_by_process_and_the_other_processes():
     assert printed(cli.print_host, w)[3][3:5] == ["observed", "-,"], "a missing value is not 0"
 
 
+def test_power_rails_apart_and_why_a_source_has_none():
+    w = window_1_8()
+    w["host"]["power"] = {
+        "rails": [{"source": "ina3221", "name": "VDD_IN", "watts": 6.25}],
+        "missing": [{"source": "rapl", "reason": "no RAPL"}],
+    }
+    rows = printed(cli.print_host, w)
+    i = rows.index(["power"])
+    assert rows[i + 2 : i + 4] == [["ina3221", "VDD_IN", "6.25"], ["rapl", "-", "no", "RAPL"]]
+
+
 def test_shared_memory_by_owner():
     w = window_1_8()
     w["host"]["usage"] = json.loads((GOLDEN / "server" / "window_jetson.json").read_text())["host"][

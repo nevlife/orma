@@ -47,6 +47,7 @@ enums! {
     pub enum OrmadLink { Connected, Absent, Denied, Lost }
     pub enum LttngState { Available, Absent }
     pub enum Level { Info, Warn, Error }
+    pub enum PowerSource { Rapl, Ina3221 }
     pub enum CheckStatus { Pass, Fail, Unknown }
     pub enum ProbeSet {
         Discovery, Hot, Sched, Bandwidth, RclcppSymbols, Names, Gpu, Dds, Futex, Rmw, Loss,
@@ -908,6 +909,30 @@ types! {
         /// Proto 1.15; recordings from before read null.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub usage: Option<Usage>,
+        /// Proto 1.20 (design 20.17.6); recordings from before read null.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub power: Option<Power>,
+    }
+
+    /// The power sensors. One rail can hold another (a package its cores, the board's input all of
+    /// it), so they do not add up to a total, and orma gives none.
+    pub struct Power {
+        pub rails: Vec<PowerRail>,
+        /// The sources without a value, and why.
+        pub missing: Vec<PowerMissing>,
+    }
+
+    /// `rapl`: the mean over ormad's window, by zone (`package-0`, `package-0/core`). `ina3221`:
+    /// at the window's end, by the board's label (`VDD_IN`).
+    pub struct PowerRail {
+        pub source: PowerSource,
+        pub name: String,
+        pub watts: f64,
+    }
+
+    pub struct PowerMissing {
+        pub source: PowerSource,
+        pub reason: String,
     }
 
     /// The whole machine over the window, from `/proc` (design 20.3).
@@ -1140,6 +1165,15 @@ types! {
         /// Proto 1.11; null where the machine has no EMC counter.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub memory_bus: Option<MemoryBus>,
+        /// The mean power of each RAPL zone over the window, which only root may read; null
+        /// without a zone or an earlier reading. Proto 1.20.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub rapl: Option<Vec<RaplZone>>,
+    }
+
+    pub struct RaplZone {
+        pub name: String,
+        pub watts: f64,
     }
 
     /// One program attached to or detached from the points of one file (design 6.8): the

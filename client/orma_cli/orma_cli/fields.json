@@ -399,6 +399,26 @@
   "kind": "value",
   "proto": 8
  },
+ "host.power.missing.reason": {
+  "kind": "value",
+  "proto": 20
+ },
+ "host.power.missing.source": {
+  "kind": "value",
+  "proto": 20
+ },
+ "host.power.rails.name": {
+  "kind": "value",
+  "proto": 20
+ },
+ "host.power.rails.source": {
+  "kind": "value",
+  "proto": 20
+ },
+ "host.power.rails.watts": {
+  "kind": "value",
+  "proto": 20
+ },
  "host.thermal.name": {
   "kind": "value",
   "proto": 8

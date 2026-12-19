@@ -62,6 +62,10 @@ table.sum td, table.sum th { padding: 2px 8px; font-size: 13px; }
 <h3>다른 process</h3>
 <div class="note">창마다 CPU가 가장 많은 8개와 메모리가 가장 큰 8개에만 이름이 붙는다. 값은 이름이 붙은 창에서의 값이고, 다른 창에서 그 process는 "나머지"에 들었다. command line은 읽지 않는다.</div>
 <table class="sum" id="others"><thead><tr><th>process</th><th>이름이 붙은 창</th><th>CPU 평균 %</th><th>p99 %</th><th>max %</th><th>RSS max MiB</th></tr></thead><tbody></tbody></table>
+<h3>전력</h3>
+<div class="note">센서마다 따로 보인다. 한 센서가 다른 센서를 포함하므로(package가 core를, 보드 입력 VDD_IN이 나머지 전부를) 더하지 않는다. RAPL은 ormad 창의 평균, INA3221은 창 끝의 값이다. Wh는 값이 있는 창의 W × 창 길이의 합이다. process별 전력은 재지 않는다.</div>
+<div id="power"></div>
+<table class="sum" id="powerstats"><thead><tr><th>센서</th><th>값 있는 창</th><th>평균 W</th><th>p50 W</th><th>p99 W</th><th>max W</th><th>Wh (값 있는 시간)</th></tr></thead><tbody></tbody></table>
 <h3>그 밖의 장비</h3>
 <div id="system"></div>
 
@@ -362,6 +366,9 @@ const MNAME = { "cpu:host": "호스트 전체 CPU %", "cpu:observed": "관측한
   "mem:named": "이름 붙은 다른 process RSS 합 GiB", "mem:rest": "나머지 process RSS 합 GiB" };
 rowsOf("machinestats", Object.keys(MNAME).map(k => { const s = M.stats[k]; return [MNAME[k], s ? `${s.windows}/${N}` : `0/${N}`, s && s.mean, s && s.p50, s && s.p99, s && s.max]; }));
 rowsOf("others", M.others.map(o => [o.name, `${o.windows}/${N}`, o.cpu && o.cpu.mean, o.cpu && o.cpu.p99, o.cpu && o.cpu.max, o.rss_max]));
+const PW = D.power;
+charts(document.getElementById("power"), PW.rails.map(r => ({ name: `${r.source === "rapl" ? "RAPL" : "INA3221"} ${esc(r.name)}`, unit: "W", series: [{ values: r.watts }] })), []);
+rowsOf("powerstats", PW.rails.map(r => [`${r.source} ${r.name}`, r.stats ? `${r.stats.windows}/${N}` : `0/${N}`, r.stats && r.stats.mean, r.stats && r.stats.p50, r.stats && r.stats.p99, r.stats && r.stats.max, r.wh == null ? null : `${r.wh} (${r.seconds} s)`]).concat(PW.missing.map(([src, why]) => [`${src}: 값 없음`, why, null, null, null, null, null])));
 charts(document.getElementById("system"), D.system.map(s => ({ name: esc(s.name), unit: s.unit, max: s.max, series: [{ values: s.values }] })), []);
 
 // 2. Processes.

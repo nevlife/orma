@@ -160,5 +160,15 @@
   "memory_bus": {
     "util_pct": 26.0,
     "clock_mhz": 3199
-  }
+  },
+  "rapl": [
+    {
+      "name": "package-0",
+      "watts": 21.5
+    },
+    {
+      "name": "package-0/core",
+      "watts": 12.5
+    }
+  ]
 }

@@ -1902,6 +1902,17 @@
           },
           "type": "array"
         },
+        "power": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Power"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Proto 1.20 (design 20.17.6); recordings from before read null."
+        },
         "thermal": {
           "items": {
             "$ref": "#/$defs/Thermal"
@@ -2765,6 +2776,16 @@
           },
           "type": "array"
         },
+        "rapl": {
+          "description": "The mean power of each RAPL zone over the window, which only root may read; null\nwithout a zone or an earlier reading. Proto 1.20.",
+          "items": {
+            "$ref": "#/$defs/RaplZone"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "seq": {
           "format": "uint64",
           "minimum": 0,
@@ -2926,6 +2947,72 @@
         "takes"
       ],
       "type": "object"
+    },
+    "Power": {
+      "description": "The power sensors. One rail can hold another (a package its cores, the board's input all of\nit), so they do not add up to a total, and orma gives none.",
+      "properties": {
+        "missing": {
+          "description": "The sources without a value, and why.",
+          "items": {
+            "$ref": "#/$defs/PowerMissing"
+          },
+          "type": "array"
+        },
+        "rails": {
+          "items": {
+            "$ref": "#/$defs/PowerRail"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "rails",
+        "missing"
+      ],
+      "type": "object"
+    },
+    "PowerMissing": {
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/PowerSource"
+        }
+      },
+      "required": [
+        "source",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "PowerRail": {
+      "description": "`rapl`: the mean over ormad's window, by zone (`package-0`, `package-0/core`). `ina3221`:\nat the window's end, by the board's label (`VDD_IN`).",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/PowerSource"
+        },
+        "watts": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "source",
+        "name",
+        "watts"
+      ],
+      "type": "object"
+    },
+    "PowerSource": {
+      "enum": [
+        "rapl",
+        "ina3221"
+      ],
+      "type": "string"
     },
     "ProbeChange": {
       "description": "One program attached to or detached from the points of one file (design 6.8): the\nkernel patched code and flushed TLBs on the CPUs then, monotonic ns.",
@@ -3363,6 +3450,22 @@
         "depth",
         "reliability",
         "durability"
+      ],
+      "type": "object"
+    },
+    "RaplZone": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "watts": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "watts"
       ],
       "type": "object"
     },

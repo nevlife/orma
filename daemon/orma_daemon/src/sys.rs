@@ -61,9 +61,113 @@ fn memory_bus_in(debugfs: &std::path::Path) -> Option<orma_proto::msg::MemoryBus
     })
 }
 
+/// One RAPL zone's energy counter: `energy_uj`, which only root may read, wraps at
+/// `max_energy_range_uj`.
+pub struct RaplReading {
+    pub name: String,
+    pub uj: u64,
+    pub max_uj: u64,
+}
+
+pub fn rapl() -> Vec<RaplReading> {
+    rapl_in(std::path::Path::new("/sys/class/powercap"))
+}
+
+/// Every `intel-rapl:<n>` zone and `intel-rapl:<n>:<m>` subzone, a subzone named under its zone
+/// (`package-0/core`); a zone whose files do not read is left out.
+fn rapl_in(dir: &std::path::Path) -> Vec<RaplReading> {
+    let read = |p: std::path::PathBuf| std::fs::read_to_string(p).ok();
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let file = e.file_name().to_string_lossy().into_owned();
+        let Some(rest) = file.strip_prefix("intel-rapl:") else {
+            continue;
+        };
+        let path = dir.join(&file);
+        let (Some(name), Some(uj), Some(max)) = (
+            read(path.join("name")),
+            read(path.join("energy_uj")).and_then(|t| t.trim().parse().ok()),
+            read(path.join("max_energy_range_uj")).and_then(|t| t.trim().parse().ok()),
+        ) else {
+            continue;
+        };
+        let name = match rest.split_once(':') {
+            Some((zone, _)) => match read(dir.join(format!("intel-rapl:{zone}/name"))) {
+                Some(parent) => format!("{}/{}", parent.trim(), name.trim()),
+                None => continue,
+            },
+            None => name.trim().to_string(),
+        };
+        out.push(RaplReading {
+            name,
+            uj,
+            max_uj: max,
+        });
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+/// The mean watts of each zone since `prev` (energy by name), over `window_ns`; null without a
+/// zone or an earlier reading.
+pub fn rapl_watts(
+    prev: &std::collections::BTreeMap<String, u64>,
+    now: &[RaplReading],
+    window_ns: u64,
+) -> Option<Vec<orma_proto::msg::RaplZone>> {
+    let zones: Vec<_> = now
+        .iter()
+        .filter_map(|z| {
+            let p = *prev.get(&z.name)?;
+            let used = if z.uj >= p {
+                z.uj - p
+            } else {
+                z.uj + z.max_uj - p
+            };
+            Some(orma_proto::msg::RaplZone {
+                name: z.name.clone(),
+                watts: used as f64 * 1e3 / window_ns.max(1) as f64,
+            })
+        })
+        .collect();
+    (!zones.is_empty()).then_some(zones)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rapl_zones_by_name_and_their_watts_across_a_wrap() {
+        let dir = std::env::temp_dir().join(format!("orma_rapl_{}", std::process::id()));
+        let zone = |z: &str, name: &str, uj: u64| {
+            let d = dir.join(format!("intel-rapl:{z}"));
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("name"), format!("{name}\n")).unwrap();
+            std::fs::write(d.join("energy_uj"), format!("{uj}\n")).unwrap();
+            std::fs::write(d.join("max_energy_range_uj"), "1000000\n").unwrap();
+        };
+        zone("0", "package-0", 900_000);
+        zone("0:0", "core", 10_000);
+        std::fs::create_dir_all(dir.join("intel-rapl")).unwrap(); // the control type, no zone
+        let first = rapl_in(&dir);
+        let names: Vec<_> = first.iter().map(|z| z.name.as_str()).collect();
+        assert_eq!(names, ["package-0", "package-0/core"]);
+        let prev = first.iter().map(|z| (z.name.clone(), z.uj)).collect();
+        assert_eq!(
+            rapl_watts(&std::collections::BTreeMap::new(), &first, 1),
+            None
+        );
+        // One second: the package counter wrapped at 1 J after 0.3 J, the core used 0.5 J.
+        zone("0", "package-0", 200_000);
+        zone("0:0", "core", 510_000);
+        let w = rapl_watts(&prev, &rapl_in(&dir), 1_000_000_000).unwrap();
+        assert!(
+            (w[0].watts - 0.3).abs() < 1e-9 && (w[1].watts - 0.5).abs() < 1e-9,
+            "{w:?}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn debugfs(name: &str, mc_all: &str, rate: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("orma_{name}_{}", std::process::id()));

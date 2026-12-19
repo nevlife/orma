@@ -118,6 +118,7 @@ class Recording:
         self.publisher_qos, self.subscription_qos = {}, {}
         self.segment_warning = {}
         self.details = report_detail.Details()
+        self.power_missing = {}  # source -> the last reason it had no value
         # Per other process `comm (pid)`: windows named, CPU values, largest RSS.
         self.others = {}
 
@@ -249,6 +250,12 @@ class Recording:
             self.put("host:disk_read", sum(d["read_bps"] for d in disks) / 2**20)
             self.put("host:disk_write", sum(d["write_bps"] for d in disks) / 2**20)
         self.put("orma:collectd", w["agent"]["collectd"]["cpu_pct"])
+        self.put("window:s", w["window_ns"] / 1e9)
+        power = host.get("power")
+        for r in (power or {}).get("rails", []):
+            self.put(f"power:{r['source']}:{r['name']}", r["watts"])
+        for m in (power or {}).get("missing", []):
+            self.power_missing[m["source"]] = m["reason"]
 
     def _machine(self, w):
         """The whole machine, split: observed processes, the other processes named, the rest,
@@ -474,6 +481,23 @@ def stats(values):
     }
 
 
+def power(rec):
+    """Each power rail: watts over time, the mean, and the energy over the windows with a value.
+    Rails are not added together: one can hold another."""
+    span = rec.get("window:s")
+    rails = []
+    for key in sorted(k for k in rec.series if k.startswith("power:")):
+        _, source, name = key.split(":", 2)
+        watts = rec.get(key)
+        seen = [(v, s) for v, s in zip(watts, span) if v is not None and s is not None]
+        rails.append({
+            "source": source, "name": name, "watts": watts, "stats": stats(watts),
+            "wh": round(sum(v * s for v, s in seen) / 3600, 4) if seen else None,
+            "seconds": round(sum(s for _, s in seen), 1),
+        })  # fmt: skip
+    return {"rails": rails, "missing": sorted(rec.power_missing.items())}
+
+
 def machine(rec):
     """Section 1: the machine's CPU and memory, split into what the recording can name."""
     pss = all(v is not None for v in rec.get("mem:observed_pss")) and rec.t
@@ -589,7 +613,8 @@ def page_data(rec, meta, lines=None):
             "details": rec.details.page(meta), "probes_missing": rec.details.probes_missing(meta),
             "options": [[o, bool(options.get(o)), f] for o, f in report_detail.OPTION_FIELDS.items()],
             "not_in_report": sorted(report_detail.NOT_IN_REPORT.items()),
-            "leaves_out": LEAVES_OUT, "event_lines": lines, "restarts": restarts}  # fmt: skip
+            "leaves_out": LEAVES_OUT, "event_lines": lines, "restarts": restarts,
+            "power": power(rec)}  # fmt: skip
 
 
 def info(meta):

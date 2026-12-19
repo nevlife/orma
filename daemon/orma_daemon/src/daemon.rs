@@ -59,6 +59,10 @@ pub enum Sink {
     },
 }
 
+fn energy(zones: &[sys::RaplReading]) -> BTreeMap<String, u64> {
+    zones.iter().map(|z| (z.name.clone(), z.uj)).collect()
+}
+
 struct Window {
     every: Duration,
     due: Instant,
@@ -71,6 +75,8 @@ struct Window {
     progs: HashMap<&'static str, (u64, u64, u64)>,
     changes: Vec<ProbeChange>,
     lost: [u64; LOST_SLOTS_ALL as usize],
+    /// Each RAPL zone's energy at the last window.
+    rapl: BTreeMap<String, u64>,
 }
 
 pub struct Client {
@@ -433,6 +439,7 @@ impl Daemon {
                     progs,
                     lost,
                     changes: Vec::new(),
+                    rapl: energy(&sys::rapl()),
                 });
                 c.send(&ok(rid));
                 return;
@@ -661,6 +668,7 @@ impl Daemon {
         let t_mono_ns = sys::mono_ns();
         let (cpu_ns, rss_bytes) = (sys::cpu_ns(), sys::rss_bytes());
         let memory_bus = sys::memory_bus();
+        let rapl = sys::rapl();
         for id in due {
             let c = self.clients.get_mut(&id).expect("listed");
             let w = c.window.as_mut().expect("due");
@@ -739,7 +747,9 @@ impl Daemon {
                 usage: Some(usage),
                 probe_changes: std::mem::take(&mut w.changes),
                 memory_bus: memory_bus.clone(),
+                rapl: sys::rapl_watts(&w.rapl, &rapl, window_ns),
             });
+            w.rapl = energy(&rapl);
             c.send(&m);
         }
     }

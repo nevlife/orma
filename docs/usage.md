@@ -137,7 +137,7 @@ orma topic list|info|hz|bw|delay|path ...  # see orma topic below
 
 명령별 열:
 
-- `orma top`: CPU clock(최소, 평균, 최대 MHz와 CPU 수), 메모리 버스(EMC) 사용률과 clock(Jetson), 호스트 전체 CPU 사용률(CPU 1개 기준 %와 최대값), `cpu by process` 줄(관측한 프로세스 합, 이름이 붙은 다른 프로세스 합, 나머지 프로세스 수와 합, 어느 프로세스에도 들지 않은 CPU. 값이 없는 부분은 `-`이고 0으로 세지 않는다), 메모리 사용량과 swap과 `Shmem`, `/dev/shm` 줄(파일 수, 크기, 할당 크기)과 `shm` 표(소유자마다 파일 수, 크기, 할당 크기, segment 수, 가장 작은 segment와 가장 큰 segment), `disks` 표(디스크마다 초당 읽기와 쓰기 bytes), `other processes` 표(관측하지 않은 프로세스 중 CPU가 가장 많은 8개와 RSS가 가장 큰 8개의 pid, `comm`, CPU, RSS, 그리고 나머지의 수와 합. command line은 읽지 않는다), thermal zone 온도, throttle counter 증가분(x86), interface별 rx와 tx의 초당 bytes, 초당 패킷 수, drop, error, UDP error counter 증가분, `gpus` 표(번호, 이름, 사용률, 메모리(사용/전체), SM clock, 온도, 전력, clock 제한 이유), `engines` 표(Jetson의 VIC, NVENC, NVDEC, NVJPG, OFA마다 clock과 켜져 있던 비율)
+- `orma top`: CPU clock(최소, 평균, 최대 MHz와 CPU 수), 메모리 버스(EMC) 사용률과 clock(Jetson), 호스트 전체 CPU 사용률(CPU 1개 기준 %와 최대값), `cpu by process` 줄(관측한 프로세스 합, 이름이 붙은 다른 프로세스 합, 나머지 프로세스 수와 합, 어느 프로세스에도 들지 않은 CPU. 값이 없는 부분은 `-`이고 0으로 세지 않는다), 메모리 사용량과 swap과 `Shmem`, `/dev/shm` 줄(파일 수, 크기, 할당 크기)과 `shm` 표(소유자마다 파일 수, 크기, 할당 크기, segment 수, 가장 작은 segment와 가장 큰 segment), `disks` 표(디스크마다 초당 읽기와 쓰기 bytes), `other processes` 표(관측하지 않은 프로세스 중 CPU가 가장 많은 8개와 RSS가 가장 큰 8개의 pid, `comm`, CPU, RSS, 그리고 나머지의 수와 합. command line은 읽지 않는다), thermal zone 온도, throttle counter 증가분(x86), interface별 rx와 tx의 초당 bytes, 초당 패킷 수, drop, error, UDP error counter 증가분, `gpus` 표(번호, 이름, 사용률, 메모리(사용/전체), SM clock, 온도, 전력, clock 제한 이유), `engines` 표(Jetson의 VIC, NVENC, NVDEC, NVJPG, OFA마다 clock과 켜져 있던 비율), `power` 표(센서마다 W. x86의 RAPL zone은 ormad가 읽어 보내고, Jetson의 INA3221 채널은 라벨마다 나온다. 한 센서가 다른 센서를 포함하므로 더하지 않는다. 값이 없는 출처는 이유가 나온다)
 - `orma node cpu`: 노드 이름, pid, CPU%, CPU source, busy%(wall time), 콜백 Hz, RSS.
   - RSS는 프로세스 단위 값이라, 한 프로세스에 노드가 여럿이면 `(shared)`로 표시한다.
   - 표 아래에 프로세스 경고(표 넘침, flux GPU wedged)가 나온다.
@@ -406,6 +406,7 @@ orma report <directory> [-o report.html]
 - `analyze --chain`은 이벤트 기록에서 그 chain을 다시 재어 `analysis/chains.csv`에 기록한다. 형식은 7절과 같고, 기록 시 chain을 지정하지 않았어도 된다.
 - `report`는 기록 하나를 HTML 파일 한 개로 출력한다. 기본 위치는 `<directory>/report.html`이다. 외부 파일 없이 브라우저로 열린다. 절은 다음 순서다.
   1. 머신 전체. 호스트 전체 CPU를 관측한 프로세스, 이름이 붙은 다른 프로세스, 나머지 프로세스, 어느 프로세스에도 들지 않은 CPU로 나눈 그래프와, 메모리 사용량(전체 - available, GiB와 %)을 같은 방식으로 나눈 그래프다. 각 값의 평균, p50, p99, max 표와, 다른 프로세스 표(창마다 CPU가 가장 많은 8개와 메모리가 가장 큰 8개, `comm`과 pid만 기록한다)가 있다. 그 아래 클럭, 온도, GPU, `/dev/shm`, 디스크, 네트워크, interface의 drop과 error, UDP `RcvbufErrors`와 `InErrors`의 시계열이 있다.
+     전력 센서마다 W 그래프, 평균, p50, p99, max, 값이 있던 시간의 에너지(Wh)도 1절에 있다. 센서는 더하지 않는다.
   2. 프로세스별 CPU 히트맵과 메모리 그래프. PSS를 기록했으면(`--pss`) PSS, 아니면 RSS다. RSS는 공유 page를 프로세스마다 세므로 합이 사용량보다 클 수 있다.
   3. 토픽별 발행 빈도 히트맵(평소 빈도 대비 떨어진 구간 표시).
   4. 토픽 표. 토픽을 누르면 그 토픽의 빈도, 발행 노드의 프로세스 CPU, 발행 콜백의 실행 시간과 빈도, 입력 토픽 빈도, 메시지 크기(`--bandwidth`), 구독마다 수신/발행 비율, 기록 전체의 수신/발행(`orma topic loss`의 `since start %`와 같은 규칙), `--loss`로 기록했으면 전송 중 손실과 history에서 밀려난 수를 같은 시간축에 보인다. DDS마다 셀 수 있는 값은 [instrumentation.md](instrumentation.md) 5.6에 있다.

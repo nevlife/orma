@@ -189,6 +189,13 @@ def system_rows(w):
     if u is not None:
         errors = f"{u['in_errors']} / {u['rcvbuf_errors']} / {u['sndbuf_errors']} / {u['no_ports']}"
         rows.append(("udp", ["UDP in / rcvbuf / sndbuf / no port", errors]))
+    for source, rail, watts in cli.power_rows(w):
+        rows.append(
+            (
+                f"power:{source}:{rail}",
+                [f"power {source} {rail}", watts if rail != "-" else f"- ({watts})"],
+            )
+        )
     counts = ", ".join(f"{k} {v}" for k, v in host["throttle"].items())
     rows.append(("throttle", ["throttle counts", counts or "none"]))
     return rows

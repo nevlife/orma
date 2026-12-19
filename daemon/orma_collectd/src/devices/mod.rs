@@ -4,6 +4,7 @@
 
 mod nvml;
 mod others;
+pub mod power;
 pub mod usage;
 
 use std::collections::BTreeMap;
@@ -338,6 +339,7 @@ pub struct Devices {
     bus_bytes: Option<u64>,
     usage: Sampler,
     others: others::Others,
+    ina: Option<Vec<power::Channel>>,
 }
 
 impl Devices {
@@ -352,6 +354,7 @@ impl Devices {
             prev: None,
             engines: None,
             others: others::Others::default(),
+            ina: None,
         }
     }
 
@@ -404,6 +407,13 @@ impl Devices {
         self.prev = None;
         self.usage.stop();
         self.others.stop();
+    }
+
+    /// The power sensors: `rapl` as `power::power` takes it. The INA3221 channels are found once.
+    pub fn power(&mut self, rapl: &power::Rapl) -> orma_proto::msg::Power {
+        let root = &self.root;
+        let ina = self.ina.get_or_insert_with(|| power::channels(root));
+        power::power(root, ina, rapl)
     }
 
     /// `w.host`, `w.other_processes`, and each process's `gpu_mem_bytes` where NVML lists
@@ -460,6 +470,7 @@ fn empty(cpu_mhz: Vec<Option<u32>>, thermal: Vec<Thermal>) -> HostWindow {
         memory_bus: None,
         engines: Vec::new(),
         usage: None,
+        power: None,
     }
 }
 

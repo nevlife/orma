@@ -322,3 +322,32 @@ def test_a_topic_whose_publisher_left_the_window_list_is_gone_not_silent(tmp_pat
     scan = next(t for t in data["topics"] if t["name"] == "/scan")
     assert cmd["states"][-2:] == [report.GONE, report.GONE] and cmd["dips"] == []
     assert report.GONE not in scan["states"], "a publisher orma never saw is not gone"
+
+
+def test_power_rails_their_energy_and_why_a_source_is_missing(tmp_path):
+    meta = {
+        "options": {"name": "run1", "method": "auto", "kind": "windows"},
+        "host": {"hostname": "h", "arch": "aarch64", "cpus": 2, "kernel": "6.8"},
+        "started": {"mono_ns": 0, "real_ns": 0}, "ended": {"mono_ns": 4_000_000_000},
+        "end_reason": "user_stop", "counts": {}, "probes_missing": [],
+    }  # fmt: skip
+    (tmp_path / "meta.json").write_text(json.dumps(meta))
+    lines = [window(i * 1_000_000_000, 10.0, 20.0) for i in range(4)]
+    for i, w in enumerate(lines):
+        rails = [{"source": "ina3221", "name": "VDD_IN", "watts": 6.0 * i}]
+        if i != 2:
+            rails.append({"source": "ina3221", "name": "VDD_SOC", "watts": 3.6})
+        w["snap"]["host"]["power"] = {
+            "rails": rails,
+            "missing": [{"source": "rapl", "reason": "no RAPL"}],
+        }
+    (tmp_path / "windows.jsonl").write_text("".join(json.dumps(w) + "\n" for w in lines))
+    out = tmp_path / "report.html"
+    report.write(str(tmp_path), str(out))
+    data = json.loads(re.search(r"const D = (\{.*?\});\n", out.read_text(), re.S).group(1))
+    rails = {r["name"]: r for r in data["power"]["rails"]}
+    assert rails["VDD_IN"]["watts"] == [6.0, 12.0, 18.0]
+    assert rails["VDD_IN"]["wh"] == round(36.0 / 3600, 4)
+    # A window without the rail is not counted as 0 W: its energy is over the 2 s it had a value.
+    assert rails["VDD_SOC"]["watts"] == [3.6, None, 3.6] and rails["VDD_SOC"]["seconds"] == 2.0
+    assert data["power"]["missing"] == [["rapl", "no RAPL"]]

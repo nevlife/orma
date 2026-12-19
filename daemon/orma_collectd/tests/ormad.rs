@@ -49,6 +49,7 @@ fn empty_ormad_window(seq: u64) -> OrmadMessage {
         usage: None,
         probe_changes: Vec::new(),
         memory_bus: None,
+        rapl: None,
     })
 }
 
@@ -254,6 +255,10 @@ fn ormad_follows_selection_and_recordings_and_its_loss_leaves_a_gap() {
             points: 1,
         }],
         memory_bus: Some(bus.clone()),
+        rapl: Some(vec![RaplZone {
+            name: "package-0".into(),
+            watts: 21.5,
+        }]),
     });
     fake.send(Kind::Json, &serde_json::to_vec(&window).unwrap());
     until(|| {
@@ -272,9 +277,20 @@ fn ormad_follows_selection_and_recordings_and_its_loss_leaves_a_gap() {
     // ormad's window ends collectd's, which carries ormad's usage and memory bus; the GB/s
     // depends on the board this runs on.
     let same = |b: &MemoryBus| (b.util_pct, b.clock_mhz) == (bus.util_pct, bus.clock_mhz);
+    // And its RAPL zones, on a machine that has RAPL; elsewhere the reason it has none.
+    let rapl = std::path::Path::new("/sys/class/powercap/intel-rapl:0").exists();
+    let power = |p: &Power| {
+        let zone = p
+            .rails
+            .iter()
+            .any(|r| r.name == "package-0" && r.watts == 21.5);
+        let none = p.missing.iter().any(|m| m.source == PowerSource::Rapl);
+        if rapl { zone && !none } else { none }
+    };
     c.until(|m| {
         matches!(m, ServerMessage::Window(w) if w.agent.ormad.as_ref() == Some(&usage)
-            && w.host.as_ref().is_some_and(|h| h.memory_bus.as_ref().is_some_and(same)))
+            && w.host.as_ref().is_some_and(|h| h.memory_bus.as_ref().is_some_and(same)
+                && h.power.as_ref().is_some_and(power)))
     });
 
     fake.drop_connection();

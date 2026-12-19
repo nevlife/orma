@@ -369,6 +369,14 @@ def split_line(w):
 
 
 OTHER_HEADS = ["pid", "comm", "cpu%", "rss"]
+POWER_HEADS = ["source", "rail", "W"]
+
+
+def power_rows(w):
+    """Each sensor apart: one rail can hold another, so they are not added."""
+    p = host_of(w).get("power") or {}
+    rows = [[r["source"], r["name"], f"{r['watts']:.2f}"] for r in p.get("rails", [])]
+    return rows + [[m["source"], "-", m["reason"]] for m in p.get("missing", [])]
 
 
 def other_rows(w):
@@ -441,6 +449,7 @@ def print_host(w):
     table("shm", SHM_HEADS, shm_rows(w))
     table("disks", DISK_HEADS, disk_rows(w))
     table("other processes", OTHER_HEADS, other_rows(w))
+    table("power", POWER_HEADS, power_rows(w))
     table("thermal", THERMAL_HEADS, thermal_rows(w))
     table("throttle", THROTTLE_HEADS, throttle_rows(w))
     table("net", NET_HEADS, net_rows(w))

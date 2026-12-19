@@ -588,6 +588,26 @@
             }
           ]
         }
+      },
+      "power": {
+        "rails": [
+          {
+            "source": "ina3221",
+            "name": "VDD_IN",
+            "watts": 6.25
+          },
+          {
+            "source": "rapl",
+            "name": "package-0/core",
+            "watts": 12.5
+          }
+        ],
+        "missing": [
+          {
+            "source": "rapl",
+            "reason": "no window from ormad"
+          }
+        ]
       }
     },
     "agent": {

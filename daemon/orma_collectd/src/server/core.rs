@@ -23,6 +23,7 @@ use regex::Regex;
 
 use super::{Config, Exit, Model};
 use crate::devices::Devices;
+use crate::devices::power::Rapl;
 use crate::devices::usage::Sampler;
 use crate::guard::{self, Cleanup, Guard};
 use crate::model::{chain, procfs};
@@ -1033,6 +1034,13 @@ impl Core {
             .extend(bandwidth_missing(bandwidth, &methods));
         self.lttng_window(&mut w);
         self.lttng_rotate();
+        let rapl = match &self.ormad_window {
+            None => Rapl::NoOrmad,
+            Some(a) => a.rapl.as_deref().map_or(Rapl::Nothing, Rapl::Zones),
+        };
+        if let Some(host) = &mut w.host {
+            host.power = Some(self.devices.power(&rapl));
+        }
         if let Some(a) = &self.ormad_window {
             if let Some(host) = &mut w.host {
                 host.memory_bus = a.memory_bus.as_ref().map(|b| self.devices.memory_bus(b));
