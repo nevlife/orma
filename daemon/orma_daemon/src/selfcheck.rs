@@ -529,7 +529,7 @@ impl Session {
                         CheckStatus::Fail
                     },
                     format!(
-                        "{paired} of {publishes} rmw_publish next to a DDS write on their thread"
+                        "{paired} of {publishes} rmw_publish_ret next to a DDS write on their thread"
                     ),
                 ));
             }
@@ -548,7 +548,7 @@ impl Session {
                         CheckStatus::Fail
                     },
                     format!(
-                        "{calls} timed publish calls for {points} rmw_publish, {take_calls} timed \
+                        "{calls} timed publish calls for {points} rmw_publish_ret, {take_calls} timed \
                          take calls for {takes} rmw_take that took"
                     ),
                 ));
