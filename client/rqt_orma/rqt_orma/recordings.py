@@ -4,10 +4,12 @@ import os
 import time
 
 import orma_client
+from orma_cli.cli import clock
 from orma_client import OrmaError
 from python_qt_binding.QtCore import Qt
 from python_qt_binding.QtWidgets import (
     QCheckBox,
+    QLabel,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -251,10 +253,16 @@ class RecordingsView(QWidget):
         self.table.itemSelectionChanged.connect(self._selection)
         self.start_button = QPushButton("New recording...")
         self.stop_button = QPushButton("Stop")
+        self.show_button = QPushButton("Show")
+        self.show_button.setToolTip(
+            "What `orma record show` prints: entities, warnings, event lines"
+        )
         self.start_button.clicked.connect(self.open_form)
         self.stop_button.clicked.connect(self.stop_selected)
+        self.show_button.clicked.connect(self.show_selected)
+        self.shown = None
         buttons = QHBoxLayout()
-        for b in (self.start_button, self.stop_button):
+        for b in (self.start_button, self.stop_button, self.show_button):
             buttons.addWidget(b)
         buttons.addStretch()
         layout = QVBoxLayout(self)
@@ -307,6 +315,7 @@ class RecordingsView(QWidget):
         connected = self.conn.client is not None
         r = self.recordings.get(key)
         self.stop_button.setEnabled(connected and r is not None and r["state"] == "recording")
+        self.show_button.setEnabled(connected and r is not None)
 
     def open_form(self):
         self.dialog = RecordDialog(self.processes, self.remote, parent=self)
@@ -318,3 +327,45 @@ class RecordingsView(QWidget):
 
     def stop_selected(self):
         self.conn.send("record_stop", record_id=selected_key(self.table))
+
+    def show_selected(self):
+        record_id = selected_key(self.table)
+        self.conn.send(
+            "record_show", on_reply=lambda m: self._show(record_id, m["table"]), record_id=record_id
+        )
+
+    def _show(self, record_id, table):
+        self.shown = ShowDialog(record_id, table, self)
+        self.shown.show()
+
+
+class ShowDialog(QDialog):
+    """A recording's entities, warnings and the event lines kept in it (design 20.17.3)."""
+
+    def __init__(self, record_id, t, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(record_id)
+        s = t["totals"]
+        detail = f" ({t['end_detail']})" if t["end_detail"] else ""
+        text = (
+            f"{s['events']} events, {s['lost']} lost, {s['duration_s']:.1f} s, {size(s['bytes'])};"
+            f" end: {t['end_reason'] or '-'}{detail}"
+        )
+        self.entities = make_table(["entity", "events", "lost", "Hz"])
+        set_rows(self.entities, [(e["id"], [e["id"], e["events"], e["lost"],
+                 "-" if e["hz"] is None else f"{e['hz']:.1f}"]) for e in t["entities"]])  # fmt: skip
+        self.warnings = make_table(["kind", "text", "entities"], stretch=(1,))
+        set_rows(self.warnings, [(str(i), [w["kind"], w["text"], ", ".join(w["ids"])])
+                                 for i, w in enumerate(t["warnings"])])  # fmt: skip
+        self.lines = make_table(["time", "level", "kind", "text"], stretch=(3,))
+        set_rows(self.lines, [(str(i), [clock(m["t_real_ns"]), (m["level"], m["level"]),
+                                        m["kind"], m["text"]])
+                              for i, m in enumerate(t.get("event_lines", []))])  # fmt: skip
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(text))
+        for title, table in (("Entities", self.entities), ("Warnings", self.warnings),
+                             ("Event lines", self.lines)):  # fmt: skip
+            layout.addWidget(QLabel(title))
+            layout.addWidget(table)
+        self.resize(900, 640)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)

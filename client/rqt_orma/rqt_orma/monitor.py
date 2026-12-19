@@ -1,7 +1,7 @@
 """Entity views of a `window`: process > node > callback, topics, subscriptions, executors,
 threads, GPUs, the host, spans, chains, and orma's own cost."""
 
-from orma_cli import cli
+from orma_cli import cli, consistency
 from orma_client import view
 from python_qt_binding.QtCore import Qt, Signal
 from python_qt_binding.QtGui import QKeySequence
@@ -66,6 +66,11 @@ THREAD_HEADS += lat_heads("futex ") + ["bucket", "cpus"]
 BPF_HEADS = ["program", "pid", "run time", "runs"]
 MAP_HEADS = ["map", "used", "max", "memlock"]
 MISSING_HEADS = ["pid", "method", "point", "reason"]
+CHECK_HEADS = ["rule", "entity", "detail"]
+NOT_LIVE = (
+    "Not checked live: taken_over_published (only a recording made with --all and uprobe sees"
+    " every publisher). long_window compares with the configured window."
+)
 
 
 def process_of(entity_id):
@@ -381,6 +386,15 @@ class MonitorView(QTabWidget):
         for table in (self.cuda, self.copies, self.spans, self.chains, self.bpf, self.maps):
             make_sortable(table)
         make_sortable(self.missing)
+        self.checks = make_table(CHECK_HEADS, stretch=(1, 2))
+        make_sortable(self.checks)
+        checks_tab = QWidget()
+        checks_layout = QVBoxLayout(checks_tab)
+        checks_layout.setContentsMargins(0, 0, 0, 0)
+        checks_layout.addWidget(self.checks)
+        note = QLabel(NOT_LIVE)
+        note.setWordWrap(True)
+        checks_layout.addWidget(note)
         for table in (self.topics, self.subscriptions, self.executors, self.threads):
             table.cellDoubleClicked.connect(
                 lambda row, _, t=table: self.detail_requested.emit(row_key(t, row))
@@ -394,6 +408,7 @@ class MonitorView(QTabWidget):
         self.addTab(self.host, "Host")
         self.addTab(self.spans, "Spans")
         self.addTab(self.chains, "Chains")
+        self.addTab(checks_tab, "Checks")
         cost = QTabWidget()
         cost.addTab(self.bpf, "eBPF")
         cost.addTab(self.maps, "Maps")
@@ -424,6 +439,7 @@ class MonitorView(QTabWidget):
         self.selection = None
         self.state = None  # the last `state`: its lives mark restarted processes
         self.marks = {}
+        self.findings = None  # None until a window after the first
         self.collapsed = set()
         self._items = {}
         self._last = None
@@ -450,6 +466,7 @@ class MonitorView(QTabWidget):
         are shown. Filling every table each window took most of the UI thread."""
         if raw is not self._last:
             self.since.add(raw)
+            self._check(raw)
         self._last = raw
         self.marks = view.restart_marks(self.state, raw)
         w = view.visible(raw, self.selection, self.infra.isChecked())
@@ -458,6 +475,24 @@ class MonitorView(QTabWidget):
             if self.RENDER_HIDDEN or tab is current:
                 fill(w)
         self._apply_search()
+
+    def _check(self, raw):
+        """The consistency rules of design 20.17.8 on each window but the first (design
+        20.17.12), counted in the tab's title even while another tab is in view."""
+        first = self.findings is None
+        self.findings = []
+        if not first:
+            cpus = len((raw.get("host") or {}).get("cpu_mhz") or []) or 1
+            window_s = ((self.state or {}).get("monitor") or {}).get("window_s")
+            usual = window_s * 1e9 if window_s else None
+            self.findings = consistency.window_findings(raw, cpus, False, usual)
+        index = self.indexOf(self.checks.parentWidget())
+        self.setTabText(index, f"Checks ({len(self.findings)})" if self.findings else "Checks")
+        self.setTabIcon(index, icon("warn") if self.findings else icon("ok"))
+        set_rows(
+            self.checks,
+            [(f"{r}:{e}", [(r, "warn"), e, d]) for r, e, d in self.findings],
+        )
 
     def _fill_topics(self, w):
         set_rows(

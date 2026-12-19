@@ -673,6 +673,33 @@ def readout_texts(readout):
     return [[w.format() if hasattr(w, "format") else w.text() for w in ws] for ws in rows]
 
 
+def test_checks_count_the_broken_rules_of_each_window_but_the_first(app):
+    monitor = MonitorView()
+    w = golden("server", "window")
+    w["subscriptions"][0]["lost"] = -1
+    monitor.show_window(w)
+    checks = monitor.indexOf(monitor.checks.parentWidget())
+    assert monitor.tabText(checks) == "Checks" and table_texts(monitor.checks) == []
+    monitor.show_window(dict(w))
+    assert monitor.tabText(checks) == "Checks (1)"
+    assert table_texts(monitor.checks) == [["negative", "subscriptions.lost", "-1"]]
+    monitor.show_window(golden("server", "window"))
+    assert monitor.tabText(checks) == "Checks"
+
+
+def test_show_lists_a_recordings_event_lines(gui, fake):
+    gui.recordings.table.selectRow(0)
+    gui.recordings.show_button.click()
+    wait_for(lambda: gui.recordings.shown is not None)
+    shown = gui.recordings.shown
+    assert last(fake, "record_show") == {"op": "record_show", "record_id": STATE_RECORD}
+    assert [row[1:] for row in table_texts(shown.lines)] == [
+        ["warn", "record_limit", "recording r-fake-2 ended, MaxSize"]
+    ]
+    assert column(shown.warnings, 0) == ["empty_target", "probe_missing"]
+    assert column(shown.entities, 0) == ["p:4021:8812345", "p:4022:8812399"]
+
+
 def test_a_repeated_event_counts_on_one_row(gui):
     before = gui.events.rowCount()
     for _ in range(5):
