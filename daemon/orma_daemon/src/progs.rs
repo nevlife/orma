@@ -37,8 +37,6 @@ pub enum Sym {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cond {
     Always,
-    /// `ros_trace_rmw_publish(handle, message, timestamp)`: tracetools 8 and later.
-    RmwAbi,
     /// `ros_trace_rmw_publish(message)`: Humble.
     RclAbi,
     Rclcpp16,
@@ -228,6 +226,13 @@ const RMW_TAKES: Sym = Sym::Names(&[
     "rmw_take_with_info",
     "rmw_take_serialized_message_with_info",
 ]);
+/// Every publish librcl makes (design 20.18.1), and those whose message may open with a Header.
+const RMW_PUBLISHES: Sym = Sym::Names(&[
+    "rmw_publish",
+    "rmw_publish_serialized_message",
+    "rmw_publish_loaned_message",
+]);
+const RMW_PUBLISHES_STAMPED: Sym = Sym::Names(&["rmw_publish", "rmw_publish_loaned_message"]);
 /// The takes whose message has no Header in front.
 const RMW_TAKES_RAW: Sym = Sym::Names(&[
     "rmw_take_serialized_message_with_info",
@@ -292,8 +297,31 @@ pub const PROGS: &[Prog] = &[
     tp("rclcpp_intra_publish", Hot),
     tp("rcl_publish", Hot),
     Prog {
-        cond: Cond::RmwAbi,
-        ..tp("rmw_publish", Hot)
+        point: "rmw_publish_ret",
+        ..p(
+            "rmw_publish",
+            Lib::RmwImplementation,
+            Hot,
+            RMW_PUBLISHES_STAMPED,
+        )
+    },
+    Prog {
+        point: "rmw_publish_ret",
+        ..p(
+            "rmw_publish_raw",
+            Lib::RmwImplementation,
+            Hot,
+            Sym::Name("rmw_publish_serialized_message"),
+        )
+    },
+    Prog {
+        ret: true,
+        ..p(
+            "rmw_publish_ret",
+            Lib::RmwImplementation,
+            Hot,
+            RMW_PUBLISHES,
+        )
     },
     Prog {
         name: "rmw_publish_rcl",

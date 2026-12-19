@@ -16,6 +16,12 @@ pub fn mono_ns() -> u64 {
     clock_ns(libc::CLOCK_MONOTONIC)
 }
 
+/// `CLOCK_TAI - CLOCK_REALTIME`: whole seconds the kernel keeps, read across the two calls.
+pub fn tai_real_ns() -> u64 {
+    let d = clock_ns(libc::CLOCK_TAI).wrapping_sub(clock_ns(libc::CLOCK_REALTIME));
+    (d.wrapping_add(500_000_000) / 1_000_000_000) * 1_000_000_000
+}
+
 /// The CPU time of every ormad thread, those that ended included.
 pub fn cpu_ns() -> u64 {
     clock_ns(libc::CLOCK_PROCESS_CPUTIME_ID)

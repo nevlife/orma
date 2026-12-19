@@ -11,9 +11,11 @@ rcl_wait on every wait, and for C++ the rclcpp symbol events.
 import json
 import os
 import re
+import socket
 import struct
 import subprocess
 import sys
+import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -38,6 +40,21 @@ rclpy.init()
 node = rclpy.create_node("peer")
 print("up", flush=True)
 rclpy.spin(node)"""
+
+
+def router(env):
+    """rmw_zenoh's router on a port of this run, and the node's env to reach it."""
+    port = 17000 + os.getpid() % 1000
+    listen = dict(env, ZENOH_CONFIG_OVERRIDE=f'listen/endpoints=["tcp/localhost:{port}"]')
+    cmd = 'exec "$(ros2 pkg prefix rmw_zenoh_cpp)/lib/rmw_zenoh_cpp/rmw_zenohd"'
+    p = subprocess.Popen(["bash", "-c", cmd], env=listen, stdout=subprocess.DEVNULL)
+    for _ in range(200):
+        with socket.socket() as s:
+            if s.connect_ex(("127.0.0.1", port)) == 0:
+                break
+        time.sleep(0.05)
+    env["ZENOH_CONFIG_OVERRIDE"] = f'connect/endpoints=["tcp/localhost:{port}"]'
+    return p
 
 
 def run(reader, preload, cmd, env):
@@ -110,7 +127,9 @@ def main():
     # and absent from the library (20.16.10).
     cyclone11 = int(env.get("ORMA_CYCLONE_MAJOR", "0")) >= 11
     peer = None
-    if cyclone11:
+    if env.get("RMW_IMPLEMENTATION") == "rmw_zenoh_cpp":
+        peer = router(env)
+    elif cyclone11:
         peer = subprocess.Popen(
             [sys.executable, "-c", PEER], env=env, stdout=subprocess.PIPE, text=True
         )
@@ -179,17 +198,20 @@ def main():
         stamps = {r[1] for r in d.get("rmw_publish_rcl", "<QQ")}
         check(STAMPS <= stamps, "rmw_publish_rcl stamps")
     else:
-        stamps = {r[3] for r in d.get("rmw_publish", "<QQqQ") if r[0] == pubs[0][2]}
-        check(stamps == STAMPS, f"rmw_publish stamps {len(stamps)}")
+        stamps = {r[2] for r in d.get("rmw_publish_ret", "<QQQqQiI") if r[0] == pubs[0][2]}
+        check(stamps == STAMPS, f"rmw_publish_ret stamps {len(stamps)}")
     rmw_sub = [r[2] for r in d.get("rcl_subscription_init", "<QQQQ", 1) if r[4] == CHATTER]
     taken = {r[3] for r in d.get("rmw_take", "<QQqQII") if r[0] == rmw_sub[0] and r[4]}
     check(taken == STAMPS, f"rmw_take stamps {len(taken)}")
-    # Each take once, with the publish's timestamp: rmw_fastrtps 9 traces none of these itself.
-    sent = [r[2] for r in d.get("rmw_publish", "<QQqQ")]
+    # Each take once, its source timestamp inside a publish call: rmw_fastrtps 9 traces none of
+    # these takes itself, and rmw_zenoh 0.10 none of these publishes.
+    rets = d.get("rmw_publish_ret", "<QQQqQiI")
+    calls = [(r[3] - r[4], r[3]) for r in rets if r[5] == 0]
     for what, r in zip(("bytes", "raw"), bytes_subs):
         times = [t[2] for t in d.get("rmw_take", "<QQqQII") if t[0] == r[2] and t[4]]
         check(len(times) == len(set(times)) == WANT[kind][what], f"rmw_take of {what} {len(times)}")
-        check(not sent or set(times) <= set(sent), f"rmw_take timestamps of {what}")
+        inside = sum(any(a <= t <= b for a, b in calls) for t in times)
+        check(inside == len(times), f"rmw_take timestamps of {what} in a call: {inside}")
     # handle, depth, history, reliability, durability: keep last 10, reliable, volatile.
     qos = {r[0]: r[1:5] for r in d.get("rmw_qos", "<QQIIII")}
     for what, handle in ("publisher", pubs[0][2]), ("subscription", rmw_sub[0]):
@@ -199,7 +221,7 @@ def main():
     elif os.environ.get("RMW_IMPLEMENTATION") == "rmw_cyclonedds_cpp":
         readers = {r[3] for r in d.get("dds_endpoint", "<QII", 1) if r[1] == 2}
         check("rt" + CHATTER in readers, f"dds_endpoint readers {readers}")
-    else:
+    elif os.environ.get("RMW_IMPLEMENTATION", "rmw_fastrtps_cpp") == "rmw_fastrtps_cpp":
         # Fast DDS 2.6 (Humble), 2.14 (Jazzy) and 3.6 (Lyrical) name the constructors differently.
         readers = Counter(r[1] for r in d.get("dds_reader", "<QI"))
         check(readers[0] > 0 and readers[0] == readers[1], f"dds_reader kinds {dict(readers)}")

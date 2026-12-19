@@ -177,6 +177,7 @@ mod plain {
         orma_ev_dds_sample,
         orma_ev_rmw_qos,
         orma_ev_rmw_take_seq,
+        orma_ev_rmw_publish_ret,
         orma_ev_cuda_call,
         orma_ev_span,
         orma_ev_futex_wait,

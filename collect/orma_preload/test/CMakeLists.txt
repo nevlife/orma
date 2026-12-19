@@ -84,6 +84,12 @@ ament_add_test(preload_node_cpp COMMAND ${nodes} cpp $<TARGET_FILE:orma_preload_
   GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 120)
 ament_add_test(preload_node_py COMMAND ${nodes} py ${CMAKE_CURRENT_SOURCE_DIR}/node.py
   GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 120)
+# rmw_zenoh 0.10 publishes uint8[] types without its rmw_publish point (design 20.18.1).
+find_package(rmw_zenoh_cpp QUIET)
+if(rmw_zenoh_cpp_FOUND)
+  ament_add_test(preload_node_py_zenoh COMMAND ${nodes} py ${CMAKE_CURRENT_SOURCE_DIR}/node.py
+    ENV RMW_IMPLEMENTATION=rmw_zenoh_cpp GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 120)
+endif()
 find_package(rmw_cyclonedds_cpp QUIET)
 if(rmw_cyclonedds_cpp_FOUND)
   ament_add_test(preload_node_cpp_cyclone COMMAND ${nodes} cpp $<TARGET_FILE:orma_preload_node>

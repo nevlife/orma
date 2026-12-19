@@ -104,6 +104,15 @@ pub enum E {
         stamp: u64,
     },
     RmwPublishRcl,
+    /// The return of librcl's publish call; the rmw's source timestamp of the message lies in
+    /// `real` (`CLOCK_REALTIME`, design 20.18.1).
+    RmwPublishRet {
+        rmw: u64,
+        stamp: u64,
+        real: (i64, i64),
+        duration: u64,
+        ok: bool,
+    },
     RmwTake {
         rmw: u64,
         message: u64,
@@ -449,6 +458,17 @@ pub fn decode(r: &Record<'_>) -> Option<E> {
             }
         }
         ORMA_EV_RMW_PUBLISH_RCL => E::RmwPublishRcl,
+        ORMA_EV_RMW_PUBLISH_RET => {
+            let p: orma_ev_rmw_publish_ret = r.payload();
+            let span = i64::try_from(p.duration_ns).unwrap_or(i64::MAX);
+            E::RmwPublishRet {
+                rmw: p.rmw_publisher,
+                stamp: p.stamp,
+                real: (p.real_ns.saturating_sub(span), p.real_ns),
+                duration: p.duration_ns,
+                ok: p.ret == 0,
+            }
+        }
         ORMA_EV_RMW_TAKE => {
             let p: orma_ev_rmw_take = r.payload();
             if p.taken == 0 {

@@ -60,6 +60,9 @@ def main():
     # orma's take is the stub rmw call's return, whose message is the caller's buffer.
     if stubs and [(w[0], w[2], w[3], w[4]) for w in words("rmw_take")] != [(0x5250, 77, 0, 1)] * 3:
         failed.append(f"rmw_take {words('rmw_take')}")
+    # The stub publish call's return: the caller's publisher, a real time and a duration.
+    if stubs and any(w[0] != 0x5150 or w[3] <= 0 or w[5] != 0 for w in words("rmw_publish_ret")):
+        failed.append(f"rmw_publish_ret {words('rmw_publish_ret')}")
     if any(w[2] != STAMP for w in words("rcl_publish")):
         failed.append("rcl_publish stamps")
     if [w[0] for w in words("callback_start")] != [0x1001, 0x1002, 0x1003]:

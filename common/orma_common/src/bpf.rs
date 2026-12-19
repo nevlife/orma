@@ -101,6 +101,8 @@ pub const CONFIG_STREAM_ALL: u32 = 0;
 pub const CONFIG_GEN: u32 = 1;
 /// Byte offset of `serdata_rmw::m_size` in Cyclone (design 2.1.2).
 pub const CONFIG_SERDATA_SIZE_OFFSET: u32 = 2;
+/// `CLOCK_TAI` - `CLOCK_REALTIME` in ns: the programs have only the first (design 20.18.1).
+pub const CONFIG_TAI_REAL_NS: u32 = 3;
 pub const CONFIG_SLOTS: u32 = 4;
 
 /// `LOST` slots: what the programs could not record.

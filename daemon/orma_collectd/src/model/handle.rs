@@ -8,7 +8,7 @@ use orma_proto::msg::{Aggregate, DeliveryPath, FlowKind, Method, PublishAbi, Tra
 
 use super::chain::Origins;
 use super::decode::{Added, E, Ev};
-use super::pair::{PairKey, Pending};
+use super::pair::{Call, PairKey, Pending};
 use super::stamp::decode as decode_stamp;
 use super::symbols::shorten;
 use super::*;
@@ -86,6 +86,7 @@ impl Model {
             && !matches!(
                 e,
                 E::RmwPublish { .. }
+                    | E::RmwPublishRet { .. }
                     | E::RmwTopic { .. }
                     | E::RmwPublishRcl
                     | E::DdsSize { .. }
@@ -294,6 +295,16 @@ impl Model {
                 timestamp,
                 stamp,
             } => self.publish_rmw(pid, tid, t, rmw, timestamp, stamp),
+            E::RmwPublishRet {
+                rmw,
+                stamp,
+                real,
+                duration,
+                ok,
+            } => {
+                let call = Call { real, t_end: t };
+                self.publish_ret(pid, tid, t.saturating_sub(duration), rmw, stamp, call, ok);
+            }
             E::IntraPublish { publisher, stamp } => {
                 let Some(ep) = self.pubs.get(&(pid, publisher)).copied() else {
                     self.proc_mut(pid).cold = true;
@@ -1046,6 +1057,62 @@ impl Model {
         }
     }
 
+    /// The return of librcl's publish call that began at `t` (design 20.18.1). In an rcl ABI
+    /// process the rmw's own point inside the call counted it.
+    #[allow(clippy::too_many_arguments)]
+    fn publish_ret(
+        &mut self,
+        pid: u32,
+        tid: u32,
+        t: u64,
+        rmw: u64,
+        stamp: u64,
+        call: Call,
+        ok: bool,
+    ) {
+        if self.procs.get(&pid).and_then(|p| p.abi) == Some(PublishAbi::Rcl) {
+            return;
+        }
+        let th = self.thread(pid, tid);
+        let pending = th.pending_rcl.take();
+        let path = if std::mem::take(&mut th.loan_publish) {
+            DeliveryPath::Loan
+        } else if std::mem::take(&mut th.shm_payload) {
+            DeliveryPath::Shm
+        } else {
+            DeliveryPath::Net
+        };
+        if !ok {
+            return;
+        }
+        self.proc_mut(pid).abi = Some(PublishAbi::Rmw);
+        let rcl = pending
+            .map(|p| p.0)
+            .or_else(|| self.rmw_pubs.get(&(pid, rmw)).copied());
+        let found = rcl
+            .and_then(|h| self.pubs.get(&(pid, h)))
+            .map(|ep| (ep.topic, Some(ep.node)))
+            .or_else(|| self.rmw_topics.get(&(pid, rmw)).map(|&tp| (tp, None)));
+        let Some((topic, node)) = found else {
+            self.proc_mut(pid).cold = true;
+            return;
+        };
+        let stamp = if stamp == 0 {
+            pending.map_or(0, |p| p.1)
+        } else {
+            stamp
+        };
+        let owner = self.owner(pid, node);
+        let key = PubKey {
+            pid,
+            handle: rcl.unwrap_or(rmw),
+        };
+        self.dds_publish(pid, tid, topic);
+        let origins = self.publish(pid, tid, t, topic, owner, key, stamp, Via::Main);
+        self.pair.publish_call(call, t, key, topic, origins, path);
+        self.retry_topic(topic);
+    }
+
     /// A publish whose rmw call orma did not see: through the rcl ABI (`rcl`, Humble), or one the
     /// rmw made without its `rmw_publish` point, which no take can be paired with.
     fn publish_rcl(&mut self, pid: u32, tid: u32, t: u64, handle: u64, stamp: u64, rcl: bool) {
@@ -1561,7 +1628,20 @@ impl Model {
     /// ABI publisher falls back to the wall-clock hop.
     pub(super) fn pair_take(&mut self, p: &Pending, last: bool) -> bool {
         let rcl_topic = matches!(p.key, PairKey::Ros(tp, _) if self.topics[tp].rcl_abi);
-        let Some(s) = self.pair.sent.get_mut(&p.key).filter(|s| s.t <= p.t) else {
+        let key = match p.key {
+            PairKey::Ros(topic, ts) if !self.pair.sent.contains_key(&p.key) => {
+                let Ok(k) = self.pair.find_call(topic, ts) else {
+                    self.win.topics.entry(topic).or_default().ambiguous += 1;
+                    if let Some(o) = p.delivery.and_then(|d| self.deliveries.get_mut(&d)) {
+                        o.paired = true;
+                    }
+                    return true;
+                };
+                k.unwrap_or(p.key)
+            }
+            k => k,
+        };
+        let Some(s) = self.pair.sent.get_mut(&key).filter(|s| s.t <= p.t) else {
             if !(rcl_topic || last) {
                 return false;
             }
@@ -1590,7 +1670,12 @@ impl Model {
             return true;
         }
         s.takers.push(p.sub);
-        let (t_pub, publisher, sent_path) = (s.t, s.publisher, s.path);
+        let (t_sent, publisher, sent_path) = (s.t, s.publisher, s.path);
+        // A call's take is timed from its own source timestamp, which the rmw stamped inside it.
+        let t_pub = match (s.call, p.source_ts) {
+            (Some(c), Some(ts)) => c.mono(ts).clamp(t_sent, p.t),
+            _ => t_sent,
+        };
         if !s.origins.is_empty() {
             let origins = s.origins.clone();
             self.chains.took(p.take, p.t, origins);
@@ -1600,7 +1685,7 @@ impl Model {
             .entry(publisher)
             .or_default()
             .entry(p.sub)
-            .or_insert(t_pub);
+            .or_insert(t_sent);
         let hop = p.t - t_pub;
         let wake = p.wake.filter(|&w| w >= t_pub).map(|w| w - t_pub);
         self.win.topics.entry(p.sub.topic).or_default().hop.add(hop);
@@ -1636,6 +1721,19 @@ impl Model {
             w.takes += 1;
             if let Some(h) = hop {
                 w.hop.add(h);
+            }
+        }
+    }
+
+    /// The takes of `topic` that came before their publish call ended.
+    fn retry_topic(&mut self, topic: TopicIx) {
+        let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pair.pending)
+            .into_iter()
+            .partition(|p| p.sub.topic == topic);
+        self.pair.pending = rest;
+        for p in mine {
+            if !self.pair_take(&p, false) {
+                self.pair.pending.push(p);
             }
         }
     }

@@ -4,7 +4,7 @@ use core::intrinsics::{AtomicOrdering, atomic_xadd};
 
 use aya_ebpf::{
     bindings::BPF_NOEXIST,
-    helpers::{bpf_get_current_pid_tgid, bpf_ktime_get_ns},
+    helpers::{bpf_get_current_pid_tgid, bpf_ktime_get_ns, bpf_ktime_get_tai_ns},
     macros::map,
     maps::{Array, HashMap, LruHashMap, RingBuf},
 };
@@ -125,6 +125,10 @@ pub static RMW_CALLS: LruHashMap<u32, RmwPending> = LruHashMap::with_max_entries
 #[map]
 pub static SEQ_TAKES: LruHashMap<u32, [u64; 3]> = LruHashMap::with_max_entries(MAX_THREADS, 0);
 
+/// A publish this thread began: publisher, message, entry time, whether a Header opens it.
+#[map]
+pub static PUBLISHES: LruHashMap<u32, [u64; 4]> = LruHashMap::with_max_entries(MAX_THREADS, 0);
+
 /// A take this thread began: its first four arguments and which message it fills.
 #[map]
 pub static TAKES: LruHashMap<u32, [u64; 5]> = LruHashMap::with_max_entries(MAX_THREADS, 0);
@@ -181,6 +185,12 @@ pub fn take<T: Copy>(map: &LruHashMap<u32, T>) -> Option<T> {
 pub fn now() -> u64 {
     // SAFETY: a helper call with no pointer arguments.
     unsafe { bpf_ktime_get_ns() }
+}
+
+pub fn real() -> i64 {
+    // SAFETY: a helper call with no pointer arguments.
+    let tai = unsafe { bpf_ktime_get_tai_ns() };
+    (tai as i64).wrapping_sub(config(CONFIG_TAI_REAL_NS) as i64)
 }
 
 pub fn tgid() -> u32 {

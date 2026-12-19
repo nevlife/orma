@@ -95,7 +95,7 @@ typedef void * (*rsample_fn)(void *, void *, const int64_t *);
 // cudart takes it, a Cyclone and a Fast DDS write, an rmw publish and take, a Fast DDS history made
 // and its reader's sample loss, and a Cyclone proxy writer made and a sample its defragmenter
 // completed each round; one copy, one write, one publish, one loss and one sample before the
-// options are on, which no event follows.
+// options are on, which no event but the publish's return follows.
 static void collect(const char * cuda_stub, const char * dds_stub)
 {
   static const char outer[] = "outer";
@@ -287,6 +287,7 @@ int main(int argc, char ** argv)
     expect("orma:rmw_qos", 1);
     expect("orma:rmw_take_seq", 1);
     expect("orma:rmw_take", 1);
+    printf("orma:rmw_publish_ret %d\n", ROUNDS + 1);
   }
 #if ORMA_FLUX
   const char * flux[] = {

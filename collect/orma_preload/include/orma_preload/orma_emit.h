@@ -21,7 +21,6 @@ void orma_emit_rcl_publisher_init(const orma_ev_rcl_topic_init * ev, const char 
 void orma_emit_rclcpp_publish(const orma_ev_publish * ev);
 void orma_emit_rclcpp_intra_publish(const orma_ev_publish * ev);
 void orma_emit_rcl_publish(const orma_ev_publish * ev);
-void orma_emit_rmw_publish(const orma_ev_rmw_publish * ev);
 void orma_emit_rmw_publish_rcl(const orma_ev_rmw_publish_rcl * ev);
 void orma_emit_rmw_subscription_init(const orma_ev_rmw_endpoint_init * ev);
 void orma_emit_rcl_subscription_init(const orma_ev_rcl_topic_init * ev, const char * topic_name);
@@ -100,11 +99,15 @@ void orma_emit_rmw_qos(const orma_ev_rmw_qos * ev);
 void orma_emit_rmw_take_seq(const orma_ev_rmw_take_seq * ev);
 void orma_emit_span_begin(const orma_ev_span * ev, const char * name);
 void orma_emit_span_end(const orma_ev_span * ev);
+void orma_emit_rmw_publish_ret(const orma_ev_rmw_publish_ret * ev);
 
 // The intercept point of `event` found no original function (orma_shm_header.missing).
 void orma_backend_missing(uint16_t event);
 // The loaded library does not have the point of `event` (orma_shm_header.absent and missing).
 void orma_backend_absent(uint16_t event);
+
+// Whether events of the process are recorded now; a publish reads no clock while not (20.18.1).
+bool orma_backend_armed(void);
 
 // malloc attribution (design 15.3): whether it is on, and one allocation or release of `bytes`.
 bool orma_backend_malloc_on(void);

@@ -354,6 +354,12 @@ bool orma_backend_gpu_on(void)
   return orma_option(ORMA_OPTION_GPU);
 }
 
+// LTTng's session decides what is kept.
+bool orma_backend_armed(void)
+{
+  return true;
+}
+
 bool orma_backend_dds_on(void)
 {
   return orma_option(ORMA_OPTION_DDS);

@@ -326,7 +326,6 @@ STRINGS(rcl_publisher_init, ORMA_EV_RCL_PUBLISHER_INIT, orma_ev_rcl_topic_init, 
 PLAIN(rclcpp_publish, ORMA_EV_RCLCPP_PUBLISH, orma_ev_publish)
 PLAIN(rclcpp_intra_publish, ORMA_EV_RCLCPP_INTRA_PUBLISH, orma_ev_publish)
 PLAIN(rcl_publish, ORMA_EV_RCL_PUBLISH, orma_ev_publish)
-PLAIN(rmw_publish, ORMA_EV_RMW_PUBLISH, orma_ev_rmw_publish)
 PLAIN(rmw_publish_rcl, ORMA_EV_RMW_PUBLISH_RCL, orma_ev_rmw_publish_rcl)
 PLAIN(rmw_subscription_init, ORMA_EV_RMW_SUBSCRIPTION_INIT, orma_ev_rmw_endpoint_init)
 STRINGS(
@@ -404,6 +403,7 @@ STRINGS(dds_endpoint, ORMA_EV_DDS_ENDPOINT, orma_ev_dds_endpoint, 1, const char 
 PLAIN(dds_sample, ORMA_EV_DDS_SAMPLE, orma_ev_dds_sample)
 PLAIN(rmw_qos, ORMA_EV_RMW_QOS, orma_ev_rmw_qos)
 PLAIN(rmw_take_seq, ORMA_EV_RMW_TAKE_SEQ, orma_ev_rmw_take_seq)
+PLAIN(rmw_publish_ret, ORMA_EV_RMW_PUBLISH_RET, orma_ev_rmw_publish_ret)
 STRINGS(span_begin, ORMA_EV_SPAN_BEGIN, orma_ev_span, 1, const char * s0)
 PLAIN(span_end, ORMA_EV_SPAN_END, orma_ev_span)
 
@@ -438,6 +438,11 @@ bool orma_backend_malloc_on(void)
 bool orma_backend_gpu_on(void)
 {
   return orma_option(ORMA_OPTION_GPU);
+}
+
+bool orma_backend_armed(void)
+{
+  return orma_header != NULL && armed();
 }
 
 bool orma_backend_dds_on(void)

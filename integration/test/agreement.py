@@ -39,7 +39,7 @@ ROS2 = {
     "ros2:callback_end": "orma:callback_end",
     "ros2:rcl_publish": "orma:rcl_publish",
     "ros2:rclcpp_publish": "orma:rclcpp_publish",
-    "ros2:rmw_publish": "orma:rmw_publish",
+    "ros2:rmw_publish": "orma:rmw_publish_ret",
     "ros2:rmw_take": "orma:rmw_take",
 }
 

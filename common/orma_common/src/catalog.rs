@@ -127,7 +127,7 @@ pub const CATALOG: &[EventInfo] = &[
         "rmw_publish",
         orma_ev_rmw_publish,
         0,
-        true
+        false
     ),
     ev!(
         ORMA_EV_RMW_PUBLISH_RCL,
@@ -503,6 +503,13 @@ pub const CATALOG: &[EventInfo] = &[
     ),
     ev!(ORMA_EV_SPAN_BEGIN, "span_begin", orma_ev_span, 1, true),
     ev!(ORMA_EV_SPAN_END, "span_end", orma_ev_span, 0, true),
+    ev!(
+        ORMA_EV_RMW_PUBLISH_RET,
+        "rmw_publish_ret",
+        orma_ev_rmw_publish_ret,
+        0,
+        true
+    ),
     ev!(
         ORMA_EV_FLUX_CHANNEL_INIT,
         "flux_channel_init",

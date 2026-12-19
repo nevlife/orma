@@ -326,6 +326,15 @@ fn layouts() -> Vec<Layout> {
         }),
         layout!(orma_ev_dds_endpoint { object, kind, pad }),
         layout!(orma_ev_dds_sample { object, seq }),
+        layout!(orma_ev_rmw_publish_ret {
+            rmw_publisher,
+            message,
+            stamp,
+            real_ns,
+            duration_ns,
+            ret,
+            pad
+        }),
         layout!(orma_ev_rmw_take_seq {
             rmw_subscription,
             seq,

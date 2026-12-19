@@ -157,7 +157,8 @@ impl H {
         self.ev(pid, pid, INIT + 4, ORMA_EV_RCLCPP_TIMER_LINK_NODE, p, &[]);
     }
 
-    /// Jazzy: `rcl_publish` then `rmw_publish` on the same thread.
+    /// `rcl_publish`, then 1 ns later on the same thread a publish call that took no time and
+    /// stamped the message `ts`.
     #[allow(clippy::too_many_arguments)]
     fn publish(&mut self, pid: u32, tid: u32, t: u64, rcl: u64, rmw: u64, ts: i64, stamp: u64) {
         let p = orma_ev_publish {
@@ -166,13 +167,21 @@ impl H {
             stamp,
         };
         self.ev(pid, tid, t - 1, ORMA_EV_RCL_PUBLISH, p, &[]);
-        let p = orma_ev_rmw_publish {
+        self.publish_ret(pid, tid, t, rmw, (ts, ts), stamp);
+    }
+
+    /// The return at `t` of a publish call whose source timestamp lies in `real`.
+    fn publish_ret(&mut self, pid: u32, tid: u32, t: u64, rmw: u64, real: (i64, i64), stamp: u64) {
+        let p = orma_ev_rmw_publish_ret {
             rmw_publisher: rmw,
             message: 1,
-            timestamp: ts,
             stamp,
+            real_ns: real.1,
+            duration_ns: (real.1 - real.0) as u64,
+            ret: 0,
+            pad: 0,
         };
-        self.ev(pid, tid, t, ORMA_EV_RMW_PUBLISH, p, &[]);
+        self.ev(pid, tid, t, ORMA_EV_RMW_PUBLISH_RET, p, &[]);
     }
 
     fn take(&mut self, pid: u32, tid: u32, t: u64, rmw: u64, ts: i64, stamp: u64) {
@@ -2156,8 +2165,8 @@ fn an_rmw_publish_of_the_rmws_own_publisher_does_not_make_the_process_cold() {
     );
 }
 
-/// `rmw_zenoh` 0.10 publishes to buffer channels without its `rmw_publish` point: such a publish is
-/// counted, but it is not taken for the rcl ABI, so no hop by another definition stands in.
+/// A publish whose call return orma did not see is counted, but it is not taken for the rcl ABI,
+/// so no hop by another definition stands in.
 #[test]
 fn a_publish_without_the_rmw_point_leaves_the_hop_unknown_and_says_why() {
     let mut h = H::offline();
@@ -2185,9 +2194,108 @@ fn a_publish_without_the_rmw_point_leaves_the_hop_unknown_and_says_why() {
     assert!(
         missing
             .iter()
-            .any(|m| m.pid == Some(800) && m.point == "rmw_publish"),
+            .any(|m| m.pid == Some(800) && m.point == "rmw_publish_ret"),
         "{missing:?}"
     );
+}
+
+/// `rmw_zenoh` 0.10 stamps each subscriber's copy of a `uint8[]` message apart, inside one publish
+/// call and with no `rmw_publish` point (design 20.18.1). Each take pairs with the call by its own
+/// source timestamp, even the one taken before the call returned, and a publish no subscriber took
+/// is lost.
+#[test]
+fn takes_pair_with_the_publish_call_whose_interval_holds_their_source_timestamp() {
+    let mut h = H::offline();
+    h.node(800, 0xa0, "camera", "/");
+    h.publisher(800, 0x81, 0xa0, 0x82, "/image");
+    for pid in [900u32, 901] {
+        h.node(pid, 0xc0, "viewer", "/");
+        h.subscription(pid, 0x90, 0xc0, "/image");
+    }
+    let rcl = |h: &mut H, t: u64| {
+        let p = orma_ev_publish {
+            publisher: 0x81,
+            message: 1,
+            stamp: 0,
+        };
+        h.ev(800, 800, t, ORMA_EV_RCL_PUBLISH, p, &[]);
+    };
+    for i in 0..4u64 {
+        let t = T0 + i * 100 * MS;
+        let real = (t + REAL) as i64;
+        rcl(&mut h, t);
+        // The first copy is taken while the call still serializes the second.
+        h.wait(900, 900, t - MS, t + 1100 * US, 0x9a);
+        h.take(900, 900, t + 1200 * US, 0x91, real + MS as i64, 0);
+        if i != 2 {
+            h.wait(901, 901, t - MS, t + 2600 * US, 0x9b);
+            h.take(901, 901, t + 2800 * US, 0x91, real + 2500 * US as i64, 0);
+        }
+        h.publish_ret(800, 800, t + 3 * MS, 0x82, (real, real + 3 * MS as i64), 0);
+    }
+    let w = h.window(T0 + W);
+    for (pid, hop, wake) in [(900, 200 * US, 100 * US), (901, 300 * US, 100 * US)] {
+        let s = sub(&w, "topic:ros:/image", pid);
+        let n = if pid == 900 { 4 } else { 3 };
+        assert_eq!(
+            s.hop.as_ref().map(|l| (l.n, l.max_ns)),
+            Some((n, hop)),
+            "{pid}"
+        );
+        assert_eq!(
+            s.wake.as_ref().map(|l| (l.n, l.max_ns)),
+            Some((n, wake)),
+            "{pid}"
+        );
+    }
+    assert!(
+        w.agent.probes_missing.is_empty(),
+        "{:?}",
+        w.agent.probes_missing
+    );
+    assert_eq!(topic(&w, "topic:ros:/image").drops.ambiguous, Some(0));
+    let mut lost = 0;
+    for k in 2..=7 {
+        let w = h.window(T0 + k * W);
+        lost += sub(&w, "topic:ros:/image", 901).lost.unwrap_or(0);
+    }
+    assert_eq!(lost, 1);
+}
+
+/// Two publishers of a topic whose calls overlap: a source timestamp inside both cannot name its
+/// publish.
+#[test]
+fn a_source_timestamp_inside_calls_of_two_publishers_is_ambiguous() {
+    let mut h = H::offline();
+    for pid in [100u32, 102] {
+        h.node(pid, 0xa0, "p", "/");
+        h.publisher(pid, 0x10, 0xa0, 0x11, "/tf");
+    }
+    h.node(200, 0xc0, "s", "/");
+    h.subscription(200, 0x30, 0xc0, "/tf");
+    let real = (T0 + REAL) as i64;
+    let p = orma_ev_publish {
+        publisher: 0x10,
+        message: 1,
+        stamp: 0,
+    };
+    h.ev(100, 100, T0, ORMA_EV_RCL_PUBLISH, p, &[]);
+    h.ev(102, 102, T0 + 10 * US, ORMA_EV_RCL_PUBLISH, p, &[]);
+    h.publish_ret(100, 100, T0 + 30 * US, 0x11, (real, real + 30_000), 0);
+    h.publish_ret(
+        102,
+        102,
+        T0 + 40 * US,
+        0x11,
+        (real + 10_000, real + 40_000),
+        0,
+    );
+    h.take(200, 200, T0 + 60 * US, 0x31, real + 20_000, 0);
+    h.take(200, 200, T0 + 70 * US, 0x31, real + 35_000, 0);
+    let w = h.window(T0 + W);
+    let t = topic(&w, "topic:ros:/tf");
+    assert_eq!(t.drops.ambiguous, Some(1));
+    assert_eq!(t.hop.as_ref().map(|l| (l.n, l.max_ns)), Some((1, 35 * US)));
 }
 
 /// Humble's `lost` is the window's publishes less its takes, so a message taken in the next window

@@ -132,6 +132,9 @@ pub const ORMA_EV_RMW_TAKE_SEQ: u16 = 103;
 pub const ORMA_EV_SPAN_BEGIN: u16 = 104;
 pub const ORMA_EV_SPAN_END: u16 = 105;
 
+/// A publish call of librcl returned (design 20.18.1); replaces the rmw's point, `RMW_PUBLISH`.
+pub const ORMA_EV_RMW_PUBLISH_RET: u16 = 106;
+
 // flux_trace_* of flux_trace_contract_3 (design 11.2).
 pub const ORMA_EV_FLUX_CHANNEL_INIT: u16 = 128;
 pub const ORMA_EV_FLUX_CLAIM: u16 = 129;
@@ -796,6 +799,19 @@ pub struct orma_ev_rmw_qos {
     pub history: u32,
     pub reliability: u32,
     pub durability: u32,
+    pub pad: u32,
+}
+
+/// The rmw's source timestamp lies in `[real_ns - duration_ns, real_ns]` (`CLOCK_REALTIME`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct orma_ev_rmw_publish_ret {
+    pub rmw_publisher: u64,
+    pub message: u64,
+    pub stamp: u64,
+    pub real_ns: i64,
+    pub duration_ns: u64,
+    pub ret: i32,
     pub pad: u32,
 }
 

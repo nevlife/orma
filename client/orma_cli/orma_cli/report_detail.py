@@ -66,6 +66,7 @@ POINT_FIELDS = {
     "dds_serialized_size": ["topics.bw_bps"],
     "rmw_take": ["subscriptions.recv_hz", "subscriptions.hop", "subscriptions.lost"],
     "rmw_publish": ["subscriptions.hop", "subscriptions.wake", "topics.hop"],
+    "rmw_publish_ret": ["subscriptions.hop", "subscriptions.wake", "topics.hop"],
 }
 
 # Fields only some machines or programs have, and what has them.

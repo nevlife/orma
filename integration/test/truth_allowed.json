@@ -1,6 +1,1 @@
-[
- {"case": "rmw_zenoh_cpp.*", "key": "events.*_pub.RMW_PUBLISH",
-  "reason": "rmw_zenoh 0.10.9 (Lyrical) publishes uint8[] to subscribers that all take buffers through publish_buffer_aware, which has no rmw_publish tracepoint; Jazzy's rmw_zenoh has the one path"},
- {"case": "rmw_zenoh_cpp.plain", "key": "burst.lost",
-  "reason": "without rmw_publish the uint8[] publishes cannot be paired with takes, so lost is null without --loss on Lyrical; with --loss it is the skipped sequence numbers on both"}
-]
+[]

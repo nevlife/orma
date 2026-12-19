@@ -21,6 +21,25 @@ pub enum PairKey {
     Ros(TopicIx, i64),
     /// `(SegmentId(dev, ino), ticket)`.
     Flux(u64, u64, u64),
+    /// A publish call, by its number: a take pairs with it by its source timestamp's place in the
+    /// call's interval (design 20.18.1).
+    Call(u64),
+}
+
+/// A publish call: the `CLOCK_REALTIME` interval that holds the source timestamp the rmw gave its
+/// message, and the monotonic time of the interval's end.
+#[derive(Clone, Copy, Debug)]
+pub struct Call {
+    pub real: (i64, i64),
+    pub t_end: u64,
+}
+
+impl Call {
+    /// The monotonic time of `source_ts`, a time inside the call.
+    pub fn mono(&self, source_ts: i64) -> u64 {
+        let before_end = u64::try_from(self.real.1.saturating_sub(source_ts)).unwrap_or(0);
+        self.t_end.saturating_sub(before_end)
+    }
 }
 
 pub struct Sent {
@@ -33,6 +52,7 @@ pub struct Sent {
     pub origins: Origins,
     /// How the publisher handed it over; a broker reader's take says broker itself.
     pub path: DeliveryPath,
+    pub call: Option<Call>,
 }
 
 pub struct Pending {
@@ -55,6 +75,9 @@ pub struct Pairing {
     /// Per publisher, its subscriptions and the publish time of the first message each took.
     pub connected: HashMap<PubKey, BTreeMap<SubKey, u64>>,
     pub pending: Vec<Pending>,
+    /// Per topic, the publish calls in the order of their ends: (start, end, key).
+    calls: HashMap<TopicIx, VecDeque<(i64, i64, PairKey)>>,
+    next_call: u64,
 }
 
 impl Pairing {
@@ -83,9 +106,61 @@ impl Pairing {
                 takers: Vec::new(),
                 origins,
                 path,
+                call: None,
             },
         );
         self.order.push_back((t, key));
+    }
+
+    /// A publish call that began at `t` and ended at `call.t_end`.
+    pub fn publish_call(
+        &mut self,
+        call: Call,
+        t: u64,
+        publisher: PubKey,
+        topic: TopicIx,
+        origins: Origins,
+        path: DeliveryPath,
+    ) {
+        let key = PairKey::Call(self.next_call);
+        self.next_call += 1;
+        self.publish(key, t, publisher, topic, origins, path);
+        if let Some(s) = self.sent.get_mut(&key) {
+            s.call = Some(call);
+        }
+        let q = self.calls.entry(topic).or_default();
+        // A call read in a later window can end before the last one kept.
+        let at = q
+            .iter()
+            .rposition(|c| c.1 <= call.real.1)
+            .map_or(0, |i| i + 1);
+        q.insert(at, (call.real.0, call.real.1, key));
+    }
+
+    /// The publish call of `topic` whose interval holds `source_ts`; `Err` when calls of two
+    /// publishers do.
+    pub fn find_call(&self, topic: TopicIx, source_ts: i64) -> Result<Option<PairKey>, ()> {
+        let Some(q) = self.calls.get(&topic) else {
+            return Ok(None);
+        };
+        let mut found: Option<(PairKey, PubKey)> = None;
+        for &(start, end, key) in q.iter().rev() {
+            if end < source_ts {
+                break;
+            }
+            if start > source_ts {
+                continue;
+            }
+            let Some(s) = self.sent.get(&key) else {
+                continue;
+            };
+            match found {
+                None => found = Some((key, s.publisher)),
+                Some((_, p)) if p != s.publisher => return Err(()),
+                Some(_) => {}
+            }
+        }
+        Ok(found.map(|f| f.0))
     }
 
     /// Publishes older than `before`, removed.
@@ -98,6 +173,16 @@ impl Pairing {
             self.order.pop_front();
             if self.sent.get(&key).is_some_and(|s| s.t == t) {
                 out.extend(self.sent.remove(&key));
+            }
+        }
+        for s in &out {
+            if let Some(q) = self.calls.get_mut(&s.topic) {
+                while q.front().is_some_and(|c| !self.sent.contains_key(&c.2)) {
+                    q.pop_front();
+                }
+                if q.is_empty() {
+                    self.calls.remove(&s.topic);
+                }
             }
         }
         out

@@ -544,6 +544,7 @@ impl Kernel {
             },
         };
         k.config.set(CONFIG_GEN, k.generation, 0)?;
+        k.config.set(CONFIG_TAI_REAL_NS, sys::tai_real_ns(), 0)?;
         // Loading is reported apart from attaching, which the notes and probes_missing report.
         eprintln!("ormad: loaded and verified {} programs", k.prog_fds.len());
         if let Err(why) = &k.stats {
@@ -808,7 +809,6 @@ impl Kernel {
             procs::rcl_abi_distro(&libs::distro_of_path(&file.mapped).unwrap_or_default());
         match prog.cond {
             Cond::Always => true,
-            Cond::RmwAbi => !rcl_abi,
             Cond::RclAbi => rcl_abi,
             Cond::Rclcpp16 => file.rclcpp_major == Some(16),
             Cond::Rclcpp28 => file.rclcpp_major.is_some_and(|m| m >= 28),
@@ -1124,6 +1124,8 @@ impl Kernel {
         let closed = self.generation;
         self.generation += 1;
         let _ = self.config.set(CONFIG_GEN, self.generation, 0);
+        // The publish programs' real time (design 20.18.1): NTP may set the TAI offset later.
+        let _ = self.config.set(CONFIG_TAI_REAL_NS, sys::tai_real_ns(), 0);
         let rows = self
             .agg
             .iter()

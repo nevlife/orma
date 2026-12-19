@@ -307,22 +307,50 @@ pub fn rcl_publish(ctx: ProbeContext) -> u32 {
     0
 }
 
-// ros_trace_rmw_publish(rmw_publisher_handle, message, timestamp): the rmw ABI (Jazzy on).
+// Every publish at the return of the publish calls librcl makes (design 20.18.1):
+// rmw_publish(publisher, ros_message, allocation), and the serialized and loaned ones with the same
+// arguments. A serialized message has no Header in front.
+fn publish_enter(ctx: &ProbeContext, stamped: u64) -> u32 {
+    let call = [a(ctx, 0), a(ctx, 1), now(), stamped];
+    let _ = PUBLISHES.insert(tid(), call, 0);
+    0
+}
+
 #[uprobe]
 pub fn rmw_publish(ctx: ProbeContext) -> u32 {
+    publish_enter(&ctx, 1)
+}
+
+#[uprobe]
+pub fn rmw_publish_raw(ctx: ProbeContext) -> u32 {
+    publish_enter(&ctx, 0)
+}
+
+#[uretprobe]
+pub fn rmw_publish_ret(ctx: RetProbeContext) -> u32 {
+    // Real time first, then the duration: the interval begins no later than the entry.
+    let real_ns = real();
     let ns = now();
-    let handle = a(&ctx, 0);
-    rmw_topic(ORMA_EV_RMW_PUBLISHER_TOPIC, SEEN_PUB_TOPIC, handle, ns);
-    if streamed(tgid()) {
-        let message = a(&ctx, 1);
-        let ev = orma_ev_rmw_publish {
-            rmw_publisher: handle,
-            message,
-            timestamp: a(&ctx, 2) as i64,
-            stamp: stamp(message),
-        };
-        emit(ORMA_EV_RMW_PUBLISH, ns, &ev, []);
+    if !mine(&ctx) {
+        return 0;
     }
+    let Some([handle, message, t0, stamped]) = take(&PUBLISHES) else {
+        return 0;
+    };
+    rmw_topic(ORMA_EV_RMW_PUBLISHER_TOPIC, SEEN_PUB_TOPIC, handle, ns);
+    if !streamed(tgid()) {
+        return 0;
+    }
+    let ev = orma_ev_rmw_publish_ret {
+        rmw_publisher: handle,
+        message,
+        stamp: if stamped != 0 { stamp(message) } else { 0 },
+        real_ns,
+        duration_ns: ns.saturating_sub(t0),
+        ret: ctx.ret::<i32>(),
+        pad: 0,
+    };
+    emit(ORMA_EV_RMW_PUBLISH_RET, ns, &ev, []);
     0
 }
 

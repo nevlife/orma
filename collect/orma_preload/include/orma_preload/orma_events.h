@@ -185,6 +185,9 @@
 
 #define ORMA_EV_SPAN_END 105
 
+// A publish call of librcl returned (design 20.18.1); replaces the rmw's point, `RMW_PUBLISH`.
+#define ORMA_EV_RMW_PUBLISH_RET 106
+
 #define ORMA_EV_FLUX_CHANNEL_INIT 128
 
 #define ORMA_EV_FLUX_CLAIM 129
@@ -799,6 +802,17 @@ typedef struct orma_ev_rmw_qos {
   uint32_t durability;
   uint32_t pad;
 } orma_ev_rmw_qos;
+
+// The rmw's source timestamp lies in `[real_ns - duration_ns, real_ns]` (`CLOCK_REALTIME`).
+typedef struct orma_ev_rmw_publish_ret {
+  uint64_t rmw_publisher;
+  uint64_t message;
+  uint64_t stamp;
+  int64_t real_ns;
+  uint64_t duration_ns;
+  int32_t ret;
+  uint32_t pad;
+} orma_ev_rmw_publish_ret;
 
 // `publisher_0` and `publisher_1` are the first 16 bytes of the publisher's `rmw_gid_t.data`.
 typedef struct orma_ev_rmw_take_seq {

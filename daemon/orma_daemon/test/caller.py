@@ -70,10 +70,9 @@ call("rclcpp_publish", V(0x31), V(msg))
 if have("ros_trace_rclcpp_intra_publish"):
     call("rclcpp_intra_publish", V(0x31), V(msg))
 call("rcl_publish", V(0x30), V(msg))
-if RMW_ABI:
-    call("rmw_publish", V(PUB), V(msg), I64(4242))
-    expect["rmw_publisher_topic"] = 1
-else:
+# The rmw ABI's publish is recorded at librmw_implementation's rmw_publish, which this caller does
+# not call (design 20.18.1).
+if not RMW_ABI:
     call("rmw_publish", V(msg), event="rmw_publish_rcl")
 call("rmw_subscription_init", V(SUB), gid)
 call("rcl_subscription_init", V(0x40), V(0x20), V(SUB), S(b"/caller/sub"), SZ(10))

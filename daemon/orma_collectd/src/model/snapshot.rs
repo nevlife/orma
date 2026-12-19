@@ -691,10 +691,10 @@ impl Model {
                         .get(&pid)
                         .and_then(|p| p.method)
                         .unwrap_or(Method::Preload),
-                    point: "rmw_publish".into(),
+                    point: "rmw_publish_ret".into(),
                     reason: format!(
-                        "publishes to {} did not pass the rmw's rmw_publish point: their hop, wake \
-                         and delivery path are not known",
+                        "publishes to {} did not return through librcl's rmw publish call: their \
+                         hop, wake and delivery path are not known",
                         self.topics[tp].name
                     ),
                 });

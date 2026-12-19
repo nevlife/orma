@@ -1,9 +1,11 @@
 // The rmw publish and take calls (design 20.13), timed while the header's options ask for it.
 // librcl calls them through its PLT into librmw_implementation.so, which passes them to the rmw
-// the process loaded; the ros_trace_rmw_publish point lies inside rmw_publish.
+// the process loaded.
 //
 // Every take is recorded at the return of the four take calls librcl makes, on every distro and
-// rmw: not at the rmw's rmw_take point, which some rmws skip (20.16.6).
+// rmw: not at the rmw's rmw_take point, which some rmws skip (20.16.6). Every publish likewise at
+// the return of the three publish calls (20.18.1), with the CLOCK_REALTIME interval the rmw's
+// source timestamp lies in: not at the rmw's rmw_publish point, which rmw_zenoh 0.10 skips.
 //
 // With the loss option a take also records the publication sequence number the rmw gave the message
 // (20.16.4); orma-collectd counts the numbers skipped.
@@ -15,6 +17,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <time.h>
 
 #define RMW "librmw_implementation.so"
 #define RMW_RET_ERROR 1
@@ -96,21 +99,60 @@ static void called(const void * handle, uint32_t op, rmw_ret_t ret, bool taken, 
   orma_emit_rmw_call(&ev);
 }
 
+// Real time first, then the duration: the interval begins no later than the entry.
+static void published(
+  const void * publisher, const void * message, uint64_t stamp, rmw_ret_t ret, uint64_t t0)
+{
+  struct timespec real;
+  clock_gettime(CLOCK_REALTIME, &real);
+  orma_ev_rmw_publish_ret ev = {
+    .rmw_publisher = ORMA_U64(publisher),
+    .message = ORMA_U64(message),
+    .stamp = stamp,
+    .real_ns = (int64_t)real.tv_sec * 1000000000 + real.tv_nsec,
+    .duration_ns = orma_now() - t0,
+    .ret = ret,
+  };
+  orma_emit_rmw_publish_ret(&ev);
+}
+
 rmw_ret_t rmw_publish(const void * publisher, const void * ros_message, void * allocation)
 {
   rmw_ret_t (*next)(const void *, const void *, void *) =
-    ORMA_NEXT(rmw_publish, RMW, ORMA_EV_RMW_CALL);
+    ORMA_NEXT(rmw_publish, RMW, ORMA_EV_RMW_PUBLISH_RET);
   if (next == NULL) {
     return RMW_RET_ERROR;
   }
-  if (!orma_backend_rmw_on()) {
+  if (!orma_backend_armed()) {
     return next(publisher, ros_message, allocation);
   }
   uint64_t t0 = orma_now();
   rmw_ret_t r = next(publisher, ros_message, allocation);
-  called(publisher, ORMA_RMW_CALL_PUBLISH, r, false, t0);
+  published(publisher, ros_message, orma_stamp(ros_message), r, t0);
+  if (orma_backend_rmw_on()) {
+    called(publisher, ORMA_RMW_CALL_PUBLISH, r, false, t0);
+  }
   return r;
 }
+
+// rmw_publish_serialized_message and rmw_publish_loaned_message: (publisher, message, allocation).
+// A serialized message has no Header in front.
+#define PUBLISH_POINT(name, stamped)                                                           \
+  ORMA_EXPORT rmw_ret_t name(const void * publisher, const void * message, void * allocation); \
+  rmw_ret_t name(const void * publisher, const void * message, void * allocation)              \
+  {                                                                                            \
+    rmw_ret_t (*next)(const void *, const void *, void *) =                                    \
+      ORMA_NEXT(name, RMW, ORMA_EV_RMW_PUBLISH_RET);                                           \
+    if (next == NULL) return RMW_RET_ERROR;                                                    \
+    if (!orma_backend_armed()) return next(publisher, message, allocation);                    \
+    uint64_t t0 = orma_now();                                                                  \
+    rmw_ret_t r = next(publisher, message, allocation);                                        \
+    published(publisher, message, (stamped) ? orma_stamp(message) : 0, r, t0);                 \
+    return r;                                                                                  \
+  }
+
+PUBLISH_POINT(rmw_publish_serialized_message, false)
+PUBLISH_POINT(rmw_publish_loaned_message, true)
 
 rmw_ret_t rmw_take_with_info(
   const void * subscription, void * ros_message, bool * taken, void * message_info,

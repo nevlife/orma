@@ -146,21 +146,8 @@ ROS_POINT(
   publish(orma_emit_rcl_publish, publisher_handle, message);
 }
 
-#if ORMA_TRACETOOLS_MAJOR >= 8
-ROS_POINT(
-  rmw_publish, ORMA_EV_RMW_PUBLISH,
-  (const void * rmw_publisher_handle, const void * message, int64_t timestamp),
-  (rmw_publisher_handle, message, timestamp))
-{
-  orma_ev_rmw_publish ev = {
-    .rmw_publisher = ORMA_U64(rmw_publisher_handle),
-    .message = ORMA_U64(message),
-    .timestamp = timestamp,
-    .stamp = orma_stamp(message),
-  };
-  orma_emit_rmw_publish(&ev);
-}
-#else
+// The rmw ABI's publish is recorded at the return of librcl's publish call (intercept_rmw.c).
+#if ORMA_TRACETOOLS_MAJOR < 8
 ROS_POINT(rmw_publish, ORMA_EV_RMW_PUBLISH_RCL, (const void * message), (message))
 {
   orma_ev_rmw_publish_rcl ev = {.message = ORMA_U64(message), .stamp = orma_stamp(message)};

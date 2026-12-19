@@ -43,14 +43,15 @@ pub struct Session {
     read_topic: HashMap<(u32, u64), String>,
     /// Per process: the `rmw_publisher_init` handles.
     rmw_pubs: HashMap<u32, HashSet<u64>>,
-    /// Per process with a publisher init: `rmw_publish` whose first argument was an init handle,
+    /// Per process with a publisher init: publish calls whose first argument was an init handle,
     /// and those whose was not.
     abi: BTreeMap<u32, (u64, u64)>,
     rcl_abi_seen: HashSet<u32>,
-    published: HashMap<(String, i64), u32>,
-    rmw_topics: HashSet<String>,
-    /// Takes of an rmw ABI topic: matched a publish of another process, all.
-    takes: (u64, u64),
+    /// Per topic: the real time interval of each publish call (design 20.18.1), and its process.
+    calls: HashMap<String, Vec<(i64, i64, u32)>>,
+    /// Takes of an rmw ABI topic: topic, source timestamp, process. A take can be read before the
+    /// call it came from ended, so they are matched at the end.
+    rmw_takes: Vec<(String, i64, u32)>,
     rcl_pub_topic: HashMap<(u32, u64), String>,
     /// Per thread: the topic and message of the last `rcl_publish`, for the `rmw_publish` after.
     rcl_publish: HashMap<(u32, u32), (String, u64)>,
@@ -73,10 +74,10 @@ pub struct Session {
     core: BTreeMap<u32, [u64; 4]>,
     /// Per thread: the last record's event, and whether it was paired as below.
     last: HashMap<(u32, u32), (u16, bool)>,
-    /// Per process: `rmw_publish` records, and those next to a DDS write on their thread, the
+    /// Per process: publish records, and those next to a DDS write on their thread, the
     /// pairing orma-collectd relies on (design 20.2).
     dds: BTreeMap<u32, (u64, u64)>,
-    /// Per process: `rmw_publish` points and timed publish calls, `rmw_take` points that took and
+    /// Per process: publish records and timed publish calls, `rmw_take` points that took and
     /// timed calls that took (design 20.13).
     rmw: BTreeMap<u32, [u64; 4]>,
 }
@@ -102,9 +103,8 @@ impl Session {
             rmw_pubs: HashMap::new(),
             abi: BTreeMap::new(),
             rcl_abi_seen: HashSet::new(),
-            published: HashMap::new(),
-            rmw_topics: HashSet::new(),
-            takes: (0, 0),
+            calls: HashMap::new(),
+            rmw_takes: Vec::new(),
             rcl_pub_topic: HashMap::new(),
             rcl_publish: HashMap::new(),
             rcl_published: HashMap::new(),
@@ -165,8 +165,8 @@ impl Session {
                 let e: orma_ev_rmw_endpoint_init = r.payload();
                 self.rmw_pubs.entry(pid).or_default().insert(e.rmw_handle);
             }
-            ORMA_EV_RMW_PUBLISH => {
-                let e: orma_ev_rmw_publish = r.payload();
+            ORMA_EV_RMW_PUBLISH_RET => {
+                let e: orma_ev_rmw_publish_ret = r.payload();
                 // A process started before the probes went on has no init to compare with.
                 if let Some(handles) = self.rmw_pubs.get(&pid) {
                     let a = self.abi.entry(pid).or_default();
@@ -177,8 +177,9 @@ impl Session {
                     }
                 }
                 if let Some(t) = self.topic(pid, e.rmw_publisher).cloned() {
-                    self.rmw_topics.insert(t.clone());
-                    self.published.insert((t.clone(), e.timestamp), pid);
+                    let start = e.real_ns.saturating_sub_unsigned(e.duration_ns);
+                    let calls = self.calls.entry(t.clone()).or_default();
+                    calls.push((start, e.real_ns, pid));
                     self.stamp(t, e.stamp, r.header.t_mono_ns);
                 }
             }
@@ -219,15 +220,8 @@ impl Session {
                         self.rcl_takes.0 += 1;
                         self.rcl_lag.push(s - at);
                     }
-                } else if self.rmw_topics.contains(&t) {
-                    self.takes.1 += 1;
-                    if self
-                        .published
-                        .get(&(t, e.source_timestamp))
-                        .is_some_and(|p| *p != pid)
-                    {
-                        self.takes.0 += 1;
-                    }
+                } else {
+                    self.rmw_takes.push((t, e.source_timestamp, pid));
                 }
             }
             ORMA_EV_RCLCPP_SUBSCRIPTION_INIT => {
@@ -259,7 +253,7 @@ impl Session {
     }
 
     fn adjacent(&mut self, pid: u32, tid: u32, event: u16) {
-        let publish = |e: u16| matches!(e, ORMA_EV_RMW_PUBLISH | ORMA_EV_RMW_PUBLISH_RCL);
+        let publish = |e: u16| matches!(e, ORMA_EV_RMW_PUBLISH_RET | ORMA_EV_RMW_PUBLISH_RCL);
         let before = self.last.get(&(pid, tid)).copied();
         let paired = before.is_some_and(|(e, used)| {
             !used
@@ -275,9 +269,27 @@ impl Session {
         }
     }
 
+    /// Takes of a topic with publish calls: those inside a call of another process, all.
+    fn rmw_takes(&self) -> (u64, u64) {
+        let mut out = (0, 0);
+        for (t, ts, pid) in &self.rmw_takes {
+            let Some(calls) = self.calls.get(t) else {
+                continue;
+            };
+            out.1 += 1;
+            if calls
+                .iter()
+                .any(|&(a, b, p)| p != *pid && a <= *ts && *ts <= b)
+            {
+                out.0 += 1;
+            }
+        }
+        out
+    }
+
     fn rmw_count(&mut self, pid: u32, event: u16, r: &records::Record) {
         let slot = match event {
-            ORMA_EV_RMW_PUBLISH | ORMA_EV_RMW_PUBLISH_RCL => 0,
+            ORMA_EV_RMW_PUBLISH_RET | ORMA_EV_RMW_PUBLISH_RCL => 0,
             ORMA_EV_RMW_TAKE if r.payload::<orma_ev_rmw_take>().taken != 0 => 2,
             ORMA_EV_RMW_CALL => {
                 let c: orma_ev_rmw_call = r.payload();
@@ -619,17 +631,18 @@ impl Session {
                 differ.join(", ")
             ),
         ));
-        if self.takes.1 > 0 || self.rcl_abi_seen.is_empty() {
+        let takes = self.rmw_takes();
+        if takes.1 > 0 || self.rcl_abi_seen.is_empty() {
             out.push(check(
-                "rmw_publish timestamp = rmw_take source_timestamp".into(),
-                match self.takes {
+                "rmw_take source_timestamp inside a publish call".into(),
+                match takes {
                     (_, 0) => CheckStatus::Unknown,
                     (m, _) if m > 0 => CheckStatus::Pass,
                     _ => CheckStatus::Fail,
                 },
                 format!(
-                    "{} of {} takes matched a publish of another process",
-                    self.takes.0, self.takes.1
+                    "{} of {} takes lie inside a publish call of another process",
+                    takes.0, takes.1
                 ),
             ));
         }
@@ -851,9 +864,8 @@ mod tests {
             rmw_pubs: HashMap::new(),
             abi: BTreeMap::new(),
             rcl_abi_seen: HashSet::new(),
-            published: HashMap::new(),
-            rmw_topics: HashSet::new(),
-            takes: (0, 0),
+            calls: HashMap::new(),
+            rmw_takes: Vec::new(),
             rcl_pub_topic: HashMap::new(),
             rcl_publish: HashMap::new(),
             rcl_published: HashMap::new(),
@@ -954,7 +966,7 @@ mod tests {
         }
         assert_eq!(s.rcl_takes, (1, 2));
         assert_eq!(s.rcl_lag, vec![500]);
-        assert_eq!(s.takes, (0, 0));
+        assert_eq!(s.rmw_takes(), (0, 0));
         assert_eq!(s.stamps["/t"], (1, 1));
     }
 
@@ -1003,19 +1015,19 @@ mod tests {
     #[test]
     fn a_publish_pairs_with_the_dds_write_next_to_it_on_its_thread() {
         let mut s = session();
-        let publish = orma_ev_rmw_publish::default();
+        let publish = orma_ev_rmw_publish_ret::default();
         let write = orma_ev_dds_write::default();
         let size = orma_ev_dds_serialized_size { size: 18 };
-        // Fast DDS: publish, (size), write. Cyclone with the tracepoint after the write.
-        observe(&mut s, 10, ORMA_EV_RMW_PUBLISH, 1, &publish);
+        // A publish call's record and its write in either order.
+        observe(&mut s, 10, ORMA_EV_RMW_PUBLISH_RET, 1, &publish);
         observe(&mut s, 10, ORMA_EV_DDS_SERIALIZED_SIZE, 2, &size);
         observe(&mut s, 10, ORMA_EV_DDS_WRITE, 3, &write);
-        observe(&mut s, 10, ORMA_EV_RMW_PUBLISH, 4, &publish);
+        observe(&mut s, 10, ORMA_EV_RMW_PUBLISH_RET, 4, &publish);
         observe(&mut s, 20, ORMA_EV_DDS_WRITE, 1, &write);
-        observe(&mut s, 20, ORMA_EV_RMW_PUBLISH, 2, &publish);
+        observe(&mut s, 20, ORMA_EV_RMW_PUBLISH_RET, 2, &publish);
         // A service request's write after a publish whose write was not seen.
         let wait = orma_ev_rcl_wait_enter::default();
-        observe(&mut s, 20, ORMA_EV_RMW_PUBLISH, 3, &publish);
+        observe(&mut s, 20, ORMA_EV_RMW_PUBLISH_RET, 3, &publish);
         observe(&mut s, 20, ORMA_EV_RCL_WAIT_ENTER, 4, &wait);
         observe(&mut s, 20, ORMA_EV_DDS_WRITE, 5, &write);
         assert_eq!(s.dds[&10], (2, 1));
@@ -1025,7 +1037,7 @@ mod tests {
     #[test]
     fn timed_rmw_calls_are_counted_against_their_points() {
         let mut s = session();
-        let publish = orma_ev_rmw_publish::default();
+        let publish = orma_ev_rmw_publish_ret::default();
         let take = |taken| orma_ev_rmw_take {
             taken,
             ..Default::default()
@@ -1035,7 +1047,7 @@ mod tests {
             taken,
             ..Default::default()
         };
-        observe(&mut s, 10, ORMA_EV_RMW_PUBLISH, 1, &publish);
+        observe(&mut s, 10, ORMA_EV_RMW_PUBLISH_RET, 1, &publish);
         observe(
             &mut s,
             10,
@@ -1063,21 +1075,44 @@ mod tests {
     }
 
     #[test]
+    fn a_take_is_matched_with_a_publish_call_of_another_process_even_one_read_after_it() {
+        let mut s = session();
+        s.init_topic.insert((10, 0x11), "/t".into());
+        s.init_topic.insert((20, 0x21), "/t".into());
+        let take = |source_timestamp| orma_ev_rmw_take {
+            rmw_subscription: 0x21,
+            source_timestamp,
+            taken: 1,
+            ..Default::default()
+        };
+        let call = |real_ns| orma_ev_rmw_publish_ret {
+            rmw_publisher: 0x11,
+            real_ns,
+            duration_ns: 100,
+            ..Default::default()
+        };
+        observe(&mut s, 20, ORMA_EV_RMW_TAKE, 1, &take(1_000_050));
+        observe(&mut s, 10, ORMA_EV_RMW_PUBLISH_RET, 2, &call(1_000_100));
+        observe(&mut s, 20, ORMA_EV_RMW_TAKE, 3, &take(1_000_150));
+        assert_eq!(s.rmw_takes(), (1, 2));
+    }
+
+    #[test]
     fn publish_handles_are_judged_only_in_processes_whose_publisher_init_was_seen() {
         let mut s = session();
-        let publish = |rmw_publisher| orma_ev_rmw_publish {
+        let publish = |rmw_publisher| orma_ev_rmw_publish_ret {
             rmw_publisher,
             ..Default::default()
         };
-        observe(&mut s, 10, ORMA_EV_RMW_PUBLISH, 1, &publish(0x100));
+        observe(&mut s, 10, ORMA_EV_RMW_PUBLISH_RET, 1, &publish(0x100));
         assert!(!s.abi.contains_key(&10));
         let init = orma_ev_rmw_endpoint_init {
             rmw_handle: 0x200,
             ..Default::default()
         };
         observe(&mut s, 20, ORMA_EV_RMW_PUBLISHER_INIT, 1, &init);
-        observe(&mut s, 20, ORMA_EV_RMW_PUBLISH, 2, &publish(0x200));
-        observe(&mut s, 20, ORMA_EV_RMW_PUBLISH, 3, &publish(0x300));
+        observe(&mut s, 20, ORMA_EV_RMW_PUBLISH_RET, 2, &publish(0x200));
+        observe(&mut s, 20, ORMA_EV_RMW_PUBLISH_RET, 3, &publish(0x300));
         assert_eq!(s.abi[&20], (1, 1));
     }
 }

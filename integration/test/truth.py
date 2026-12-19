@@ -51,7 +51,7 @@ CPU = (2.0, 0.05)  # process CPU: 2 points and 5 %
 SEQUENCE_LOSS = (3, 0.03)
 PAIRING_S = 5.0  # a pairing loss is counted this late; the last 5 s are not judged
 EVENT_SHARE = 0.05
-EVENT_TYPES = ("RCLCPP_PUBLISH", "RCL_PUBLISH", "RMW_PUBLISH", "RMW_TAKE", "CALLBACK_START")
+EVENT_TYPES = ("RCLCPP_PUBLISH", "RCL_PUBLISH", "RMW_PUBLISH_RET", "RMW_TAKE", "CALLBACK_START")
 
 
 def within(rec, truth, tol):

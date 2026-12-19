@@ -70,7 +70,7 @@ PAYLOAD = {
     "rclcpp_callback_owner": ("<QQQQII", "callback object handle node kind pad"),
     "rcl_publish": ("<QQQ", "publisher message stamp"),
     "rclcpp_publish": ("<QQQ", "publisher message stamp"),
-    "rmw_publish": ("<QQqQ", "rmw_publisher message timestamp stamp"),
+    "rmw_publish_ret": ("<QQQqQiI", "rmw_publisher message stamp real_ns duration_ns ret pad"),
     "rmw_publish_rcl": ("<QQ", "message stamp"),
     "rmw_take": ("<QQqQII", "rmw_subscription message source_timestamp stamp taken pad"),
     "callback_start": ("<QII", "callback is_intra_process pad"),
@@ -375,8 +375,8 @@ def ros_calls(sock, tmp, f):
     got = compare_counts(f, recs, want["records"])
     c.settle()
     for r in recs:
-        if r.name == "rmw_publish":
-            f.eq(r["stamp"], want["stamp"], "rmw_publish stamp")
+        if r.name == "rmw_publish_ret":
+            f.eq(r["stamp"], want["stamp"], "rmw_publish_ret stamp")
         if r.name == "rmw_take" and r["taken"]:
             f.eq(r["stamp"], want["stamp"], "rmw_take stamp")
         if r.name == "rmw_publisher_init":
@@ -593,14 +593,12 @@ def node_checks(f, c, pid, said, prefix, rcl_abi=False, cxx=True, python=False):
         f.eq(sum(unmatched.values()), 0, "rcl_publish without its rmw_publish_rcl")
         sent = {r["stamp"] for r in pubs}
     else:
-        rmw = [r for r in by["rmw_publish"] if r["rmw_publisher"] == pub_rmw]
-        f.eq(len(rmw), n["published"], "rmw_publish of the topic")
+        rmw = [r for r in by["rmw_publish_ret"] if r["rmw_publisher"] == pub_rmw]
+        f.eq(len(rmw), n["published"], "rmw_publish_ret of the topic")
         sent = {r["stamp"] for r in rmw}
-        f.eq(
-            {r["source_timestamp"] for r in takes},
-            {r["timestamp"] for r in rmw},
-            "take source_timestamp = publish timestamp",
-        )
+        calls = [(r["real_ns"] - r["duration_ns"], r["real_ns"]) for r in rmw]
+        inside = sum(any(a <= r["source_timestamp"] <= b for a, b in calls) for r in takes)
+        f.eq(inside, len(takes), "take source_timestamp inside a publish call")
     f.eq({r["stamp"] for r in takes}, sent, "header stamps through")
     f.check(len(sent) == n["published"], "stamps distinct")
     gid = {r["gid_len"] for r in by["rmw_publisher_init"]}
@@ -681,7 +679,7 @@ def dds_checks(f, c, pid, prefix, said):
     pairs = []
     for rs in by_tid.values():
         for i, r in enumerate(rs):
-            if r.name != "rmw_publish" or r["rmw_publisher"] not in topic_pub:
+            if r.name != "rmw_publish_ret" or r["rmw_publisher"] not in topic_pub:
                 continue
             near = [x for x in rs[i + 1 : i + 2] + rs[max(i - 1, 0) : i] if x.name == "dds_write"]
             if near:
@@ -721,11 +719,12 @@ def cpp_node(sock, tmp, f, rmw="rmw_cyclonedds_cpp", bandwidth=False, dds=False)
         sizes = []
         for rs in by_tid.values():
             for a, b in zip(rs, rs[1:]):
-                if a.name == "rmw_publish" and a["rmw_publisher"] in topic_pub:
-                    if b.name == "dds_serialized_size":
-                        sizes.append(b["size"])
+                # The size is read inside the write, before the publish call returns.
+                if b.name == "rmw_publish_ret" and b["rmw_publisher"] in topic_pub:
+                    if a.name == "dds_serialized_size":
+                        sizes.append(a["size"])
         n = dict(zip(said[0::2], map(int, said[1::2])))
-        f.eq(len(sizes), n["published"], "a serialized size after each publish")
+        f.eq(len(sizes), n["published"], "a serialized size before each publish return")
         # CDR: encapsulation 4, stamp 8, frame_id "f": length 4 + 2 bytes.
         f.eq(set(sizes), {18}, "serialized sizes")
         out += f"; serialized sizes {collections.Counter(sizes)}"
@@ -1064,7 +1063,7 @@ def selfcheck(sock, tmp, f):
         "futex tracepoint layout",
         f"dds write pid {a.pid} (node)",
         "rmw topic_name offset 16",
-        "rmw_publish timestamp = rmw_take source_timestamp",
+        "rmw_take source_timestamp inside a publish call",
         f"distro pid {a.pid} (node)",
         f"rclcpp symbols pid {a.pid}",
         f"header.stamp {prefix}/out",

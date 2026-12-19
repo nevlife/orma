@@ -13,7 +13,6 @@
   R0(rclcpp_publish, orma_ev_publish)                                            \
   X0(rclcpp_intra_publish, orma_ev_publish)                                      \
   R0(rcl_publish, orma_ev_publish)                                               \
-  X0(rmw_publish, orma_ev_rmw_publish)                                           \
   R0(rmw_publish_rcl, orma_ev_rmw_publish_rcl)                                   \
   R0(rmw_subscription_init, orma_ev_rmw_endpoint_init)                           \
   R1(rcl_subscription_init, orma_ev_rcl_topic_init, topic_name)                  \
@@ -68,6 +67,7 @@
   X0(rmw_qos, orma_ev_rmw_qos)                                                   \
   X0(rmw_take_seq, orma_ev_rmw_take_seq)                                         \
   X1(span_begin, orma_ev_span, name)                                             \
-  X0(span_end, orma_ev_span)
+  X0(span_end, orma_ev_span)                                                     \
+  X0(rmw_publish_ret, orma_ev_rmw_publish_ret)
 
 #endif  // ORMA_LTTNG_EVENTS_H
