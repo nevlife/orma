@@ -50,7 +50,8 @@ def steady(w, pid):
     """Each burner ran at its timer's rate in window `w`, within 10 %."""
     hz = 1000 / PERIOD_MS
     rates = [n["cb_hz"] for n in w["nodes"] if n["pid"] == pid and n["fqn"].startswith("/burner")]
-    return len(rates) == 4 and all(abs(r / hz - 1) <= 0.1 for r in rates)
+    # A rate is null in a window the process was not measured for whole (design 20.17.9).
+    return len(rates) == 4 and all(r is not None and abs(r / hz - 1) <= 0.1 for r in rates)
 
 
 def ready(method, pid, collectd):

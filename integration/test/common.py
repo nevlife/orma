@@ -26,8 +26,8 @@ UID = f"{os.getuid()}:{os.getgid()}"
 HOT = (
     "ros_trace_rcl_node_init", "ros_trace_rcl_publisher_init", "ros_trace_callback_start",
     "ros_trace_callback_end", "ros_trace_rcl_publish", "ros_trace_rmw_publish",
-    "ros_trace_rmw_take",
 )  # fmt: skip
+# No ros_trace_rmw_take: ormad takes at the return of librcl's rmw take calls instead.
 FLUX = ("flux_trace_claim", "flux_trace_take", "flux_trace_callback_start")
 # Each run's load stays at or below this share of a core (the machine's power budget).
 CAP_PCT = 70.0
