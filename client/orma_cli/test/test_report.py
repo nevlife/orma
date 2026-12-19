@@ -351,3 +351,12 @@ def test_power_rails_their_energy_and_why_a_source_is_missing(tmp_path):
     # A window without the rail is not counted as 0 W: its energy is over the 2 s it had a value.
     assert rails["VDD_SOC"]["watts"] == [3.6, None, 3.6] and rails["VDD_SOC"]["seconds"] == 2.0
     assert data["power"]["missing"] == [["rapl", "no RAPL"]]
+
+
+def test_a_window_without_a_rate_or_a_byte_count_is_not_0():
+    rates = [10.0] * 12 + [None] + [10.0] * 3
+    level, periodic, states, dips = report.topic_states(rates)
+    assert periodic and dips == [] and states[12] == -1 and level == 10.0
+    # Bytes of two interfaces when one has no count: unknown, not the other's alone.
+    assert report.scaled(report.total([100.0, None]), 8) is None
+    assert report.scaled(report.total([100.0, 50.0]), 8) == 1200.0

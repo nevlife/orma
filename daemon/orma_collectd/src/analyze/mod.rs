@@ -48,16 +48,36 @@ type When = (u64, Option<u32>);
 type At = Option<When>;
 type Lat = BTreeMap<String, Vec<(u64, At)>>;
 
+/// A subscription over the windows it was in: a window without a value adds nothing and is not
+/// counted as measured.
+#[derive(Default)]
+struct SubTakes {
+    taken: u64,
+    lost: Option<u64>,
+    measured: u32,
+    present: u32,
+}
+
+/// A node's CPU over the windows it had a value in, which is its CPU % base: time before it
+/// started, after it ended, or without a value is not in its mean.
+#[derive(Default)]
+struct NodeCpu {
+    fqn: String,
+    cpu_ns: f64,
+    measured_ns: u64,
+    sched: bool,
+}
+
 #[derive(Default)]
 struct Tables {
     /// Table title, then entity id, then values in ns.
     lat: BTreeMap<&'static str, Lat>,
-    sub_takes: BTreeMap<String, (u64, Option<u64>)>,
+    sub_takes: BTreeMap<String, SubTakes>,
     topic_ambiguous: BTreeMap<String, u64>,
     topic_drops: BTreeMap<String, (u64, u64)>,
     flows: BTreeMap<String, (u64, u64)>,
     blind: BTreeMap<String, u64>,
-    node_cpu: BTreeMap<String, (String, f64, bool)>,
+    node_cpu: BTreeMap<String, NodeCpu>,
     /// Per chain: instances that reached the end, and publishes that did not reach the source.
     chains: BTreeMap<String, (u64, u64)>,
     duration_ns: u64,
@@ -122,9 +142,13 @@ impl Tables {
         self.duration_ns += w.window_ns;
         for s in &w.subscriptions {
             let e = self.sub_takes.entry(s.id.clone()).or_default();
-            e.0 += (s.recv_hz.unwrap_or(0.0) * w.window_ns as f64 / 1e9).round() as u64;
+            e.present += 1;
+            if let Some(hz) = s.recv_hz {
+                e.taken += (hz * w.window_ns as f64 / 1e9).round() as u64;
+                e.measured += 1;
+            }
             if let Some(l) = s.lost {
-                *e.1.get_or_insert(0) += l;
+                *e.lost.get_or_insert(0) += l;
             }
         }
         for t in &w.topics {
@@ -153,9 +177,12 @@ impl Tables {
         }
         for n in &w.nodes {
             let e = self.node_cpu.entry(n.id.clone()).or_default();
-            e.0.clone_from(&n.fqn);
-            e.1 += n.cpu_pct.unwrap_or(0.0) * w.window_ns as f64 / 100.0;
-            e.2 = matches!(n.cpu_source, orma_proto::msg::CpuSource::Sched);
+            e.fqn.clone_from(&n.fqn);
+            if let Some(pct) = n.cpu_pct {
+                e.cpu_ns += pct * w.window_ns as f64 / 100.0;
+                e.measured_ns += w.window_ns;
+            }
+            e.sched = matches!(n.cpu_source, orma_proto::msg::CpuSource::Sched);
         }
     }
 }
@@ -570,10 +597,11 @@ fn render(t: &Tables, csv: &mut fs::File) -> Result<String, String> {
     if !t.sub_takes.is_empty() {
         let _ = writeln!(
             s,
-            "\nsubscriptions\n{:>10} {:>10} {:>8}  entity",
-            "taken", "lost", "loss %"
+            "\nsubscriptions\n{:>10} {:>10} {:>8} {:>9}  entity",
+            "taken", "lost", "loss %", "windows"
         );
-        for (id, (taken, lost)) in &t.sub_takes {
+        for (id, e) in &t.sub_takes {
+            let (taken, lost) = (&e.taken, &e.lost);
             let (l, p) = match lost {
                 Some(l) if taken + l > 0 => (
                     l.to_string(),
@@ -582,7 +610,8 @@ fn render(t: &Tables, csv: &mut fs::File) -> Result<String, String> {
                 Some(l) => (l.to_string(), "-".into()),
                 None => ("-".into(), "-".into()),
             };
-            let _ = writeln!(s, "{taken:>10} {l:>10} {p:>8}  {id}");
+            let windows = format!("{}/{}", e.measured, e.present);
+            let _ = writeln!(s, "{taken:>10} {l:>10} {p:>8} {windows:>9}  {id}");
         }
     }
     let ambiguous: Vec<_> = t.topic_ambiguous.iter().filter(|(_, n)| **n > 0).collect();
@@ -623,21 +652,24 @@ fn render(t: &Tables, csv: &mut fs::File) -> Result<String, String> {
     if !t.node_cpu.is_empty() {
         let _ = writeln!(
             s,
-            "\nnode CPU over {:.1} s\n{:>10} {:>8} {:>10}  node",
-            t.duration_ns as f64 / 1e9,
-            "cpu s",
-            "cpu %",
-            "source"
+            "\nnode CPU over the time each had a value\n{:>10} {:>8} {:>8} {:>10}  node",
+            "cpu s", "over s", "cpu %", "source"
         );
         let mut rows: Vec<_> = t.node_cpu.iter().collect();
-        rows.sort_by(|a, b| b.1.1.total_cmp(&a.1.1));
-        for (id, (fqn, ns, sched)) in rows {
+        rows.sort_by(|a, b| b.1.cpu_ns.total_cmp(&a.1.cpu_ns));
+        for (id, n) in rows {
+            let pct = if n.measured_ns > 0 {
+                format!("{:.2}", n.cpu_ns * 100.0 / n.measured_ns as f64)
+            } else {
+                "-".into()
+            };
             let _ = writeln!(
                 s,
-                "{:>10.3} {:>8.2} {:>10}  {fqn} {id}",
-                ns / 1e9,
-                ns * 100.0 / t.duration_ns.max(1) as f64,
-                if *sched { "sched" } else { "wall_bound" }
+                "{:>10.3} {:>8.1} {pct:>8} {:>10}  {} {id}",
+                n.cpu_ns / 1e9,
+                n.measured_ns as f64 / 1e9,
+                if n.sched { "sched" } else { "wall_bound" },
+                n.fqn,
             );
         }
     }
@@ -765,4 +797,54 @@ fn tails(t: &Tables, hosts: &Hosts) -> (String, String) {
 
 fn dash(s: &str) -> &str {
     if s.is_empty() { "-" } else { s }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `node`: whether the node is in the window, and its CPU %.
+    fn window(node: (bool, Option<f64>), recv_hz: Option<f64>) -> Window {
+        let golden = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../common/orma_proto/golden/"
+        );
+        let line = std::fs::read(format!("{golden}window_line/line.json")).unwrap();
+        let mut w: serde_json::Value = serde_json::from_slice(&line).unwrap();
+        let w = &mut w["snap"];
+        w["window_ns"] = 1_000_000_000.into();
+        let mut one = w["nodes"][0].clone();
+        one["id"] = "n:7:1:aa".into();
+        one["cpu_pct"] = node.1.into();
+        w["nodes"] = if node.0 {
+            serde_json::json!([one])
+        } else {
+            serde_json::json!([])
+        };
+        let mut sub = w["subscriptions"][0].clone();
+        sub["id"] = "s:one".into();
+        sub["recv_hz"] = recv_hz.into();
+        sub["lost"] = serde_json::Value::Null;
+        w["subscriptions"] = serde_json::json!([sub]);
+        serde_json::from_value(w.clone()).unwrap()
+    }
+
+    /// A node that lived 2 of 10 windows at 50% is 50%, not 10%; a window without a value is
+    /// neither 0% nor 0 takes.
+    #[test]
+    fn a_mean_is_over_the_time_with_a_value() {
+        let mut t = Tables::default();
+        for i in 0..10 {
+            let cpu = match i {
+                0 | 1 => (true, Some(50.0)),
+                2 => (true, None),
+                _ => (false, None),
+            };
+            t.window(&window(cpu, (i != 3).then_some(10.0)));
+        }
+        let n = &t.node_cpu["n:7:1:aa"];
+        assert_eq!((n.cpu_ns, n.measured_ns), (1e9, 2_000_000_000));
+        let s = &t.sub_takes["s:one"];
+        assert_eq!((s.taken, s.measured, s.present), (90, 9, 10));
+    }
 }

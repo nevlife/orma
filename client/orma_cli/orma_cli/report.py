@@ -91,6 +91,10 @@ def total(values):
     return None if any(v is None for v in values) else sum(values)
 
 
+def scaled(value, scale):
+    return None if value is None else value * scale
+
+
 def gib(value):
     return None if value is None else value / 2**30
 
@@ -233,8 +237,8 @@ class Recording:
             self.put(f"gpu:{g['index']}:power", g.get("power_w"))
         net = host.get("net", [])
         if net:
-            self.put("host:rx", sum(n.get("rx_bps") or 0 for n in net) * 8 / 1e6)
-            self.put("host:tx", sum(n.get("tx_bps") or 0 for n in net) * 8 / 1e6)
+            self.put("host:rx", scaled(total(n.get("rx_bps") for n in net), 8 / 1e6))
+            self.put("host:tx", scaled(total(n.get("tx_bps") for n in net), 8 / 1e6))
             faults = ("rx_drops", "tx_drops", "rx_errors", "tx_errors")
             self.put("host:net_faults", sum(n[k] for n in net for k in faults))
         udp = host.get("udp")
@@ -344,15 +348,18 @@ def topic_states(rates, live=None):
     if not known:
         return None, False, [], []
     first = next(i for i, (v, up) in enumerate(zip(rates, live)) if v and up)
-    alive = [i for i in range(first, len(rates)) if live[i]]
+    # A window without a rate is not a silent one: it is left out of the judgement.
+    alive = [i for i in range(first, len(rates)) if live[i] and rates[i] is not None]
     periodic = len(known) >= PERIODIC * len(alive)
     median = known[len(known) // 2]
-    states = [-1] * first + [STARTED if i in back else GONE for i in range(first, len(rates))]
+    states = [-1] * first + [
+        STARTED if i in back else -1 if rates[i] is None else GONE for i in range(first, len(rates))
+    ]
     if not periodic:
         for i in alive:
             states[i] = 4 if rates[i] else 5
         return median, False, states, []
-    values = [rates[i] or 0 for i in alive]
+    values = [rates[i] for i in alive]
     mean = sum(values) / len(values)
     span = max(1, min(30, int(3 / mean) + 1)) if mean else 1
     smooth = [
