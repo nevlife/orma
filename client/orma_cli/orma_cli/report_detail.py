@@ -67,6 +67,9 @@ POINT_FIELDS = {
     "rmw_take": ["subscriptions.recv_hz", "subscriptions.hop", "subscriptions.lost"],
     "rmw_publish": ["subscriptions.hop", "subscriptions.wake", "topics.hop"],
     "rmw_publish_ret": ["subscriptions.hop", "subscriptions.wake", "topics.hop"],
+    "cyclone_writer_seq": ["subscriptions.seq_lost"],
+    "dds_endpoint": ["subscriptions.transport_lost"],
+    "dds_sample": ["subscriptions.transport_lost"],
 }
 
 # Fields only some machines or programs have, and what has them.

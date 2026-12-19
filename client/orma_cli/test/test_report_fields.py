@@ -73,6 +73,17 @@ def test_a_field_without_a_value_says_why():
     assert d.why_missing("topics.bw_bps", {"options": {"bandwidth": True}}).startswith("point")
 
 
+def test_a_loss_the_dds_or_the_method_cannot_count_says_which_point():
+    """Cyclone DDS 11 hides its defragmenter; uprobes cannot read Cyclone's writer numbers."""
+    meta = {"options": {"loss": True}, "proto": [1, 21]}
+    d = report_detail.Details()
+    d.missing[("cyclone_writer_seq", "uprobe cannot")] = {7}
+    assert d.why_missing("subscriptions.seq_lost", meta).startswith("point cyclone_writer_seq")
+    d = report_detail.Details()
+    d.missing[("dds_sample", "the loaded library does not have it")] = {7}
+    assert d.why_missing("subscriptions.transport_lost", meta).startswith("point dds_sample")
+
+
 def test_a_long_recording_keeps_a_bounded_sample_and_exact_mean_and_max():
     a = report_detail.Acc()
     for i in range(10_000):

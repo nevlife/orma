@@ -851,6 +851,17 @@ impl Kernel {
                     Scope::All => None,
                     Scope::Pid(p) => Some(p),
                 };
+                let libs = files
+                    .iter()
+                    .filter_map(|k| self.files.get(k))
+                    .map(|f| f.lib);
+                if let Some((point, reason)) = not_read_by_uprobe(*set, libs) {
+                    missing.insert(Missing {
+                        pid,
+                        point,
+                        reason: reason.into(),
+                    });
+                }
                 for key in files {
                     let Some(file) = self.files.get(&key) else {
                         continue;
@@ -1240,9 +1251,34 @@ fn opens(f: &LibFile, key: FileKey) -> bool {
         .is_ok_and(|m| (m.dev(), m.ino()) == key && (m.ctime(), m.ctime_nsec()) == f.changed)
 }
 
+/// A value a set gives with `preload` and `lttng` but not with uprobes, for files with these
+/// libraries. The Cyclone DDS writer sequence number comes from wrapping the serdata functions
+/// `rmw_cyclonedds` hands to libddsc; they are not exported, so no uprobe can find them.
+fn not_read_by_uprobe(
+    set: Set,
+    mut libs: impl Iterator<Item = Lib>,
+) -> Option<(&'static str, &'static str)> {
+    (set == Set::Loss && libs.any(|l| l == Lib::Cyclone)).then_some((
+        "cyclone_writer_seq",
+        "uprobe cannot read the writer sequence numbers of Cyclone DDS samples: \
+         rmw_cyclonedds does not export its serdata functions; seq_lost needs preload or lttng",
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cyclone_process_with_loss_on_misses_the_writer_numbers_under_uprobe() {
+        let cyclone = [Lib::Rcl, Lib::Cyclone, Lib::Ddsc];
+        let (point, reason) = not_read_by_uprobe(Set::Loss, cyclone.into_iter()).unwrap();
+        assert_eq!(point, "cyclone_writer_seq");
+        assert!(reason.contains("preload or lttng"));
+        assert!(not_read_by_uprobe(Set::Hot, cyclone.into_iter()).is_none());
+        let fastdds = [Lib::Rcl, Lib::Fastdds, Lib::Fastrtps];
+        assert!(not_read_by_uprobe(Set::Loss, fastdds.into_iter()).is_none());
+    }
 
     /// ext4 gives a deleted file's inode number to the next file at once, so a library rebuilt in
     /// place can come back under the key ormad already read.
