@@ -246,6 +246,28 @@ def message_size(t):
     return t["bw_bps"] / t["pub_hz"]
 
 
+def segment_warning(w, t):
+    """Why Fast DDS may lose messages of the topic: they are larger than the largest shared memory
+    segment of a publisher's process (design 20.16.5). None without `--bandwidth`, which gives the
+    message size, or without such a publisher."""
+    bytes_, pids = message_size(t), {pid_of(p) for p in t["publishers"]}
+    if bytes_ is None:
+        return None
+    own = [
+        (max(p["fastdds_shm"]["own_bytes"]), p["pid"])
+        for p in w["processes"]
+        if p["pid"] in pids and (p.get("fastdds_shm") or {}).get("own_bytes")
+    ]
+    small = [(segment, pid) for segment, pid in own if segment < bytes_]
+    if not small:
+        return None
+    segment, pid = min(small)
+    return (
+        f"{t['name']}: a message of {bytes_ / 2**20:.2f} MiB does not fit the Fast DDS shared memory"
+        f" segment of process {pid} ({segment / 2**20:.2f} MiB, segment_size)"
+    )
+
+
 def qos_text(profiles):
     """Each different QoS once (design 20.16.3), `-` when orma did not see the endpoints made."""
     texts = [

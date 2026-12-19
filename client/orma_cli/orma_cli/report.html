@@ -367,6 +367,8 @@ function panelRows(t) {
     if (!p.callbacks.length) rows.push({ who: "발행 callback: 기록 없음" });
     p.upstream.forEach(u => rows.push({ name: `입력 ${tag("topic", u.name)} topic Hz`, unit: "Hz", series: [{ values: u.hz }] }));
   });
+  if (t.warning) rows.push({ who: `경고: 메시지가 발행 process의 Fast DDS SHM segment보다 크다. segment_size를 늘리지 않으면 best effort 구독은 메시지를 잃는다.<br>${esc(t.warning)}` });
+  else if (t.size.every(v => v == null)) rows.push({ who: "SHM segment 크기 경고: 메시지 크기가 없어 판단하지 않음 (orma record --bandwidth 필요)" });
   if (t.size.some(v => v != null)) rows.push({ name: "메시지 크기 (bandwidth / topic Hz)", unit: "KiB", series: [{ values: t.size }] });
   rows.push({ head: "2. 구독마다 제대로 받았나" },
     { how: [["수신 topic Hz = 발행 topic Hz", "정상", "#bdbdbd"],
@@ -413,7 +415,7 @@ D.topics.forEach(t => {
   t.publishers.forEach(p => p.callbacks.forEach(c => { c.label = c.name.split(" / ").pop(); }));
   const tr = document.createElement("tr"); tr.className = "row";
   tr.innerHTML = `<td></td><td></td><td class="n"></td><td class="n">${t.median}</td><td class="n">${t.periodic ? t.dips.length : "가끔 발행"}</td><td></td>`;
-  tr.children[0].textContent = t.name; tr.children[1].textContent = t.publishers.map(p => nodeName(p.node)).join(", ") || "기록 없음";
+  tr.children[0].textContent = t.name + (t.warning ? " (경고: SHM segment보다 큰 메시지)" : ""); tr.children[1].textContent = t.publishers.map(p => nodeName(p.node)).join(", ") || "기록 없음";
   tr.children[2].textContent = t.subscribers.length;
   const sp = canvas("spark"); tr.children[5].append(sp);
   let spShown = null;

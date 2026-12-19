@@ -145,6 +145,8 @@ struct Proc {
     rss: Option<procfs::Rss>,
     pss: Option<u64>,
     pss_at: u64,
+    fastdds_shm: Option<orma_proto::msg::FastDdsShm>,
+    fastdds_shm_at: u64,
     gpu_wedged: Option<i32>,
     /// It made a CUDA driver call: only such processes have a CUDA row.
     cuda: bool,

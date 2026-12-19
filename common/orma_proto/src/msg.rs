@@ -533,6 +533,19 @@ types! {
         /// Device memory the process holds, from the GPU driver. Proto 1.8.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub gpu_mem_bytes: Option<u64>,
+        /// Null without Fast DDS in the process, or where orma-collectd may not read its maps.
+        /// Proto 1.20 (design 20.16.5).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub fastdds_shm: Option<FastDdsShm>,
+    }
+
+    /// The Fast DDS shared memory segments a process maps; both empty when it uses none.
+    pub struct FastDdsShm {
+        /// The mapped sizes of the segments it made, which its own messages go through: the
+        /// segment size configured (512 KiB by default) and Fast DDS's tables.
+        pub own_bytes: Vec<u64>,
+        /// The segments of other processes it receives from.
+        pub opened: u32,
     }
 
     /// The process's CUDA driver calls over the window.

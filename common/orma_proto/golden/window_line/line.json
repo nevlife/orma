@@ -30,6 +30,12 @@
         "rss_anon_bytes": 62914560,
         "rss_file_bytes": 25165824,
         "rss_shmem_bytes": 16777216,
+        "fastdds_shm": {
+          "own_bytes": [
+            552960
+          ],
+          "opened": 3
+        },
         "shared_cpu_pct": 4.5,
         "threads": [
           "t:4021:771234:4025"

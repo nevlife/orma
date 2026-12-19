@@ -702,3 +702,13 @@ def test_another_host_through_orma_relay(app, fake):
         widget.deleteLater()
         relay.kill()
         relay.wait()
+
+
+def test_a_message_larger_than_the_segment_warns():
+    from rqt_orma.monitor import message_size
+
+    w = golden("server", "window")
+    w["topics"][0].update(publishers=["n:4021:771234:1"], bw_bps=20e6, pub_hz=10.0)
+    for own, cell in ((552960, ("1.9MiB", "warn")), (4 << 20, "1.9MiB")):
+        w["processes"][0]["fastdds_shm"] = {"own_bytes": [own], "opened": 1}
+        assert message_size(w, w["topics"][0]) == cell

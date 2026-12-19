@@ -60,6 +60,7 @@ colcon build --symlink-install --packages-up-to orma_cli rqt_orma orma_daemon or
 | rmw 호출 | `librmw_implementation.so`의 `rmw_publish`, `rmw_take_with_info`. rmw 종류와 관계없다 | 선택 수집 |
 | DDS 수신 손실 | Fast DDS 2.x(`libfastrtps.so`)와 3.x(`libfastdds.so`)의 `DataReaderImpl::update_sample_lost_status`, `DataReaderHistory::remove_change_sub`. reader와 history의 생성자로 구독에 붙인다. `libddsc.so` 0.10의 `nn_defrag_rsample`(proxy writer가 다 모은 샘플의 sequence number). `ddsi_new_reader`, `ddsi_new_proxy_writer`, `nn_defrag_new`로 토픽에 붙인다 | 선택 수집 |
 | 건너뛴 발행 번호 | `rmw_take_with_info`의 `publication_sequence_number`와 발행자 gid. Fast DDS와 rmw_zenoh | 선택 수집 |
+| Fast DDS SHM | `/proc/<pid>/maps`와 `/proc/<pid>/fd`에서 프로세스가 만든 segment의 크기와 연 segment 수 | |
 | 커널 | `sched_switch`, `sched_wakeup` | |
 | futex 대기 | `sys_enter_futex`/`sys_exit_futex`, `futex_waitv` | 선택 수집 |
 

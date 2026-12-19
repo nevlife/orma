@@ -798,6 +798,10 @@ def print_topic_loss(w, topics, totals):
     heads += ["seq lost", "dds lost", "evicted", "since start seq/dds/evicted"]
     heads += ["publisher qos", "qos"]
     table("subscriptions", heads, rows)
+    for t in by_id.values():
+        warning = view.segment_warning(w, t)
+        if warning:
+            print(f"warning: {warning}")
 
 
 def cmd_topic_watch(args):

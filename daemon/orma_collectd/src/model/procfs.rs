@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use object::read::elf::ElfFile64;
 use object::{Object, elf};
 use orma_common::{RCL_EXECUTOR_ANCHORS, RCL_IPC_CONTRACT, RCLPY_CONTRACT};
-use orma_proto::msg::{DeliveryProbe, ExecutorProbes, PublishAbi, Ros};
+use orma_proto::msg::{DeliveryProbe, ExecutorProbes, FastDdsShm, PublishAbi, Ros};
 
 pub fn proc_path(pid: u32, rest: &str) -> PathBuf {
     PathBuf::from(format!("/proc/{pid}/{rest}"))
@@ -290,6 +290,52 @@ pub fn maps(pid: u32) -> Vec<Mapping> {
         .collect()
 }
 
+/// The Fast DDS segments of a process that maps the library. Fast DDS keeps the lock file
+/// `<segment>_el` open in the process that made the segment, and only there (design 20.16.5).
+pub fn fastdds_shm(pid: u32) -> Option<FastDdsShm> {
+    let maps = maps(pid);
+    let uses =
+        |m: &Mapping| m.path.contains("/libfastrtps.so") || m.path.contains("/libfastdds.so");
+    maps.iter().any(uses).then_some(())?;
+    let open = fs::read_dir(proc_path(pid, "fd")).ok()?;
+    let open = open.filter_map(|e| {
+        fs::read_link(e.ok()?.path())
+            .ok()?
+            .into_os_string()
+            .into_string()
+            .ok()
+    });
+    Some(segments(&maps, &open.collect::<Vec<_>>()))
+}
+
+fn segments(maps: &[Mapping], open: &[String]) -> FastDdsShm {
+    let mut shm = FastDdsShm {
+        own_bytes: Vec::new(),
+        opened: 0,
+    };
+    for m in maps {
+        let Some(name) = m.path.strip_prefix("/dev/shm/") else {
+            continue;
+        };
+        if !fastdds_segment(name) {
+            continue;
+        }
+        if open.iter().any(|o| o.strip_suffix("_el") == Some(&m.path)) {
+            shm.own_bytes.push(m.end - m.start);
+        } else {
+            shm.opened += 1;
+        }
+    }
+    shm
+}
+
+/// `fastdds_<hex id>`, or `fastrtps_<hex id>` before Fast DDS 3: not a port, lock or semaphore.
+pub fn fastdds_segment(name: &str) -> bool {
+    name.strip_prefix("fastdds_")
+        .or_else(|| name.strip_prefix("fastrtps_"))
+        .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 /// A mapped file as the process sees it.
 pub fn read_mapped(pid: u32, path: &str) -> Option<Vec<u8>> {
     fs::read(proc_path(pid, &format!("root{path}"))).ok()
@@ -437,6 +483,33 @@ pub fn ros(pid: u32) -> Option<Ros> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As read from the process of a subscriber with `rmw_fastrtps_cpp` 9.4.11.
+    #[test]
+    fn the_segment_whose_lock_file_is_open_is_the_process_s_own() {
+        let map = |path: &str| Mapping {
+            start: 0x1000,
+            end: 0x1000 + 0x87000,
+            exec: false,
+            offset: 0,
+            path: format!("/dev/shm/{path}"),
+        };
+        let maps = [
+            map("fastdds_69695f360d7a1597"),
+            map("fastdds_b1861cce635de0cd"),
+            map("fastdds_port30161"),
+            map("fastrtps_0123456789abcdef"),
+            map("flux.v6.x"),
+        ];
+        let open = ["fastdds_69695f360d7a1597_el", "fastdds_port30161_el"];
+        let open = open.map(|f| format!("/dev/shm/{f}"));
+        let shm = segments(&maps, &open);
+        assert_eq!((shm.own_bytes, shm.opened), (vec![0x87000], 2));
+        assert!(
+            fastdds_shm(std::process::id()).is_none(),
+            "no Fast DDS here"
+        );
+    }
 
     #[test]
     fn rss_parts_from_status() {

@@ -136,6 +136,7 @@ def test_receive_ratio_counts_connected_windows_and_refuses_unseen_publishers(tm
              "lost": None if late else 2, "hop": None, "deliver": None,
              "seq_lost": None if late else 2, "transport_lost": None if late else 1, "history_evicted": None if late else 1, "qos": [qos]},
         ]  # fmt: skip
+        snap["processes"][0]["fastdds_shm"] = {"own_bytes": [512 if i == 3 else 4096], "opened": 0}
         snap["processes"][0]["pss_bytes"] = (2 << 20) if i >= 2 else None
         snap["host"]["net"] = [
             {"name": "eth0", "rx_bps": 0.0, "tx_bps": 0.0, "rx_pps": 0.0, "tx_pps": 0.0,
@@ -159,6 +160,7 @@ def test_receive_ratio_counts_connected_windows_and_refuses_unseen_publishers(tm
     assert sub["qos"] == "best_effort volatile keep_last 1"
     assert cmd["publishers"][0]["qos"] is None, "an old recording, or not seen made"
     assert cmd["size"] == [2.0] * 5, "20 KiB/s at 10 Hz"
+    assert "process 41" in cmd["warning"], "2 KiB through a segment of 512 B"
     # A subscription taking from a publisher orma does not observe: more takes than publishes.
     per_window, total = report.receive_ratio({i: (0.0, 5.0, True) for i in range(5)}, 5)
     assert per_window == [None] * 5 and total["pct"] is None and total["windows"] == 4

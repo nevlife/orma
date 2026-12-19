@@ -317,6 +317,7 @@ fn process(id: &str, pid: u32) -> Process {
         rss_anon_bytes: None,
         rss_file_bytes: None,
         rss_shmem_bytes: None,
+        fastdds_shm: None,
         shared_cpu_pct: None,
         threads: Vec::new(),
         nodes: Vec::new(),

@@ -113,7 +113,8 @@ HEAD_TIPS = {
     "recv/pub": "Takes over the publishes of the observed publishers in the last window; - when "
     "not connected or when it took more than they sent. Transport loss and queue overflow "
     "together",
-    "msg size": "Bytes per message: bandwidth over pub Hz (bandwidth)",
+    "msg size": "Bytes per message: bandwidth over pub Hz (bandwidth); a warning when it exceeds the "
+    "publisher's Fast DDS shared memory segment",
     "seq lost": "Publication sequence numbers skipped between takes in the last window: lost on "
     "the way or dropped by the history, not told apart (loss; not with Cyclone DDS)",
     "DDS lost": "Samples lost on the way to this reader in the last window, Fast DDS and Cyclone "

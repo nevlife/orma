@@ -23,6 +23,11 @@ const COPY_KINDS: [CopyKind; 4] = [
 const HISTORY: usize = 10;
 const PSS_EVERY_NS: u64 = 5_000_000_000;
 
+/// A participant makes its segment once, when it starts: a process is looked at this often until
+/// it has one, and then every `SEGMENTS_AGAIN_NS`.
+const SEGMENTS_EVERY_NS: u64 = 5_000_000_000;
+const SEGMENTS_AGAIN_NS: u64 = 60_000_000_000;
+
 fn pct(ns: u64, window_ns: u64) -> f64 {
     ns as f64 * 100.0 / window_ns as f64
 }
@@ -142,6 +147,13 @@ impl Model {
                     .and_then(procfs::rollup_pss)
             });
             let p = self.procs.get_mut(&pid).expect("listed");
+            let every = match &p.fastdds_shm {
+                Some(s) if !s.own_bytes.is_empty() => SEGMENTS_AGAIN_NS,
+                _ => SEGMENTS_EVERY_NS,
+            };
+            if p.fastdds_shm_at == 0 || now >= p.fastdds_shm_at + every {
+                (p.fastdds_shm, p.fastdds_shm_at) = (procfs::fastdds_shm(pid), now);
+            }
             p.rss = rss;
             match pss {
                 Some(v) => (p.pss, p.pss_at) = (v, now),
@@ -423,6 +435,7 @@ impl Model {
                 rss_anon_bytes: p.rss.map(|r| r.anon),
                 rss_file_bytes: p.rss.map(|r| r.file),
                 rss_shmem_bytes: p.rss.map(|r| r.shmem),
+                fastdds_shm: p.fastdds_shm.clone(),
                 flux_gpu_wedged: p.gpu_wedged,
                 cuda: (self.gpu && p.cuda && self.hot.contains(pid)).then(|| {
                     let empty = CudaWin::default();

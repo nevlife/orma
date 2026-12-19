@@ -795,6 +795,18 @@ def test_topic_loss_since_the_start(capsys):
     assert " ".join(cells[13].split()) == f"{one} {one}, reliable volatile keep_all"
 
 
+def test_topic_loss_warns_of_a_message_larger_than_the_publishers_segment(capsys):
+    """The largest segment counts, and without a message size there is no warning."""
+    w = json.loads((GOLDEN / "server" / "window.json").read_text())
+    topic, process = w["topics"][0], w["processes"][0]
+    topic["publishers"], topic["pub_hz"] = [f"n:{process['pid']}:0:1"], 10.0
+    process["fastdds_shm"] = {"own_bytes": [552960, 4 << 20], "opened": 0}
+    for bw_bps, warned in ((None, False), (40.0 * 2**20, False), (50.0 * 2**20, True)):
+        topic["bw_bps"] = bw_bps
+        cli.print_topic_loss(w, ["/scan"], {})
+        assert ("warning: /scan: a message of 5.00 MiB" in capsys.readouterr().out) is warned
+
+
 def test_path_names_what_it_did_not_find(fake, env, capsys):
     assert main(["path", "/camera/driver", "/nosuch"]) != 0
     assert "no path from /camera/driver to /nosuch" in capsys.readouterr().err

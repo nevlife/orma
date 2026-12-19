@@ -58,6 +58,7 @@ class Recording:
         # Per subscription, window index to (published, received, usable).
         self.counts = {}
         self.publisher_qos, self.subscription_qos = {}, {}
+        self.segment_warning = {}
 
     def put(self, key, value):
         values = self.series.setdefault(key, [])
@@ -92,6 +93,9 @@ class Recording:
                 owner = p["publisher"]
                 self.publisher_qos[t["id"], norm(owner)] = view.publisher_qos(t, owner)
             self.put(f"hz:{t['id']}", t["pub_hz"])
+            warning = view.segment_warning(w, t)
+            if warning:
+                self.segment_warning[t["id"]] = warning
             size = view.message_size(t)
             self.put(f"size:{t['id']}", None if size is None else size / 2**10)
         topics = {t["id"]: t for t in w["topics"]}
@@ -346,6 +350,7 @@ def page_data(rec, meta):
                 "median": round(median, 1),
                 "hz": rates,
                 "size": rec.get(f"size:{tid}"),
+                "warning": rec.segment_warning.get(tid),
                 "dips": dipped,
                 "states": states,
                 "periodic": periodic,

@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 use orma_proto::msg::{DevShm, Disk, Memory, ShmGroup, Usage};
 
+use crate::model::procfs::fastdds_segment;
+
 /// Block devices that are memory, not disks.
 const NOT_DISKS: [&str; 3] = ["loop", "ram", "zram"];
 /// An eMMC's hardware boot and replay-protected areas, which `/sys/block` lists beside it.
@@ -91,14 +93,9 @@ fn shm_group(name: &str) -> &'static str {
         .map_or("other", |(group, _)| group)
 }
 
-/// A file that holds data, not a port, lock or semaphore: Fast DDS's `<domain>_<hex id>`
-/// segments; for the other groups every file.
+/// A file that holds data; for the groups other than Fast DDS every file.
 fn shm_segment(group: &str, name: &str) -> bool {
-    if group != "fastdds" {
-        return true;
-    }
-    name.split_once('_')
-        .is_some_and(|(_, id)| !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit()))
+    group != "fastdds" || fastdds_segment(name)
 }
 
 /// Name, size and allocated size of each regular file, the first `DEV_SHM_MAX_FILES`.

@@ -241,6 +241,11 @@ def idle_interfaces(w):
     return "idle: " + (", ".join(idle) or "-")
 
 
+def message_size(w, t):
+    text = size(view.message_size(t))
+    return (text, "warn") if view.segment_warning(w, t) else text
+
+
 class HostView(QWidget):
     """The window's host, whichever host that is: nothing here reads this computer."""
 
@@ -426,7 +431,7 @@ class MonitorView(QTabWidget):
                     t["id"],
                     [t["name"], t["transport"], num(t["pub_hz"]), num(t["expected_hz"])]
                     + ["-" if t["bw_bps"] is None else size(t["bw_bps"]) + "/s"]
-                    + [size(view.message_size(t))]
+                    + [message_size(w, t)]
                     + [warn_if(t["drops"]["publish"]), warn_if(t["drops"]["record"])]
                     + [warn_if(t["drops"]["ambiguous"])]
                     + self.since.lat(t["id"], "hop", t["hop"])
