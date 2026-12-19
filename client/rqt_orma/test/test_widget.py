@@ -544,6 +544,15 @@ def test_new_tabs(app):
         ["fastdds", "5", "2.6MiB", "1.3MiB", "512.2KiB .. 2.0MiB"],
         ["orma", "1", "2.0KiB", "4.0KiB", "2.0KiB .. 2.0KiB"],
     ]
+    assert readout_texts(monitor.host.others) == []
+    w["other_processes"] = {
+        "named": [{"pid": 900, "comm": "chrome", "cpu_pct": 100.0, "rss_bytes": 1 << 30}],
+        "rest_count": 3, "rest_cpu_pct": None, "rest_rss_bytes": 1 << 20, "unattributed_cpu_pct": None,
+    }  # fmt: skip
+    monitor.show_window(w)
+    rows = readout_texts(monitor.host.others)
+    assert rows[1:] == [["chrome (900)", "100.0%, 1.0GiB"], ["rest (3)", "-, 1.0MiB"]]
+    assert rows[0][0] == "CPU by process" and "rest (3) -" in rows[0][1]
     assert table_texts(monitor.spans)[0][:4] == ["preprocess", "-", "sub(/scan)", "/camera/driver"]
     assert table_texts(monitor.chains) == [
         ["perception", "lineage", "10", "20.0ms", "20.0ms", "31.0ms", "31.0ms", "/tracks:31.0ms", "0"]

@@ -194,6 +194,23 @@ def system_rows(w):
     return rows
 
 
+def other_rows(w):
+    """The host's CPU by who used it, then the processes orma does not observe (design 20.17.1)."""
+    split = cli.split_line(w)
+    rows = [("split", ["CPU by process", split.removeprefix("cpu by process: ")])] if split else []
+    for r in cli.other_rows(w):
+        rows.append(
+            (
+                f"{r[0]}:{r[1]}",
+                [
+                    f"{r[1]} ({r[0]})" if r[0] != "-" else r[1],
+                    f"{r[2]}{'' if r[2] == '-' else '%'}, {r[3]}",
+                ],
+            )
+        )
+    return rows
+
+
 def cpu_rows(w):
     host = cli.host_of(w)
     busy = (host.get("usage") or {}).get("cpus", [])
@@ -265,6 +282,9 @@ class HostView(QWidget):
         heads = [("interface", "tailscale0"), ("rx", "000.0MiB/s"), ("tx", "000.0MiB/s")]
         heads += [("rx pps", "00000.0"), ("tx pps", "00000.0"), ("drops+errors", "000000")]
         self.net = Readout("Network", heads)
+        self.others = Readout(
+            "Other processes", [("process", "gnome-shell (12345)"), ("", "000.0%, 000.0MiB")]
+        )
         self.idle = QLabel()
         self.idle.setWordWrap(True)
         self.net.grid.addWidget(self.idle, 100, 0, 1, len(heads))
@@ -275,7 +295,8 @@ class HostView(QWidget):
         layout.addWidget(self.disks, 1, 0, 1, 2)
         layout.addWidget(self.net, 2, 0, 1, 2)
         layout.addWidget(self.shm, 3, 0, 1, 2)
-        layout.setRowStretch(4, 1)
+        layout.addWidget(self.others, 4, 0, 1, 2)
+        layout.setRowStretch(5, 1)
         layout.setColumnStretch(3, 1)
 
     def show_window(self, w):
@@ -285,6 +306,7 @@ class HostView(QWidget):
         self.thermal.set_rows(thermal_rows(w))
         self.net.set_rows(net_rows(w))
         self.shm.set_rows(shm_rows(w))
+        self.others.set_rows(other_rows(w))
         self.idle.setText(idle_interfaces(w))
 
 

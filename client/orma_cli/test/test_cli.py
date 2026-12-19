@@ -517,6 +517,27 @@ def test_the_machine_usage():
     assert rows[5:8] == [["disks"], ["disk", "read", "write"], ["nvme0n1", "4.0KiB/s", "1.0MiB/s"]]
 
 
+def test_the_host_cpu_by_process_and_the_other_processes():
+    w = window_1_8()
+    w["host"]["usage"] = json.loads((GOLDEN / "server" / "host.json").read_text())["usage"]
+    w["processes"] = [{"pid": 1, "cpu_pct": 50.0}]
+    w["other_processes"] = {
+        "named": [{"pid": 900, "comm": "chrome", "cpu_pct": 100.0, "rss_bytes": 1 << 30}],
+        "rest_count": 300, "rest_cpu_pct": 30.0, "rest_rss_bytes": 5 << 30,
+        "unattributed_cpu_pct": 7.5,
+    }  # fmt: skip
+    rows = printed(cli.print_host, w)
+    want = "cpu by process: observed 50.0%, other named 100.0%, rest (300) 30.0%, unattributed 7.5% of 187.5%"
+    assert rows[3] == want.split()
+    i = rows.index(["other", "processes"])
+    assert rows[i + 2 : i + 4] == [
+        ["900", "chrome", "100.0", "1.0GiB"],
+        ["-", "rest", "(300)", "30.0", "5.0GiB"],
+    ]
+    w["processes"][0]["cpu_pct"] = None
+    assert printed(cli.print_host, w)[3][3:5] == ["observed", "-,"], "a missing value is not 0"
+
+
 def test_shared_memory_by_owner():
     w = window_1_8()
     w["host"]["usage"] = json.loads((GOLDEN / "server" / "window_jetson.json").read_text())["host"][

@@ -348,6 +348,39 @@ def cpu_use_line(w):
     return f"cpu use: {u['cpu_pct']:.1f}% of {len(u['cpus']) * 100}%"
 
 
+def split_line(w):
+    """The host's CPU by who used it (design 20.17.1): a missing part leaves the line without it."""
+    o, u = w.get("other_processes"), host_of(w).get("usage")
+    if o is None or u is None or u["cpu_pct"] is None:
+        return None
+
+    def total(values):
+        values = list(values)
+        return None if None in values else sum(values)
+
+    parts = [
+        ("observed", total(p["cpu_pct"] for p in w["processes"])),
+        ("other named", total(p["cpu_pct"] for p in o["named"])),
+        (f"rest ({o['rest_count']})", o["rest_cpu_pct"]),
+        ("unattributed", o["unattributed_cpu_pct"]),
+    ]
+    text = ", ".join(f"{k} {'-' if v is None else f'{v:.1f}%'}" for k, v in parts)
+    return f"cpu by process: {text} of {u['cpu_pct']:.1f}%"
+
+
+OTHER_HEADS = ["pid", "comm", "cpu%", "rss"]
+
+
+def other_rows(w):
+    o = w.get("other_processes")
+    if o is None:
+        return []
+    rows = [[p["pid"], p["comm"], num(p["cpu_pct"]), size(p["rss_bytes"])] for p in o["named"]]
+    return rows + [
+        ["-", f"rest ({o['rest_count']})", num(o["rest_cpu_pct"]), size(o["rest_rss_bytes"])]
+    ]
+
+
 def memory_line(w):
     m = (host_of(w).get("usage") or {}).get("memory")
     if m is None:
@@ -400,10 +433,14 @@ def print_host(w):
     print(cpu_line(w))
     print(memory_bus_line(w))
     print(cpu_use_line(w))
+    split = split_line(w)
+    if split:
+        print(split)
     print(memory_line(w))
     print(shm_line(w))
     table("shm", SHM_HEADS, shm_rows(w))
     table("disks", DISK_HEADS, disk_rows(w))
+    table("other processes", OTHER_HEADS, other_rows(w))
     table("thermal", THERMAL_HEADS, thermal_rows(w))
     table("throttle", THROTTLE_HEADS, throttle_rows(w))
     table("net", NET_HEADS, net_rows(w))
