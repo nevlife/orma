@@ -23,8 +23,52 @@ BURST = 1.5  # a subscriber taking this many times the published rate takes a ba
 NONE, NORMAL, FEWER, BEHIND, BURSTING, DROPPED = -1, 0, 1, 2, 3, 4
 
 
-def norm(entity):
-    return START.sub(lambda m: f"{m.group(1)}:{m.group(2)}:0:", entity)
+class Lineages:
+    """Which processes of a recording are one program restarted (design 20.17.5). A process is
+    `pid` and its start: a pid used again is another process. Processes of one `comm` and the
+    same node names, or of one `comm` and no node, are one program when their lives follow one
+    another; if two of them ever live at once, none of that group is merged."""
+
+    def __init__(self):
+        self.instances = {}  # (pid, start) -> [comm, node names, first window, last alive window]
+        self.key = {}  # (pid, start) -> the key its entities go under
+
+    def add(self, i, w):
+        names = {}
+        for n in w["nodes"]:
+            m = START.match(n["id"])
+            if m:
+                names.setdefault((int(m.group(2)), int(m.group(3))), set()).add(n["fqn"])
+        for p in w["processes"]:
+            k = (p["pid"], int(p["id"].split(":")[2]))
+            row = self.instances.setdefault(k, [p["comm"], set(), i, i])
+            row[1] |= names.get(k, set())
+            if not p.get("exited"):
+                row[3] = i
+
+    def settle(self):
+        groups = {}
+        for k, (comm, nodes, first, last) in self.instances.items():
+            groups.setdefault((comm, frozenset(nodes)), []).append((first, last, k))
+        for n, members in enumerate(groups.values()):
+            members.sort()
+            alone = all(a[1] < b[0] for a, b in zip(members, members[1:]))
+            for _, _, k in members:
+                self.key[k] = f"L{n}" if alone and len(members) > 1 else f"{k[0]}.{k[1]}"
+
+    def restarts(self):
+        """Per merged key, its processes in order: pid, first and last alive window."""
+        out = {}
+        for k, key in self.key.items():
+            if key.startswith("L"):
+                _, _, first, last = self.instances[k]
+                out.setdefault(key, []).append([k[0], first, last])
+        return {key: sorted(v, key=lambda x: x[1]) for key, v in out.items()}
+
+
+def key_of(entity):
+    """The process key in an id `canon` made."""
+    return entity.split(":")[1]
 
 
 def windows(path):
@@ -54,7 +98,9 @@ def gib(value):
 class Recording:
     """Per window, the values the page draws, and the names and links between entities."""
 
-    def __init__(self):
+    def __init__(self, lineages=None):
+        self.lineages = lineages or Lineages()
+        self.pids = {}  # process key -> its pids in order
         self.t0 = None
         self.t = []
         self.series = {}
@@ -84,36 +130,63 @@ class Recording:
         values = self.series.get(key, [])
         return values + [None] * (len(self.t) - len(values))
 
+    def canon(self, entity, names):
+        """`kind:<process key>:<rest>`. Under a restarted program's key, a node goes by its name
+        and a callback by its label, as their handles change with each start."""
+        m = START.match(entity)
+        if not m:
+            return entity
+        k = (int(m.group(2)), int(m.group(3)))
+        key = self.lineages.key.get(k, f"{k[0]}.{k[1]}")
+        rest = entity[m.end() :]
+        if key.startswith("L") and entity in names:
+            rest = names[entity]
+        return f"{m.group(1)}:{key}:{rest}"
+
     def add(self, w):
         self.t0 = w["t_mono_ns"] if self.t0 is None else self.t0
+        labels = view.callback_labels(w)
+        names = {n["id"]: n["fqn"] for n in w["nodes"]} | labels
+
+        def norm(entity):
+            return self.canon(entity, names)
+
         self.t.append(round((w["t_mono_ns"] - self.t0) / 1e9, 1))
         self.details.add(w)
         self._host(w)
         self._machine(w)
         for p in w["processes"]:
-            self.comm[p["pid"]] = p["comm"]
-            self.put(f"cpu:{p['pid']}", p["cpu_pct"])
+            key = key_of(norm(p["id"] + ":"))
+            self.comm[key] = p["comm"]
+            pids = self.pids.setdefault(key, [])
+            if p["pid"] not in pids:
+                pids.append(p["pid"])
+            self.put(f"cpu:{key}", p["cpu_pct"])
             rss = p["rss_bytes"]
-            self.put(f"rss:{p['pid']}", None if rss is None else rss / 2**20)
+            self.put(f"rss:{key}", None if rss is None else rss / 2**20)
             if p.get("pss_bytes") is not None:
-                self.pss.add(p["pid"])
-                self.put(f"pss:{p['pid']}", p["pss_bytes"] / 2**20)
+                self.pss.add(key)
+                self.put(f"pss:{key}", p["pss_bytes"] / 2**20)
         for n in w["nodes"]:
             node = norm(n["id"])
-            self.node[node], self.node_pid[node] = n["fqn"], n["pid"]
+            self.node[node], self.node_pid[node] = n["fqn"], key_of(node)
             self.put(f"ncpu:{node}", n.get("cpu_pct"))
         alive = {p["pid"] for p in w["processes"] if not p.get("exited")}
         for t in w["topics"]:
             if view.INFRA_TOPICS.fullmatch(t["name"]):
                 continue
             self.topic[t["id"]] = t["name"]
-            self.publishers.setdefault(t["id"], set()).update(norm(p) for p in t["publishers"])
+            pubs = t["publishers"]
+            seen = bool(self.publishers.get(t["id"]))
+            # No publisher listed: gone if orma saw one before, else one orma does not observe.
+            self.put(
+                f"live:{t['id']}", any(view.pid_of(p) in alive for p in pubs) or not (pubs or seen)
+            )
+            self.publishers.setdefault(t["id"], set()).update(norm(p) for p in pubs)
             for p in t.get("publisher_qos", []):
                 owner = p["publisher"]
                 self.publisher_qos[t["id"], norm(owner)] = view.publisher_qos(t, owner)
             self.put(f"hz:{t['id']}", t["pub_hz"])
-            pubs = t["publishers"]  # none listed: publishers orma does not see, taken as alive
-            self.put(f"live:{t['id']}", not pubs or any(view.pid_of(p) in alive for p in pubs))
             warning = view.segment_warning(w, t)
             if warning:
                 self.segment_warning[t["id"]] = warning
@@ -136,7 +209,6 @@ class Recording:
             self.put(f"lost:{key}", s["lost"])
             self.put(f"hop:{key}", ms(s["hop"]))
             self.put(f"take:{key}", ms(s.get("deliver")))
-        labels = view.callback_labels(w)
         for c in w["callbacks"]:
             cid = norm(c["id"])
             node = norm(c["node"]) if c["node"] else None
@@ -204,28 +276,30 @@ class Recording:
                 o[1].append(p["cpu_pct"])
             o[2] = max(o[2], p["rss_bytes"])
 
-    def process(self, pid):
-        """`comm (pid)`, then its first node: an interpreter's comm (python3) names no program."""
-        nodes = sorted(self.node[n] for n, p in self.node_pid.items() if p == pid)
+    def process(self, key):
+        """`comm (pid)`, then its first node: an interpreter's comm (python3) names no program.
+        A restarted program lists its pids."""
+        nodes = sorted({self.node[n] for n, p in self.node_pid.items() if p == key})
         nodes = [n for n in nodes if not HELPER_NODE.match(n)] or nodes
         node = (
             f" {nodes[0].lstrip('/')}" + (f" +{len(nodes) - 1}" if len(nodes) > 1 else "")
             if nodes
             else ""
         )
-        return f"{self.comm.get(pid, '?')} ({pid}){node}"
+        pids = ", ".join(map(str, self.pids.get(key, [key.split(".")[0]])))
+        return f"{self.comm.get(key, '?')} ({pids}){node}"
 
     def owner(self, entity):
         if entity in self.node:
             return self.node[entity]
-        return f"{self.process(view.pid_of(entity))} unlinked"
+        return f"{self.process(key_of(entity))} unlinked"
 
     def pid(self, node):
-        return self.node_pid.get(node, view.pid_of(node))
+        return self.node_pid.get(node, key_of(node))
 
     def callback_name(self, cid):
         node, _, _, label = self.callbacks[cid]
-        return f"{self.owner(node) if node else self.process(view.pid_of(cid))} / {label}"
+        return f"{self.owner(node) if node else self.process(key_of(cid))} / {label}"
 
     def publishing(self, topic, node):
         """The callbacks of `node` that publish `topic`: the subscriptions whose input flows to
@@ -243,17 +317,22 @@ class Recording:
 
 
 GONE = 6  # no publisher of the topic was alive in the window
+STARTED = 7  # a publisher came back partway into the window: not judged
 
 
 def topic_states(rates, live=None):
     """Per window: -1 before the first publish, 0 normal, 1 under 90%, 2 under half, 3 none of
-    the topic's usual rate; 4 published, 5 silent for an event topic; 6 no publisher alive.
+    the topic's usual rate; 4 published, 5 silent for an event topic; 6 no publisher alive; 7 a
+    publisher came back partway into the window.
     A topic slower than a few per second is judged on the mean over several windows, as one
     second holds one message or none. The usual rate comes from windows with a live publisher
     only, so a publisher that exits makes no dip and does not make the topic occasional.
     Returns the median the states compare against, whether the topic is periodic, the states
     and the dip windows."""
     live = live or [True] * len(rates)
+    # A window a publisher came back in holds only part of its publishes.
+    back = {i for i in range(1, len(live)) if live[i] and not live[i - 1]}
+    live = [up and i not in back for i, up in enumerate(live)]
     known = sorted(v for v, up in zip(rates, live) if v and up)
     if not known:
         return None, False, [], []
@@ -261,7 +340,7 @@ def topic_states(rates, live=None):
     alive = [i for i in range(first, len(rates)) if live[i]]
     periodic = len(known) >= PERIODIC * len(alive)
     median = known[len(known) // 2]
-    states = [-1] * first + [GONE] * (len(rates) - first)
+    states = [-1] * first + [STARTED if i in back else GONE for i in range(first, len(rates))]
     if not periodic:
         for i in alive:
             states[i] = 4 if rates[i] else 5
@@ -305,9 +384,16 @@ def verdicts(published, received, lost, usual):
 
 
 def build(directory):
-    rec = Recording()
-    lines = windows(os.path.join(directory, "windows.jsonl"))
+    path = os.path.join(directory, "windows.jsonl")
+    lineages = Lineages()
+    lines = windows(path)
     next(lines, None)  # the first window holds what piled up before the recording
+    for i, w in enumerate(lines):
+        lineages.add(i, w)
+    lineages.settle()
+    rec = Recording(lineages)
+    lines = windows(path)
+    next(lines, None)
     for i, w in enumerate(lines):
         rec.add(w)
         if i % 100 == 0:
@@ -444,9 +530,14 @@ def page_data(rec, meta, lines=None):
             "rss": rec.get(f"rss:{p}"),
             "mem": rec.get(f"pss:{p}" if p in rec.pss else f"rss:{p}"),
             "mem_kind": "PSS" if p in rec.pss else "RSS",
-            "nodes": sorted(rec.node[n] for n, pid in rec.node_pid.items() if pid == p),
+            "nodes": sorted({rec.node[n] for n, pid in rec.node_pid.items() if pid == p}),
         }
         for p in pids
+    ]
+    restarts = [
+        {"name": rec.process(key), "runs": [[pid, rec.t[a], rec.t[b]] for pid, a, b in runs]}
+        for key, runs in rec.lineages.restarts().items()
+        if key in rec.comm
     ]
     topics = []
     for tid, name in rec.topic.items():
@@ -498,7 +589,7 @@ def page_data(rec, meta, lines=None):
             "details": rec.details.page(meta), "probes_missing": rec.details.probes_missing(meta),
             "options": [[o, bool(options.get(o)), f] for o, f in report_detail.OPTION_FIELDS.items()],
             "not_in_report": sorted(report_detail.NOT_IN_REPORT.items()),
-            "leaves_out": LEAVES_OUT, "event_lines": lines}  # fmt: skip
+            "leaves_out": LEAVES_OUT, "event_lines": lines, "restarts": restarts}  # fmt: skip
 
 
 def info(meta):

@@ -13,7 +13,7 @@ def window(t_ns, rate, cpu):
         "snap": {
             "t_mono_ns": t_ns,
             "window_ns": 1_000_000_000,
-            "processes": [{"pid": 41, "comm": "planner", "cpu_pct": cpu, "rss_bytes": 1 << 20}],
+            "processes": [{"id": "p:41:777", "pid": 41, "comm": "planner", "cpu_pct": cpu, "rss_bytes": 1 << 20}],
             "nodes": [{"id": "n:41:777:aa", "fqn": "/planner", "pid": 41}],
             "topics": [
                 {"id": "topic:ros:/cmd", "name": "/cmd", "pub_hz": rate, "publishers": ["n:41:777:aa"]},
@@ -237,6 +237,8 @@ def test_a_publisher_that_exits_makes_no_dip_and_keeps_the_topic_periodic():
     median, periodic, states, dips = report.topic_states(rates, live)
     assert (median, periodic, dips) == (10.0, True, [])
     assert states[6:] == [report.GONE] * 10
+    back = report.topic_states(rates + [4.0, 10.0], live + [True, True])
+    assert back[2][16:] == [report.STARTED, 0] and back[3] == []
     # Without knowing the publisher left, the same rates read as an occasional topic.
     assert report.topic_states(rates)[1] is False
 
@@ -247,3 +249,76 @@ def test_a_subscription_is_not_judged_in_its_first_window():
     assert report.verdicts(published, received, [0, 0, 0, 0], 10.0) == [
         report.NONE, report.NONE, report.NORMAL, report.NORMAL,
     ]  # fmt: skip
+
+
+def proc_window(t_ns, procs):
+    """A window with `procs`: (pid, start, comm, node name or None, exited)."""
+    w = window(t_ns, 10.0, 20.0)
+    snap = w["snap"]
+    snap["processes"] = [
+        {"id": f"p:{pid}:{start}", "pid": pid, "comm": comm, "cpu_pct": 10.0, "rss_bytes": 1 << 20,
+         "exited": exited}
+        for pid, start, comm, _, exited in procs
+    ]  # fmt: skip
+    snap["nodes"] = [
+        {"id": f"n:{pid}:{start}:{pid:x}", "fqn": fqn, "pid": pid}
+        for pid, start, _, fqn, _ in procs
+        if fqn
+    ]
+    snap["topics"], snap["subscriptions"], snap["callbacks"], snap["flows"] = [], [], [], []
+    return w
+
+
+def test_a_restarted_node_is_one_row_and_a_reused_pid_or_a_twin_is_not(tmp_path):
+    meta = {
+        "options": {"name": "run1", "method": "auto", "kind": "windows"},
+        "host": {"hostname": "h", "arch": "aarch64", "cpus": 2, "kernel": "6.8"},
+        "started": {"mono_ns": 0, "real_ns": 0}, "ended": {"mono_ns": 7_000_000_000},
+        "end_reason": "user_stop", "counts": {}, "probes_missing": [],
+    }  # fmt: skip
+    (tmp_path / "meta.json").write_text(json.dumps(meta))
+    plan = [
+        [],  # left out: what piled up before
+        [(10, 1, "cam", "/cam", False), (30, 5, "worker", "/w", False), (31, 6, "worker", "/w", False)],
+        [(10, 1, "cam", "/cam", True), (30, 5, "worker", "/w", False), (31, 6, "worker", "/w", False)],
+        [(20, 2, "cam", "/cam", False), (40, 7, "tool", None, False)],
+        [(20, 2, "cam", "/cam", False), (40, 7, "tool", None, True)],
+        [(20, 2, "cam", "/cam", False), (40, 9, "other", None, False)],
+    ]  # fmt: skip
+    lines = [proc_window(i * 1_000_000_000, procs) for i, procs in enumerate(plan)]
+    (tmp_path / "windows.jsonl").write_text("".join(json.dumps(w) + "\n" for w in lines))
+    out = tmp_path / "report.html"
+    report.write(str(tmp_path), str(out))
+    data = json.loads(re.search(r"const D = (\{.*?\});\n", out.read_text(), re.S).group(1))
+    names = sorted(p["name"] for p in data["processes"])
+    assert "cam (10, 20) cam" in names, names
+    cam = next(p for p in data["processes"] if p["name"] == "cam (10, 20) cam")
+    assert cam["cpu"] == [10.0, 10.0, 10.0, 10.0, 10.0]
+    # Two workers lived at once: not merged. Pid 40 used again by another program: two rows.
+    assert {"worker (30) w", "worker (31) w", "tool (40)", "other (40)"} <= set(names)
+    assert data["restarts"] == [
+        {"name": "cam (10, 20) cam", "runs": [[10, 0.0, 0.0], [20, 2.0, 4.0]]}
+    ]
+
+
+def test_a_topic_whose_publisher_left_the_window_list_is_gone_not_silent(tmp_path):
+    meta = {
+        "options": {"name": "run1", "method": "auto", "kind": "windows"},
+        "host": {"hostname": "h", "arch": "aarch64", "cpus": 2, "kernel": "6.8"},
+        "started": {"mono_ns": 0, "real_ns": 0}, "ended": {"mono_ns": 7_000_000_000},
+        "end_reason": "user_stop", "counts": {}, "probes_missing": [],
+    }  # fmt: skip
+    (tmp_path / "meta.json").write_text(json.dumps(meta))
+    lines = [window(i * 1_000_000_000, 10.0, 20.0) for i in range(7)]
+    for w in lines[5:]:  # the publisher's process ended and left the lists
+        w["snap"]["processes"], w["snap"]["nodes"] = [], []
+        cmd = w["snap"]["topics"][0]
+        cmd["pub_hz"], cmd["publishers"] = 0.0, []
+    (tmp_path / "windows.jsonl").write_text("".join(json.dumps(w) + "\n" for w in lines))
+    out = tmp_path / "report.html"
+    report.write(str(tmp_path), str(out))
+    data = json.loads(re.search(r"const D = (\{.*?\});\n", out.read_text(), re.S).group(1))
+    cmd = next(t for t in data["topics"] if t["name"] == "/cmd")
+    scan = next(t for t in data["topics"] if t["name"] == "/scan")
+    assert cmd["states"][-2:] == [report.GONE, report.GONE] and cmd["dips"] == []
+    assert report.GONE not in scan["states"], "a publisher orma never saw is not gone"
