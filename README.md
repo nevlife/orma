@@ -202,7 +202,7 @@ provider는 셋이다.
 - `orma`: ROS 함수와 tracepoint 없는 rcl, rclcpp 함수의 orma 이벤트 전부, span(`span_begin`, `span_end`).
   - CUDA driver 호출(`cuda_call`), DDS write(`dds_write`), rmw 호출(`rmw_call`), Fast DDS 손실(`dds_loss`), Cyclone DDS가 다 모은 샘플(`dds_sample`), take한 메시지의 발행 번호(`rmw_take_seq`)는 클라이언트가 활성화한 경우에만 발생시킨다. Fast DDS reader 생성(`dds_reader`)과 Cyclone DDS reader, proxy writer 생성(`dds_endpoint`), endpoint의 QoS(`rmw_qos`)는 init 이벤트처럼 늘 발생시킨다.
   - 페이로드는 64-bit word(`p`)와 문자열(`s0`, `s1`)이다.
-  - `orma:missing`은 원래 함수를 찾지 못한 수집 지점을 알린다.
+  - `orma:missing`은 원래 함수를 찾지 못했거나 불러온 라이브러리에 없는 수집 지점을 알린다.
 - `flux`: trace contract 3의 `flux_trace_*` 함수마다 이벤트 하나. 함수 인자가 필드가 된다.
 - `ros2`: `libtracetools.so`에 LTTng가 없는 Humble에서만 사용한다. tracetools 4.1 형식이라 ros2_tracing 도구로 읽기 가능하다.
 

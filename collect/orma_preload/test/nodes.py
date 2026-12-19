@@ -76,6 +76,7 @@ class Dump:
             elif f[0] == "H":
                 self.threads_overflow = int(f[1])
                 self.missing = [int(x, 16) for x in f[2:6]]
+                self.absent = [int(x, 16) for x in f[6:10]]
         self.ev = ev
 
     def get(self, name, fmt, strings=0):
@@ -105,7 +106,8 @@ def main():
             env["PYTHONPATH"] = f"{auto}:{env.get('PYTHONPATH', '')}"
     else:
         cmd = [node]
-    # Cyclone DDS 11 hides what the loss points catch (design 20.16.1): they are marked missing.
+    # Cyclone DDS 11 hides what the loss points catch (design 20.16.1): they are marked missing,
+    # and absent from the library (20.16.10).
     cyclone11 = int(env.get("ORMA_CYCLONE_MAJOR", "0")) >= 11
     peer = None
     if cyclone11:
@@ -131,8 +133,8 @@ def main():
 
     check(counts == WANT[kind], f"node counts {counts}")
     check(
-        d.threads_overflow == 0 and d.missing == missing,
-        f"header {d.threads_overflow} {d.missing}, not {missing}",
+        d.threads_overflow == 0 and d.missing == missing and d.absent == missing,
+        f"header {d.threads_overflow} {d.missing} {d.absent}, not {missing} twice",
     )
     check(not +d.overflow, f"overflow {dict(d.overflow)}")
 

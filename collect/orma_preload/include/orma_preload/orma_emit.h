@@ -103,6 +103,8 @@ void orma_emit_span_end(const orma_ev_span * ev);
 
 // The intercept point of `event` found no original function (orma_shm_header.missing).
 void orma_backend_missing(uint16_t event);
+// The loaded library does not have the point of `event` (orma_shm_header.absent and missing).
+void orma_backend_absent(uint16_t event);
 
 // malloc attribution (design 15.3): whether it is on, and one allocation or release of `bytes`.
 bool orma_backend_malloc_on(void);

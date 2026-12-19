@@ -6,7 +6,7 @@
 //
 // Lines: A once armed, R slot tid event flags t_mono_ns body-hex, T slot gen tid kind src entry key
 // count sum max, S slot gen tid state table_overflow depth_overflow ring_drops, and last H
-// threads_overflow missing0 missing1 missing2 missing3.
+// threads_overflow missing0 missing1 missing2 missing3 absent0 absent1 absent2 absent3.
 #define _GNU_SOURCE
 #include "orma_preload/orma_events.h"
 #include "orma_preload/orma_shm.h"
@@ -134,8 +134,11 @@ int main(int argc, char ** argv)
     }
   }
   printf(
-    "H %llu %llx %llx %llx %llx\n", (unsigned long long)header->threads_overflow,
-    (unsigned long long)header->missing[0], (unsigned long long)header->missing[1],
-    (unsigned long long)header->missing[2], (unsigned long long)header->missing[3]);
+    "H %llu %llx %llx %llx %llx %llx %llx %llx %llx\n",
+    (unsigned long long)header->threads_overflow, (unsigned long long)header->missing[0],
+    (unsigned long long)header->missing[1], (unsigned long long)header->missing[2],
+    (unsigned long long)header->missing[3], (unsigned long long)header->absent[0],
+    (unsigned long long)header->absent[1], (unsigned long long)header->absent[2],
+    (unsigned long long)header->absent[3]);
   return 0;
 }

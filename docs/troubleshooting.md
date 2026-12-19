@@ -120,6 +120,7 @@
 - `bpf_jit_enable`, `bpf_jit_harden`: `fail`이면 interpreter(0)나 constant blinding(2)이 활성화되어 있어 측정한 비용이 맞지 않는다.
 - `perf_event_paranoid`, `kptr_restrict`, `unprivileged_bpf_disabled`, `BTF`: 값만 출력한다. ormad는 capability로 동작하고 BTF를 사용하지 않는다.
 - `proc hidepid`: `unknown`이면 hidepid가 활성화되어 있고, orma-collectd는 자기 사용자의 프로세스만 본다.
+- `intercept <entity>`: preload 가로채기 지점이 원래 함수를 찾았는지 검사한다. `fail`(`no original function`)이면 있는 함수를 가로채지 못했다. `unknown`(`not in the loaded library`)이면 불러온 라이브러리에 그 지점이 없다. Cyclone DDS 11의 `dds_endpoint`, `dds_sample`이 그렇고, 그 구독의 Cyclone 전송 손실은 세지 않는다.
 - `preload pid N`: `fail`이면 `LD_PRELOAD`가 orma 라이브러리를 가리키는데 로드되지 않았다. `AT_SECURE`가 1이면 secure-exec(setuid, file capability, LSM 전환)가 이유다.
 - `time namespace pid N`: `fail`이면 다른 time namespace이고 monotonic offset이 0이 아니다. 그 프로세스의 `preload`, `lttng` 레코드 시각이 그만큼 어긋난다.
 - `rcl_wait returns pid N`: `fail`이면 한 스레드의 진입과 반환 수가 2 이상 다르다. uretprobe가 반환을 놓쳤다.

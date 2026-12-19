@@ -564,6 +564,62 @@ fn exited_slots_are_freed_and_dead_files_removed() {
 }
 
 #[test]
+fn a_point_the_library_does_not_have_is_unknown_not_a_failure() {
+    let dir = scratch("absent");
+    let shm = writer(&dir);
+    shm.set_absent(ORMA_EV_DDS_SAMPLE);
+    let server = Server::start(&dir, config(&dir));
+    let mut c = server.client("orma");
+    c.request(ClientOp::Subscribe {
+        streams: vec![Stream::Window],
+    })
+    .unwrap();
+    let w = c.until(|m| {
+        matches!(m, ServerMessage::Window(w)
+            if w.agent.probes_missing.iter().any(|p| p.point == "dds_sample"))
+    });
+    let ServerMessage::Window(w) = w else {
+        unreachable!()
+    };
+    let p = w
+        .agent
+        .probes_missing
+        .iter()
+        .find(|p| p.point == "dds_sample")
+        .unwrap();
+    assert!(p.reason.contains("does not have"), "{}", p.reason);
+
+    let check = |c: &mut Client| {
+        let Ok(ReplyBody::Selfcheck { checks }) =
+            c.request(ClientOp::Selfcheck { duration_s: 0.0 })
+        else {
+            panic!()
+        };
+        checks
+            .into_iter()
+            .find(|k| k.item == format!("intercept {}", entity()))
+            .unwrap()
+    };
+    let intercept = check(&mut c);
+    assert_eq!(
+        intercept.status,
+        CheckStatus::Unknown,
+        "{}",
+        intercept.detail
+    );
+    assert!(intercept.detail.contains("dds_sample"));
+    // A point that exists and could not be hooked still fails.
+    shm.set_missing(ORMA_EV_RCL_WAIT_ENTER);
+    c.until(|m| {
+        matches!(m, ServerMessage::Window(w)
+            if w.agent.probes_missing.iter().any(|p| p.point == "rcl_wait_enter"))
+    });
+    let intercept = check(&mut c);
+    assert_eq!(intercept.status, CheckStatus::Fail);
+    assert!(intercept.detail.contains("rcl_wait_enter"));
+}
+
+#[test]
 fn a_damaged_ring_stops_that_file_only() {
     let dir = scratch("damaged");
     let shm = writer(&dir);

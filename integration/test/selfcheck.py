@@ -5,7 +5,8 @@ Processes that wait before they create any ROS entity are selected first, so the
 only to them; `orma check` then runs and they start inside its window: two node.cpp on one
 topic (one under liborma_preload.so), node.py with orma_rclpy and, when the workspace has
 flux_ffi, orma_daemon's flux caller. Each row of 6.7 must come out as an item that passes;
-the Cyclone m_size offset may stay unknown with its reason (it needs Cyclone's debug symbols).
+the Cyclone m_size offset may stay unknown with its reason (it needs Cyclone's debug symbols), and
+so may an intercept whose only missing points the loaded library does not have.
 
     selfcheck.py [--duration S] [--humble IMAGE WS]
 
@@ -82,6 +83,8 @@ ROWS = [
     ("container pid", [r"container pid|nspid"]),
 ]  # fmt: skip
 MAY_BE_UNKNOWN = {"cyclone serdata_rmw::m_size offset"}
+# An intercept whose only missing points are not in the loaded library (design 20.16.10).
+ABSENT = "not in the loaded library"
 
 
 def parse(out):
@@ -168,8 +171,8 @@ def main():
             rx = re.compile(pat.format(**fill))
             hits = {k: v for k, v in rows.items() if rx.search(k)}
             ok = bool(hits) and all(
-                s == "pass" or (s == "unknown" and k in MAY_BE_UNKNOWN)
-                for k, (s, _) in hits.items()
+                s == "pass" or (s == "unknown" and (k in MAY_BE_UNKNOWN or d.startswith(ABSENT)))
+                for k, (s, d) in hits.items()
             )
             what = "; ".join(f"{k}: {s} ({d})" for k, (s, d) in hits.items()) or "no such item"
             print(("ok    " if ok else "FAIL  ") + f"{row}: {what}")

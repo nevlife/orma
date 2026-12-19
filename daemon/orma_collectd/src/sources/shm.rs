@@ -101,6 +101,8 @@ pub struct ShmFile {
     pub backend: u32,
     /// Events whose intercept point found no original function (header `missing`).
     pub missing: Vec<u16>,
+    /// The part of `missing` the loaded library does not have (header `absent`).
+    pub absent: Vec<u16>,
     pub armed: bool,
     /// Every init record drained so far, positioned, for recordings that start later.
     pub init: Vec<u8>,
@@ -214,6 +216,7 @@ impl ShmFile {
             starttime,
             backend,
             missing: Vec::new(),
+            absent: Vec::new(),
             armed: false,
             init: Vec::new(),
             init_n: 0,
@@ -537,16 +540,33 @@ impl ShmFile {
     /// Takes the header's `missing` again and gives the events new in it: a point is resolved at its
     /// first call, which may come after the file was opened.
     pub fn read_missing(&mut self) -> Vec<u16> {
-        let new: Vec<u16> = (0..ORMA_MISSING_WORDS * 64)
-            .filter(|bit| {
-                let word = offset_of!(orma_shm_header, missing) + bit / 64 * 8;
-                self.u64_at(word).load(Ordering::Relaxed) & (1 << (bit % 64)) != 0
-            })
-            .map(|bit| bit as u16)
+        let set = |field: usize| -> Vec<u16> {
+            (0..ORMA_MISSING_WORDS * 64)
+                .filter(|bit| {
+                    let word = field + bit / 64 * 8;
+                    // acquire: pairs with the writer's release on `missing`.
+                    self.u64_at(word).load(Ordering::Acquire) & (1 << (bit % 64)) != 0
+                })
+                .map(|bit| bit as u16)
+                .collect()
+        };
+        // The writer sets `absent` before `missing`, so `missing` is read first.
+        let new: Vec<u16> = set(offset_of!(orma_shm_header, missing))
+            .into_iter()
             .filter(|e| !self.missing.contains(e))
             .collect();
+        self.absent = set(offset_of!(orma_shm_header, absent));
         self.missing.extend(&new);
         new
+    }
+
+    /// Why the point of `event` is missing.
+    pub fn missing_reason(&self, event: u16) -> &'static str {
+        if self.absent.contains(&event) {
+            "the loaded library does not have it"
+        } else {
+            "the preload shim found no original function"
+        }
     }
 
     pub fn overflow(&self) -> Overflow {

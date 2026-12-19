@@ -183,8 +183,8 @@ static bool cyclone_010(void)
     k = orma_loaded("nn_defrag_new") ? YES : NO;
     __atomic_store_n(&known, k, __ATOMIC_RELAXED);
     if (k == NO) {
-      orma_backend_missing(ORMA_EV_DDS_ENDPOINT);
-      orma_backend_missing(ORMA_EV_DDS_SAMPLE);
+      orma_backend_absent(ORMA_EV_DDS_ENDPOINT);
+      orma_backend_absent(ORMA_EV_DDS_SAMPLE);
     }
   }
   return k == YES;

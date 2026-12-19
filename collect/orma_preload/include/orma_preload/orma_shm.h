@@ -91,9 +91,10 @@ typedef struct orma_shm_header {
   uint32_t reader_gen;
   uint32_t pad;
   uint64_t threads_overflow;
-  // Bit `n` set: the intercept point of event `n` found no original function.
+  // Bit `n` set: event `n`'s point is not hooked; set in `absent` too, the library lacks it.
   uint64_t missing[ORMA_MISSING_WORDS];
-  uint8_t reserved[3992];
+  uint64_t absent[ORMA_MISSING_WORDS];
+  uint8_t reserved[3960];
 } orma_shm_header;
 
 // The fixed part of a thread slot. Its table follows at `sizeof(orma_thread_slot)` and its ring

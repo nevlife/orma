@@ -337,6 +337,12 @@ void orma_backend_missing(uint16_t event)
   lttng_ust_tracepoint(orma, missing, event);
 }
 
+// LTTng carries no reason: an absent point is reported as missing.
+void orma_backend_absent(uint16_t event)
+{
+  orma_backend_missing(event);
+}
+
 bool orma_backend_malloc_on(void)
 {
   return false;

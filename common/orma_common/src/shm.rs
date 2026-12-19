@@ -69,9 +69,10 @@ pub struct orma_shm_header {
     pub reader_gen: u32,
     pub pad: u32,
     pub threads_overflow: u64,
-    /// Bit `n` set: the intercept point of event `n` found no original function.
+    /// Bit `n` set: event `n`'s point is not hooked; set in `absent` too, the library lacks it.
     pub missing: [u64; ORMA_MISSING_WORDS],
-    pub reserved: [u8; 3992],
+    pub absent: [u64; ORMA_MISSING_WORDS],
+    pub reserved: [u8; 3960],
 }
 
 /// The fixed part of a thread slot. Its table follows at `sizeof(orma_thread_slot)` and its ring

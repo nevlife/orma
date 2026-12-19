@@ -416,8 +416,18 @@ void orma_backend_missing(uint16_t event)
 {
   orma_shm_header * h = orma_file();
   if (h != NULL) {
-    __atomic_fetch_or(&h->missing[event / 64], (uint64_t)1 << (event % 64), __ATOMIC_RELAXED);
+    // release: a reader that sees the bit sees the `absent` bit set before it.
+    __atomic_fetch_or(&h->missing[event / 64], (uint64_t)1 << (event % 64), __ATOMIC_RELEASE);
   }
+}
+
+void orma_backend_absent(uint16_t event)
+{
+  orma_shm_header * h = orma_file();
+  if (h != NULL) {
+    __atomic_fetch_or(&h->absent[event / 64], (uint64_t)1 << (event % 64), __ATOMIC_RELAXED);
+  }
+  orma_backend_missing(event);
 }
 
 bool orma_backend_malloc_on(void)

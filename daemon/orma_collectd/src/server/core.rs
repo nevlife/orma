@@ -817,15 +817,20 @@ impl Core {
                     let id = record::entity(pid, starttime);
                     let text = format!("process {pid} writes orma shared memory");
                     self.event_line(Level::Info, "process_start", text, vec![id.clone()]);
-                    let missing = self
+                    let missing: Vec<(u16, &str)> = self
                         .shm
                         .files
                         .values()
                         .find(|f| f.pid == pid)
-                        .map(|f| f.missing.clone())
+                        .map(|f| {
+                            f.missing
+                                .iter()
+                                .map(|&e| (e, f.missing_reason(e)))
+                                .collect()
+                        })
                         .unwrap_or_default();
-                    for event in missing {
-                        self.missing_line(event, id.clone());
+                    for (event, reason) in missing {
+                        self.missing_line(event, reason, id.clone());
                     }
                 }
                 Change::Closed { pid, starttime } => {
@@ -930,9 +935,9 @@ impl Core {
         self.broadcast_state();
     }
 
-    fn missing_line(&mut self, event: u16, id: String) {
+    fn missing_line(&mut self, event: u16, reason: &str, id: String) {
         let name = catalog::info(event).map_or("unknown", |i| i.name);
-        let text = format!("{name}: the preload shim found no original function");
+        let text = format!("{name}: {reason}");
         self.event_line(Level::Warn, "probe_missing", text, vec![id]);
     }
 
@@ -945,7 +950,11 @@ impl Core {
         let mut lost = std::mem::take(&mut self.shm.closed_drops);
         let mut new_missing = Vec::new();
         for f in self.shm.files.values_mut() {
-            new_missing.extend(f.read_missing().into_iter().map(|e| (e, f.entity())));
+            let new = f.read_missing();
+            new_missing.extend(
+                new.into_iter()
+                    .map(|e| (e, f.missing_reason(e), f.entity())),
+            );
             let mut n = 0;
             f.tables(&mut rows, &mut |_, d| n += d);
             if n > 0 {
@@ -967,8 +976,8 @@ impl Core {
             let text = format!("process {pid} dropped {n} records: ring full");
             self.event_line(Level::Warn, "loss", text, vec![entity]);
         }
-        for (event, id) in new_missing {
-            self.missing_line(event, id);
+        for (event, reason, id) in new_missing {
+            self.missing_line(event, reason, id);
         }
         let mut missing: Vec<ProbeMissing> = self
             .shm
@@ -979,7 +988,7 @@ impl Core {
                     pid: Some(f.pid),
                     method: Method::Preload,
                     point: catalog::info(*e).map_or("unknown", |i| i.name).into(),
-                    reason: "the preload shim found no original function".into(),
+                    reason: f.missing_reason(*e).into(),
                 })
             })
             .collect();
@@ -1546,22 +1555,33 @@ impl Core {
             },
         ];
         for f in self.shm.files.values() {
-            let names: Vec<&str> = f
-                .missing
-                .iter()
-                .map(|e| catalog::info(*e).map_or("unknown", |i| i.name))
-                .collect();
+            // Fail only for a point that exists and could not be hooked (design 20.16.10).
+            let names = |absent: bool| -> Vec<&str> {
+                f.missing
+                    .iter()
+                    .filter(|e| f.absent.contains(e) == absent)
+                    .map(|e| catalog::info(*e).map_or("unknown", |i| i.name))
+                    .collect()
+            };
+            let (failed, absent) = (names(false), names(true));
+            let mut detail = Vec::new();
+            if !failed.is_empty() {
+                detail.push(format!("no original function: {}", failed.join(", ")));
+            }
+            if !absent.is_empty() {
+                detail.push(format!("not in the loaded library: {}", absent.join(", ")));
+            }
             checks.push(Check {
                 item: format!("intercept {}", f.entity()),
-                status: if names.is_empty() {
-                    CheckStatus::Pass
-                } else {
-                    CheckStatus::Fail
+                status: match (failed.is_empty(), absent.is_empty()) {
+                    (false, _) => CheckStatus::Fail,
+                    (true, false) => CheckStatus::Unknown,
+                    (true, true) => CheckStatus::Pass,
                 },
-                detail: if names.is_empty() {
+                detail: if detail.is_empty() {
                     "every intercept point found its original function".into()
                 } else {
-                    format!("no original function: {}", names.join(", "))
+                    detail.join("; ")
                 },
             });
         }

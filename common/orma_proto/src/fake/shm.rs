@@ -122,7 +122,8 @@ impl FakeShm {
             pad: 0,
             threads_overflow: 0,
             missing: [0; ORMA_MISSING_WORDS],
-            reserved: [0; 3992],
+            absent: [0; ORMA_MISSING_WORDS],
+            reserved: [0; 3960],
         };
         let shm = FakeShm {
             _file: file,
@@ -186,7 +187,15 @@ impl FakeShm {
     pub fn set_missing(&self, event: u16) {
         let word = offset_of!(orma_shm_header, missing) + (event as usize / 64) * 8;
         self.u64_at(word)
+            .fetch_or(1 << (event % 64), Ordering::Release);
+    }
+
+    /// `absent` first, as the preload shim does.
+    pub fn set_absent(&self, event: u16) {
+        let word = offset_of!(orma_shm_header, absent) + (event as usize / 64) * 8;
+        self.u64_at(word)
             .fetch_or(1 << (event % 64), Ordering::Relaxed);
+        self.set_missing(event);
     }
 
     /// A FREE slot made LIVE for `tid` (design 13.3), or `None` after counting the overflow.
