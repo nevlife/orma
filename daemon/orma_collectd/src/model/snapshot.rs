@@ -899,6 +899,7 @@ impl Model {
         self.node_ix.retain(|k, _| keep2(k));
         self.node_fqn.retain(|k, _| k.0 != pid);
         self.cbs.retain(|k, _| k.pid != pid);
+        self.cb_alias.retain(|k, _| k.pid != pid);
         self.exec_cbs.retain(|k, _| k.pid != pid);
         self.exec_rclcpp.retain(|k| k.pid != pid);
         self.threads.retain(|k, _| k.0 != pid);

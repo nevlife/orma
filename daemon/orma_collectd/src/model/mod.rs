@@ -604,6 +604,8 @@ pub struct Model {
     /// Node handle and service name.
     services: HashMap<(u32, u64), (u64, String)>,
     cbs: HashMap<CbKey, Cb>,
+    /// A second callback address of one rcl subscription, to the first (design 20.16.9).
+    cb_alias: HashMap<CbKey, CbKey>,
     known_subs: BTreeSet<SubKey>,
     /// The stamp each publisher last sent, so a dual (intra and rmw) publish links once.
     last_stamp: HashMap<PubKey, u64>,
@@ -683,6 +685,7 @@ impl Model {
             timers: HashMap::new(),
             services: HashMap::new(),
             cbs: HashMap::new(),
+            cb_alias: HashMap::new(),
             known_subs: BTreeSet::new(),
             last_stamp: HashMap::new(),
             channels: HashMap::new(),

@@ -425,6 +425,61 @@ fn fan_out_counts_and_intervals_are_exact() {
         && d.pub_pid == Some(100)));
 }
 
+/// rclcpp with intra-process on: `SubscriptionIntraProcess` copies the callback and announces the
+/// copy before the subscription announces its own (design 20.16.9). Messages over rmw start the
+/// subscription's callback, intra-process ones the copy. One row, both counted.
+#[test]
+fn an_intra_process_subscription_is_one_callback_row() {
+    let mut h = H::offline();
+    h.node(100, 0xa0, "talker", "/");
+    h.publisher(100, 0xb0, 0xa0, 0xb1, "/chatter");
+    h.node(200, 0xc0, "listener", "/");
+    let p = orma_ev_callback_added {
+        handle: 0xe2,
+        callback: 0xe3,
+    };
+    h.ev(
+        200,
+        200,
+        INIT + 1,
+        ORMA_EV_RCLCPP_SUBSCRIPTION_CALLBACK_ADDED,
+        p,
+        &[],
+    );
+    let p = orma_ev_rclcpp_subscription_init {
+        subscription_handle: 0xd0,
+        subscription: 0xe2,
+    };
+    h.ev(200, 200, INIT + 2, ORMA_EV_RCLCPP_SUBSCRIPTION_INIT, p, &[]);
+    h.subscription(200, 0xd0, 0xc0, "/chatter");
+    for i in 0..50 {
+        let t = T0 + i * 10 * MS;
+        h.publish(100, 100, t, 0xb0, 0xb1, 1000 + i as i64, wall(t));
+        h.wait(200, 200, t - MS, t + 25 * US, 0xee);
+        h.take(200, 200, t + 30 * US, 0xd1, 1000 + i as i64, wall(t));
+        h.cb(200, 200, t + 32 * US, t + 132 * US, 0xd3);
+        h.start(200, 200, t + 5 * MS, 0xe3, true);
+        h.end(200, 200, t + 5 * MS + 100 * US, 0xe3);
+    }
+    let w = h.window(T0 + W);
+    let rows: Vec<&Callback> = w
+        .callbacks
+        .iter()
+        .filter(|c| c.id.starts_with("c:200:"))
+        .collect();
+    assert_eq!(
+        rows.len(),
+        1,
+        "{:?}",
+        rows.iter().map(|c| &c.id).collect::<Vec<_>>()
+    );
+    let c = rows[0];
+    assert_eq!(c.kind, CallbackKind::Sub);
+    assert_eq!(c.topic.as_deref(), Some(CHATTER));
+    assert_eq!(c.hz, Some(100.0));
+    assert_eq!(c.intra_pct, Some(50.0));
+}
+
 #[test]
 fn same_timestamp_on_two_topics_pairs_each_with_its_own() {
     let mut h = H::offline();

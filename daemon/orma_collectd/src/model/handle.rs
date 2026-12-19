@@ -183,6 +183,15 @@ impl Model {
             }
             E::RclcppSubscriptionInit { rcl, rclcpp } => {
                 self.rclcpp_subs.insert((pid, rclcpp), rcl);
+                let owned: Vec<CbKey> = self
+                    .cbs
+                    .iter()
+                    .filter(|(k, c)| k.pid == pid && c.owner == Some(CbOwner::Sub(rclcpp)))
+                    .map(|(k, _)| *k)
+                    .collect();
+                for key in owned {
+                    self.alias_sub_callback(key, rcl, rclcpp);
+                }
             }
             E::ServiceInit { handle, node, name } => {
                 self.dds_made.remove(&(pid, tid));
@@ -210,11 +219,18 @@ impl Model {
                 handle,
                 callback,
             } => {
-                self.cbs.entry(CbKey::ros(pid, callback)).or_default().owner = Some(match what {
+                let key = CbKey::ros(pid, callback);
+                if self.cb_alias.contains_key(&key) {
+                    return;
+                }
+                self.cbs.entry(key).or_default().owner = Some(match what {
                     Added::Sub => CbOwner::Sub(handle),
                     Added::Service => CbOwner::Service(handle),
                     Added::Timer => CbOwner::Timer(handle),
                 });
+                if let (Added::Sub, Some(&rcl)) = (what, self.rclcpp_subs.get(&(pid, handle))) {
+                    self.alias_sub_callback(key, rcl, handle);
+                }
             }
             E::CallbackOwner {
                 what,
@@ -226,10 +242,8 @@ impl Model {
             } => self.callback_owner(pid, tid, what, callback, [object, handle, node], fqn),
             E::CallbackRegister { callback, symbol } => {
                 if !symbol.is_empty() && symbol != NO_SYMBOL {
-                    self.cbs
-                        .entry(CbKey::ros(pid, callback))
-                        .or_default()
-                        .symbol = Some(shorten(&symbol));
+                    let key = self.ros_cb(pid, callback);
+                    self.cbs.entry(key).or_default().symbol = Some(shorten(&symbol));
                 }
             }
             E::CallbackCode { words } => self.callback_code(pid, words),
@@ -240,10 +254,12 @@ impl Model {
                 self.thread(pid, tid).pending_group_timer = Some(group);
             }
             E::CallbackStart { callback, intra } => {
-                self.callback_start(pid, tid, t, CbKey::ros(pid, callback), intra, iv);
+                let key = self.ros_cb(pid, callback);
+                self.callback_start(pid, tid, t, key, intra, iv);
             }
             E::CallbackEnd { callback } => {
-                self.callback_end(pid, tid, t, CbKey::ros(pid, callback), true, iv);
+                let key = self.ros_cb(pid, callback);
+                self.callback_end(pid, tid, t, key, true, iv);
             }
             E::RclcppExecutor => {
                 let th = self.thread(pid, tid);
@@ -602,7 +618,7 @@ impl Model {
         [object, handle, node]: [u64; 3],
         fqn: String,
     ) {
-        let key = CbKey::ros(pid, callback);
+        let key = self.ros_cb(pid, callback);
         if self.cbs.get(&key).is_some_and(|c| c.owner.is_some()) {
             return;
         }
@@ -703,6 +719,34 @@ impl Model {
             .insert((pid, endpoint), Endpoint { node, topic });
     }
 
+    fn ros_cb(&self, pid: u32, callback: u64) -> CbKey {
+        let key = CbKey::ros(pid, callback);
+        self.cb_alias.get(&key).copied().unwrap_or(key)
+    }
+
+    /// rclcpp's intra-process copy of a subscription's callback announces itself as a second
+    /// callback of the same rcl subscription (design 20.16.9). The later one becomes an alias of
+    /// the one already there, so both paths count in one row.
+    fn alias_sub_callback(&mut self, key: CbKey, rcl: u64, rclcpp: u64) {
+        let first = self.cbs.iter().find_map(|(k, c)| match c.owner {
+            Some(CbOwner::Sub(o))
+                if k.pid == key.pid
+                    && *k != key
+                    && o != rclcpp
+                    && self.rclcpp_subs.get(&(key.pid, o)) == Some(&rcl) =>
+            {
+                Some(*k)
+            }
+            _ => None,
+        });
+        if let Some(first) = first
+            && self.cbs.get(&key).is_some_and(|c| c.first == 0)
+        {
+            self.cbs.remove(&key);
+            self.cb_alias.insert(key, first);
+        }
+    }
+
     fn endpoint_owner(&mut self, pid: u32, endpoint: Option<u64>) -> Owner {
         let fqn = endpoint
             .and_then(|e| self.endpoints.get(&(pid, e)))
@@ -713,7 +757,7 @@ impl Model {
     }
 
     fn callback_code(&mut self, pid: u32, words: [u64; 6]) {
-        let key = CbKey::ros(pid, words[0]);
+        let key = self.ros_cb(pid, words[0]);
         let cb = self.cbs.entry(key).or_default();
         if !self.live || cb.symbol.is_some() || cb.code_tried {
             return;
@@ -1678,6 +1722,7 @@ impl Model {
             key: row.key,
             entry: row.entry,
         };
+        let key = self.cb_alias.get(&key).copied().unwrap_or(key);
         match row.kind {
             ORMA_AGG_CALLBACK => {
                 if !self.cbs.contains_key(&key) {
