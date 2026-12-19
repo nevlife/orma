@@ -363,3 +363,19 @@ def test_a_window_without_a_rate_or_a_byte_count_is_not_0():
     # Bytes of two interfaces when one has no count: unknown, not the other's alone.
     assert report.scaled(report.total([100.0, None]), 8) is None
     assert report.scaled(report.total([100.0, 50.0]), 8) == 1200.0
+
+
+def test_the_page_sends_each_value_it_leaves_out_to_a_command_that_has_it():
+    """The histograms reach `orma export --metric hists`; every metric named is one export has."""
+    from orma_cli import cli, report_detail
+
+    texts = [command for _, command in report.LEAVES_OUT] + list(
+        report_detail.NOT_IN_REPORT.values()
+    )
+    hists = [t for t in texts if "histogram" in t] + [
+        c for what, c in report.LEAVES_OUT if "histogram" in what
+    ]
+    assert hists and all("--metric hists" in t for t in hists), hists
+    named = {m for t in texts for m in re.findall(r"--metric ([\w|.]+)", t)}
+    for m in named:
+        assert set(m.split("|")) - {"..."} <= set(cli.EXPORT_METRICS), m

@@ -1,10 +1,14 @@
 //! CSV export of a recording's windows. One row per window, entity and
 //! field: `t_mono_ns,t_real_ns,metric,id,field,value`, with the field names of the window message
 //! (`duration.p99_ns` for a latency bundle) and an empty value for `null`. The meta goes next
-//! to the CSV as the sidecar. A chain's id is its name and its steps are `steps.<k>.<field>`;
-//! `host` has a row per CPU, zone, counter, interface and GPU (`cpu:<n>`, `thermal:<name>`,
-//! `throttle:<name>`, `net:<name>`, `udp`, `gpu:<index>`), and for memory and `/dev/shm`
-//! (`memory`, `shm`, `shm:<group>`).
+//! to the CSV as the sidecar. A list of values or entries is `<field>.<k>`, by its `path` or
+//! `publisher` where an entry has one; lists of ids are left out. A chain's id is its name.
+//! `host` has a row per CPU, zone, counter, interface, GPU, disk, engine and power rail
+//! (`cpu:<n>`, `thermal:<name>`, `throttle:<name>`, `net:<name>`, `udp`, `gpu:<index>`,
+//! `disk:<name>`, `engine:<name>`, `power:<source>:<rail>`, `power:<source>` for a missing one),
+//! and for the CPU total, memory bus, memory and `/dev/shm` (`usage`, `memory_bus`, `memory`,
+//! `shm`, `shm:<group>`). `other_processes` has a row per named process (its pid), `rest` and
+//! `unattributed`; `hists` a row per entity with its latency histograms' non-zero buckets.
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
@@ -27,6 +31,8 @@ pub const METRICS: &[&str] = &[
     "chains",
     "host",
     "agent",
+    "other_processes",
+    "hists",
 ];
 
 fn cell(text: &str) -> String {
@@ -37,20 +43,32 @@ fn cell(text: &str) -> String {
     }
 }
 
-/// Scalar leaves of `value` under `prefix`; lists of ids and other arrays are left out.
+fn join(prefix: &str, k: &str) -> String {
+    if prefix.is_empty() {
+        k.to_string()
+    } else {
+        format!("{prefix}.{k}")
+    }
+}
+
+/// Scalar leaves of `value` under `prefix`. A list of strings is a list of ids and is left out.
 fn leaves(prefix: &str, value: &Value, out: &mut Vec<(String, String)>) {
     match value {
         Value::Object(map) => {
             for (k, v) in map {
-                let name = if prefix.is_empty() {
-                    k.clone()
-                } else {
-                    format!("{prefix}.{k}")
-                };
-                leaves(&name, v, out);
+                leaves(&join(prefix, k), v, out);
             }
         }
-        Value::Array(_) => {}
+        Value::Array(list) if list.iter().any(Value::is_string) => {}
+        Value::Array(list) => {
+            for (k, v) in list.iter().enumerate() {
+                let key = ["path", "publisher"]
+                    .iter()
+                    .find_map(|f| v[*f].as_str())
+                    .map_or_else(|| k.to_string(), str::to_string);
+                leaves(&join(prefix, &key), v, out);
+            }
+        }
         Value::Null => out.push((prefix.into(), String::new())),
         Value::String(s) => out.push((prefix.into(), s.clone())),
         v => out.push((prefix.into(), v.to_string())),
@@ -68,12 +86,43 @@ fn host_rows(host: &Value) -> Vec<(String, Vec<(String, String)>)> {
     };
     let list = |key: &str| host[key].as_array().cloned().unwrap_or_default();
     let mut rows = Vec::new();
+    let usage = &host["usage"];
+    let busy = usage["cpus"].as_array().cloned().unwrap_or_default();
     for (n, mhz) in list("cpu_mhz").iter().enumerate() {
-        rows.push(row(
-            format!("cpu:{n}"),
-            &serde_json::json!({ "mhz": mhz }),
-            "",
-        ));
+        let mut cpu = serde_json::json!({ "mhz": mhz });
+        if let Some(b) = busy.get(n) {
+            cpu["busy_pct"] = b.clone();
+        }
+        rows.push(row(format!("cpu:{n}"), &cpu, ""));
+    }
+    if usage.is_object() {
+        let total = serde_json::json!({ "cpu_pct": usage["cpu_pct"] });
+        rows.push(row("usage".into(), &total, ""));
+    }
+    for d in usage["disks"].as_array().into_iter().flatten() {
+        let id = format!("disk:{}", d["name"].as_str().unwrap_or(""));
+        rows.push(row(id, d, "name"));
+    }
+    for e in &list("engines") {
+        let id = format!("engine:{}", e["name"].as_str().unwrap_or(""));
+        rows.push(row(id, e, "name"));
+    }
+    if host["memory_bus"].is_object() {
+        rows.push(row("memory_bus".into(), &host["memory_bus"], ""));
+    }
+    let power = &host["power"];
+    for r in power["rails"].as_array().into_iter().flatten() {
+        let (source, name) = (
+            r["source"].as_str().unwrap_or(""),
+            r["name"].as_str().unwrap_or(""),
+        );
+        let watts = serde_json::json!({ "watts": r["watts"] });
+        rows.push(row(format!("power:{source}:{name}"), &watts, ""));
+    }
+    for m in power["missing"].as_array().into_iter().flatten() {
+        let source = m["source"].as_str().unwrap_or("");
+        let reason = serde_json::json!({ "missing": m["reason"] });
+        rows.push(row(format!("power:{source}"), &reason, ""));
     }
     for t in &list("thermal") {
         rows.push(row(
@@ -107,7 +156,6 @@ fn host_rows(host: &Value) -> Vec<(String, Vec<(String, String)>)> {
         fields.push(("throttle".into(), throttle.join("|")));
         rows.push((id, fields));
     }
-    let usage = &host["usage"];
     if usage["memory"].is_object() {
         rows.push(row("memory".into(), &usage["memory"], ""));
     }
@@ -133,13 +181,54 @@ fn entity_row(metric: &str, entity: &Value) -> (String, Vec<(String, String)>) {
         .to_string();
     let mut fields = Vec::new();
     leaves("", entity, &mut fields);
-    if metric == "chains" {
-        for (k, step) in entity["steps"].as_array().into_iter().flatten().enumerate() {
-            leaves(&format!("steps.{k}"), step, &mut fields);
-        }
-    }
     fields.retain(|(f, _)| f != "id");
     (id, fields)
+}
+
+/// The named processes by pid, then the rest and what no process holds.
+fn other_rows(o: &Value) -> Vec<(String, Vec<(String, String)>)> {
+    let mut rows: Vec<_> = o["named"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|p| {
+            let mut fields = Vec::new();
+            leaves("", p, &mut fields);
+            fields.retain(|(f, _)| f != "pid");
+            (p["pid"].to_string(), fields)
+        })
+        .collect();
+    let rest = serde_json::json!({
+        "count": o["rest_count"], "cpu_pct": o["rest_cpu_pct"], "rss_bytes": o["rest_rss_bytes"]
+    });
+    let unattributed = serde_json::json!({ "cpu_pct": o["unattributed_cpu_pct"] });
+    for (id, v) in [("rest", rest), ("unattributed", unattributed)] {
+        let mut fields = Vec::new();
+        leaves("", &v, &mut fields);
+        rows.push((id.into(), fields));
+    }
+    rows
+}
+
+/// Each entity's histograms: the scheme, then the count of each non-zero bucket by its index.
+fn hist_rows(hists: &Value) -> Vec<(String, Vec<(String, String)>)> {
+    let mut rows = Vec::new();
+    for (id, fields) in hists.as_object().into_iter().flatten() {
+        let mut out = Vec::new();
+        for (field, h) in fields.as_object().into_iter().flatten() {
+            out.push((
+                format!("{field}.scheme"),
+                h["scheme"].as_str().unwrap_or("").into(),
+            ));
+            for (i, c) in h["counts"].as_array().into_iter().flatten().enumerate() {
+                if c.as_u64() != Some(0) {
+                    out.push((format!("{field}.{i}"), c.to_string()));
+                }
+            }
+        }
+        rows.push((id.clone(), out));
+    }
+    rows
 }
 
 /// Writes the CSV of `metrics` (all when empty) and returns the rows written.
@@ -169,6 +258,8 @@ pub fn export(dir: &Path, out: &Path, metrics: &[String]) -> Result<u64, String>
             let entities = match (snap, *metric) {
                 (Value::Null, _) => Vec::new(),
                 (host, "host") => host_rows(host),
+                (o, "other_processes") => other_rows(o),
+                (h, "hists") => hist_rows(h),
                 (Value::Array(list), _) => list.iter().map(|e| entity_row(metric, e)).collect(),
                 (one, _) => vec![entity_row(metric, one)],
             };

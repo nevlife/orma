@@ -893,6 +893,66 @@ fn export_flattens_spans_chains_and_host() {
     assert!(has(",rss_shmem_bytes,16777216"), "{csv}");
 }
 
+/// Every value a window records reaches the CSV: lists of values and of entries, the other
+/// processes, the histograms, and the host's power, disks, engines and memory bus.
+#[test]
+fn export_reaches_every_recorded_value() {
+    let dir = scratch("export_all");
+    let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../common/orma_proto/golden");
+    std::fs::copy(golden.join("meta/meta.json"), dir.join("meta.json")).unwrap();
+    let mut line: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(golden.join("window_line/line.json")).unwrap())
+            .unwrap();
+    let snap = &mut line["snap"];
+    let qos = serde_json::json!({
+        "depth": 10, "history": "keep_last", "reliability": "reliable", "durability": "volatile"
+    });
+    snap["subscriptions"][0]["qos"] = serde_json::json!([qos]);
+    let publisher = snap["topics"][0]["publishers"][0].clone();
+    snap["topics"][0]["publisher_qos"] = serde_json::json!([{"publisher": publisher, "qos": qos}]);
+    snap["topics"][0]["paths"] = serde_json::json!([{"path": "net", "takes": 5, "hop": null}]);
+    snap["host"]["engines"] =
+        serde_json::json!([{"name": "nvjpg", "clock_mhz": 600, "active_pct": 12.5}]);
+    snap["host"]["memory_bus"] =
+        serde_json::json!({"util_pct": 25.0, "clock_mhz": 3199, "gbps": 51.2});
+    let topic = snap["topics"][0]["id"].as_str().unwrap().to_string();
+    let publisher = publisher.as_str().unwrap().to_string();
+    std::fs::write(dir.join("windows.jsonl"), format!("{line}\n")).unwrap();
+    let out = dir.join("out.csv");
+    orma_collectd::record::export::export(&dir, &out, &[]).unwrap();
+    let csv = std::fs::read_to_string(&out).unwrap();
+    let has = |row: &str| csv.lines().any(|l| l.ends_with(row));
+    for row in [
+        ",processes,p:4021:771234,fastdds_shm.own_bytes.0,552960".to_string(),
+        ",processes,p:4021:771234,fastdds_shm.opened,3".into(),
+        ",qos.0.reliability,reliable".into(),
+        format!(",topics,{topic},publisher_qos.{publisher}.qos.depth,10"),
+        format!(",topics,{topic},paths.net.takes,5"),
+        ",threads,t:4021:771234:4025,cpus.0,2".into(),
+        ",hists,c:4021:771234:ros:55a0c1d0,duration.20,7".into(),
+        ",hists,c:4021:771234:ros:55a0c1d0,duration.21,3".into(),
+        ",hists,c:4021:771234:ros:55a0c1d0,duration.scheme,log2".into(),
+        ",other_processes,900,comm,chrome".into(),
+        ",other_processes,900,rss_bytes,1073741824".into(),
+        ",other_processes,rest,count,300".into(),
+        ",other_processes,rest,cpu_pct,3.25".into(),
+        ",other_processes,unattributed,cpu_pct,0.5".into(),
+        ",host,power:ina3221:VDD_IN,watts,6.25".into(),
+        ",host,power:rapl,missing,no window from ormad".into(),
+        ",host,usage,cpu_pct,12.5".into(),
+        ",host,cpu:0,busy_pct,5.0".into(),
+        ",host,cpu:2,busy_pct,".into(),
+        ",host,disk:sda,write_bps,20480.0".into(),
+        ",host,engine:nvjpg,active_pct,12.5".into(),
+        ",host,memory_bus,gbps,51.2".into(),
+    ] {
+        assert!(has(&row), "{row} not in\n{csv}");
+    }
+    // Zero buckets and lists of ids are not rows.
+    assert!(!has(",duration.0,0"), "{csv}");
+    assert!(!csv.contains(",publishers."), "{csv}");
+}
+
 /// The bytes an unprivileged writer may still use on the file system of `path`.
 fn free_bytes(path: &std::path::Path) -> u64 {
     let out = std::process::Command::new("df")

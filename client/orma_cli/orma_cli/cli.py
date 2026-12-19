@@ -23,6 +23,7 @@ EXTRAS = ("bandwidth", "sched", "malloc", "pss", "gpu", "dds", "rmw", "futex", "
 MONITOR_OPTIONS = ("gpu", "dds", "rmw", "futex", "loss", "chains", "latest_nodes")
 EXPORT_METRICS = ("processes", "threads", "nodes", "executors", "callbacks", "topics")
 EXPORT_METRICS += ("subscriptions", "flows", "spans", "chains", "host", "agent")
+EXPORT_METRICS += ("other_processes", "hists")
 
 
 def ns(value):

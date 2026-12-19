@@ -489,9 +489,9 @@ LEAVES_OUT = [
     ["each message, each callback run, each publish (events recordings)",
      "orma analyze DIR: analysis/deliveries.csv, callbacks.csv, publishes.csv, rmw_calls.csv"],
     ["chains message by message and their deadline constraints", "orma analyze DIR --chain ...; orma deadline"],
-    ["latency histograms of each window (hists)", "orma export DIR -o OUT, or the windows file"],
+    ["latency histograms of each window (hists)", "orma export DIR -o OUT --metric hists"],
     ["every window's value of a field (this page gives the whole recording's summary)",
-     "orma export DIR -o OUT --metric processes|threads|...|host|agent"],
+     "orma export DIR -o OUT --metric processes|threads|...|host|other_processes"],
     ["the events orma counted and lost per process, the system settings at start and end",
      "orma record show DIR"],
 ]  # fmt: skip

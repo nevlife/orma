@@ -920,3 +920,14 @@ def test_help_texts_cite_no_design_section():
     walk(cli.parser())
     cited = [t for t in texts if "design" in t or re.search(r"\b\d+\.\d+ interval", t)]
     assert not cited
+
+
+def test_export_metrics_are_orma_collectds():
+    """`--metric` offers what orma-collectd's export writes, no more and no fewer."""
+    import pathlib
+    import re
+
+    orma = pathlib.Path(__file__).resolve().parents[3]
+    source = orma / "daemon" / "orma_collectd" / "src" / "record" / "export.rs"
+    block = re.search(r"pub const METRICS: &\[&str\] = &\[(.*?)\];", source.read_text(), re.S)
+    assert tuple(re.findall(r'"(\w+)"', block[1])) == cli.EXPORT_METRICS
