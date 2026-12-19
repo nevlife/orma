@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// `[major, minor]`.
 pub type Version = [u16; 2];
-pub const PROTO: Version = [1, 20];
+pub const PROTO: Version = [1, 21];
 pub const META_SCHEMA: u32 = 1;
 pub const HIST_LOG2: &str = "log2";
 
@@ -313,6 +313,25 @@ types! {
         pub sources: Sources,
         pub monitor: Monitor,
         pub recordings: Vec<Recording>,
+        /// The processes this orma-collectd's windows showed: those alive, and the latest
+        /// that ended. Clients tell a restarted program from them. Proto 1.21 (design 20.17.11).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub lives: Vec<Life>,
+        /// Ended lives left out of `lives` for its bound.
+        #[serde(default)]
+        pub lives_dropped: u64,
+    }
+
+    /// One process from the first window that showed it to the last that showed it alive.
+    pub struct Life {
+        /// `p:<pid>:<start>`, as in `Process.id`.
+        pub id: String,
+        pub comm: String,
+        /// The names of the nodes its windows showed, sorted.
+        pub nodes: Vec<String>,
+        pub first_t_mono_ns: u64,
+        pub last_t_mono_ns: u64,
+        pub ended: bool,
     }
 
     pub struct Sources {

@@ -79,5 +79,32 @@
       ],
       "per_entity_truncated": false
     }
-  ]
+  ],
+  "lives": [
+    {
+      "id": "p:3990:760012",
+      "comm": "camera_node",
+      "nodes": ["/camera/driver"],
+      "first_t_mono_ns": 850345000000,
+      "last_t_mono_ns": 880345000000,
+      "ended": true
+    },
+    {
+      "id": "p:4021:771234",
+      "comm": "camera_node",
+      "nodes": ["/camera/driver"],
+      "first_t_mono_ns": 882345000000,
+      "last_t_mono_ns": 912345000000,
+      "ended": false
+    },
+    {
+      "id": "p:5100:771999",
+      "comm": "listener",
+      "nodes": [],
+      "first_t_mono_ns": 890345000000,
+      "last_t_mono_ns": 911345000000,
+      "ended": true
+    }
+  ],
+  "lives_dropped": 0
 }

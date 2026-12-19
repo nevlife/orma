@@ -34,6 +34,7 @@ use crate::sources::ormad::{self, Plan, Sel};
 use crate::sources::shm::{Change, Shm, ShmFile};
 use crate::sys;
 
+mod lives;
 mod lttng;
 
 const SEC: u64 = 1_000_000_000;
@@ -118,6 +119,7 @@ pub struct Core {
     window_seq: u64,
     window_start: u64,
     last_window: Option<Window>,
+    lives: lives::Lives,
     last_hists: BTreeMap<String, BTreeMap<String, Hist>>,
     cpu_prev: (u64, u64),
     scanned_at: u64,
@@ -257,6 +259,7 @@ impl Core {
             window_seq: 0,
             window_start: now,
             last_window: None,
+            lives: lives::Lives::default(),
             last_hists: BTreeMap::new(),
             cpu_prev: (sys::cpu_ns(), now),
             scanned_at: now,
@@ -397,6 +400,8 @@ impl Core {
                 latest_nodes: self.latest_nodes.clone(),
             },
             recordings,
+            lives: self.lives.list(),
+            lives_dropped: self.lives.dropped,
         }
     }
 
@@ -1062,6 +1067,12 @@ impl Core {
                 .extend(a.probes_missing.iter().cloned());
         }
         w.behind = sys::mono_ns() - t0 >= window_ns;
+        let running =
+            |pid, start| procfs::stat(pid).is_some_and(|s| s.starttime() == start && !s.ended());
+        // Before the window, so a client knows the lives of the processes it lists.
+        if self.lives.update(&w, running) {
+            self.broadcast_state();
+        }
 
         let line = WindowLine {
             t_mono_ns: now,

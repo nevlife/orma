@@ -2122,6 +2122,47 @@
       ],
       "type": "object"
     },
+    "Life": {
+      "description": "One process from the first window that showed it to the last that showed it alive.",
+      "properties": {
+        "comm": {
+          "type": "string"
+        },
+        "ended": {
+          "type": "boolean"
+        },
+        "first_t_mono_ns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "`p:<pid>:<start>`, as in `Process.id`.",
+          "type": "string"
+        },
+        "last_t_mono_ns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nodes": {
+          "description": "The names of the nodes its windows showed, sorted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "comm",
+        "nodes",
+        "first_t_mono_ns",
+        "last_t_mono_ns",
+        "ended"
+      ],
+      "type": "object"
+    },
     "Limits": {
       "properties": {
         "disk_floor_bytes": {
@@ -4460,6 +4501,20 @@
     },
     "State": {
       "properties": {
+        "lives": {
+          "description": "The processes this orma-collectd's windows showed: those alive, and the latest\nthat ended. Clients tell a restarted program from them. Proto 1.21 (design 20.17.11).",
+          "items": {
+            "$ref": "#/$defs/Life"
+          },
+          "type": "array"
+        },
+        "lives_dropped": {
+          "default": 0,
+          "description": "Ended lives left out of `lives` for its bound.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
         "monitor": {
           "$ref": "#/$defs/Monitor"
         },
