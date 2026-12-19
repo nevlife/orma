@@ -20,6 +20,21 @@
        packages there; the container builds only the nodes, with orma_preload, orma_lttng and
        orma_rclpy beside them. -->
   <exec_depend>rclpy</exec_depend>
+  <!-- What the scripts under test/ run: truth.py's talker and listener, the three rmws the
+       tests go through, the image messages and numpy arrays of delivery.py, `ros2 run`. -->
+  <test_depend>ament_index_python</test_depend>
+  <test_depend>demo_nodes_cpp</test_depend>
+  <test_depend>orma_cli</test_depend>
+  <test_depend>orma_daemon</test_depend>
+  <test_depend>orma_lttng</test_depend>
+  <test_depend>orma_preload</test_depend>
+  <test_depend>orma_rclpy</test_depend>
+  <test_depend>python3-numpy</test_depend>
+  <test_depend>rmw_cyclonedds_cpp</test_depend>
+  <test_depend>rmw_fastrtps_cpp</test_depend>
+  <test_depend>rmw_zenoh_cpp</test_depend>
+  <test_depend>ros2run</test_depend>
+  <test_depend>sensor_msgs</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
