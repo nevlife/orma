@@ -1751,7 +1751,7 @@ impl Model {
     /// one lost it (ROS; flux counts its own losses).
     pub(super) fn evict(&mut self, now: u64) {
         for s in self.pair.evict(now.saturating_sub(pair::HORIZON_NS)) {
-            if s.ambiguous || self.topics[s.topic].transport != Transport::Ros {
+            if s.ambiguous || s.contested || self.topics[s.topic].transport != Transport::Ros {
                 continue;
             }
             let Some(subs) = self.pair.connected.get(&s.publisher) else {

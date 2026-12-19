@@ -48,6 +48,8 @@ pub struct Sent {
     pub topic: TopicIx,
     /// Another publisher of the topic sent the same key: no take of it is paired.
     pub ambiguous: bool,
+    /// An ambiguous take may be of this call: if no take pairs with it, it is not counted lost.
+    pub contested: bool,
     pub takers: Vec<SubKey>,
     pub origins: Origins,
     /// How the publisher handed it over; a broker reader's take says broker itself.
@@ -103,6 +105,7 @@ impl Pairing {
                 publisher,
                 topic,
                 ambiguous: false,
+                contested: false,
                 takers: Vec::new(),
                 origins,
                 path,
@@ -138,29 +141,34 @@ impl Pairing {
     }
 
     /// The publish call of `topic` whose interval holds `source_ts`; `Err` when calls of two
-    /// publishers do.
-    pub fn find_call(&self, topic: TopicIx, source_ts: i64) -> Result<Option<PairKey>, ()> {
+    /// publishers do, and those calls are contested.
+    pub fn find_call(&mut self, topic: TopicIx, source_ts: i64) -> Result<Option<PairKey>, ()> {
         let Some(q) = self.calls.get(&topic) else {
             return Ok(None);
         };
-        let mut found: Option<(PairKey, PubKey)> = None;
+        let mut holding: Vec<(PairKey, PubKey)> = Vec::new();
         for &(start, end, key) in q.iter().rev() {
             if end < source_ts {
                 break;
             }
-            if start > source_ts {
-                continue;
-            }
-            let Some(s) = self.sent.get(&key) else {
-                continue;
-            };
-            match found {
-                None => found = Some((key, s.publisher)),
-                Some((_, p)) if p != s.publisher => return Err(()),
-                Some(_) => {}
+            if start <= source_ts
+                && let Some(s) = self.sent.get(&key)
+            {
+                holding.push((key, s.publisher));
             }
         }
-        Ok(found.map(|f| f.0))
+        let Some(&(first, publisher)) = holding.first() else {
+            return Ok(None);
+        };
+        if holding.iter().all(|h| h.1 == publisher) {
+            return Ok(Some(first));
+        }
+        for (key, _) in holding {
+            if let Some(s) = self.sent.get_mut(&key) {
+                s.contested = true;
+            }
+        }
+        Err(())
     }
 
     /// Publishes older than `before`, removed.

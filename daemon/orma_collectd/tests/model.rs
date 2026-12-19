@@ -2263,7 +2263,7 @@ fn takes_pair_with_the_publish_call_whose_interval_holds_their_source_timestamp(
 }
 
 /// Two publishers of a topic whose calls overlap: a source timestamp inside both cannot name its
-/// publish.
+/// publish, and neither call counts as lost when nothing else takes it.
 #[test]
 fn a_source_timestamp_inside_calls_of_two_publishers_is_ambiguous() {
     let mut h = H::offline();
@@ -2279,6 +2279,17 @@ fn a_source_timestamp_inside_calls_of_two_publishers_is_ambiguous() {
         message: 1,
         stamp: 0,
     };
+    // One earlier message of the first publisher, taken alone: the subscription is connected to it.
+    h.ev(100, 100, T0 - MS, ORMA_EV_RCL_PUBLISH, p, &[]);
+    h.publish_ret(
+        100,
+        100,
+        T0 - 990 * US,
+        0x11,
+        (real - 1_000_000, real - 990_000),
+        0,
+    );
+    h.take(200, 200, T0 - 900 * US, 0x31, real - 995_000, 0);
     h.ev(100, 100, T0, ORMA_EV_RCL_PUBLISH, p, &[]);
     h.ev(102, 102, T0 + 10 * US, ORMA_EV_RCL_PUBLISH, p, &[]);
     h.publish_ret(100, 100, T0 + 30 * US, 0x11, (real, real + 30_000), 0);
@@ -2295,7 +2306,13 @@ fn a_source_timestamp_inside_calls_of_two_publishers_is_ambiguous() {
     let w = h.window(T0 + W);
     let t = topic(&w, "topic:ros:/tf");
     assert_eq!(t.drops.ambiguous, Some(1));
-    assert_eq!(t.hop.as_ref().map(|l| (l.n, l.max_ns)), Some((1, 35 * US)));
+    assert_eq!(t.hop.as_ref().map(|l| (l.n, l.max_ns)), Some((2, 95 * US)));
+    let mut lost = 0;
+    for k in 2..=7 {
+        let w = h.window(T0 + k * W);
+        lost += sub(&w, "topic:ros:/tf", 200).lost.unwrap();
+    }
+    assert_eq!(lost, 0);
 }
 
 /// Humble's `lost` is the window's publishes less its takes, so a message taken in the next window
