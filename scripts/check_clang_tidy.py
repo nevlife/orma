@@ -2,7 +2,7 @@
 """Run clang-tidy (.clang-tidy) over the C files handed in, and fail on any finding.
 
 clang-tidy needs the compile commands of a build. colcon writes one per package under the
-workspace's build/ when CMAKE_EXPORT_COMPILE_COMMANDS is on. No compile commands is a failure, not a pass: a gate that cannot run must not
+workspace's build/ (or ORMA_BUILD_DIR) when CMAKE_EXPORT_COMPILE_COMMANDS is on. No compile commands is a failure, not a pass: a gate that cannot run must not
 report clean.
 
 A header has no compile command of its own, so a changed header checks every translation unit.
@@ -21,7 +21,7 @@ PACKAGES = ("orma_preload", "orma_lttng", "orma_span")
 
 
 def compile_commands():
-    build = ROOT.parent.parent / "build"
+    build = Path(os.environ.get("ORMA_BUILD_DIR") or ROOT.parent.parent / "build")
     entries = []
     for pkg in PACKAGES:
         db = build / pkg / "compile_commands.json"
