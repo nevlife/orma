@@ -430,14 +430,22 @@ impl Core {
     }
 
     fn event_line(&mut self, level: Level, kind: &str, text: String, ids: Vec<String>) {
-        let line = ServerMessage::EventLine(EventLine {
+        let line = EventLine {
             t_real_ns: sys::real_ns(),
             level,
             kind: kind.into(),
             text,
             ids,
-        });
-        self.broadcast(&line, |c| c.event_line);
+        };
+        self.send_line(line);
+    }
+
+    /// An event line to its clients and into each recording (design 20.17.3).
+    fn send_line(&mut self, line: EventLine) {
+        for r in &mut self.active {
+            r.append_line(&line);
+        }
+        self.broadcast(&ServerMessage::EventLine(line), |c| c.event_line);
     }
 
     /// Someone watches windows: a client that only asks for state or recordings costs the
@@ -1665,11 +1673,18 @@ impl Core {
                     (Some(r), None) => self.record_dir(&r),
                     (None, None) => None,
                 };
-                match dir.map(|d| show::recover(&d).map_err(|e| format!("{}: {e}", d.display()))) {
-                    Some(Ok(meta)) => reply(
+                let read = |d: PathBuf| {
+                    let meta = show::recover(&d).map_err(|e| format!("{}: {e}", d.display()))?;
+                    Ok::<_, String>((meta, show::event_lines(&d)))
+                };
+                match dir.map(read) {
+                    Some(Ok((meta, lines))) => reply(
                         id,
                         ReplyBody::RecordShow {
-                            table: show::table(&meta, sys::mono_ns()),
+                            table: VerifyTable {
+                                event_lines: lines,
+                                ..show::table(&meta, sys::mono_ns())
+                            },
                         },
                     ),
                     Some(Err(e)) => bad(id, e),
@@ -1797,9 +1812,7 @@ impl Core {
                     self.window(sys::mono_ns());
                 }
             }
-            OrmadMessage::EventLine(line) => {
-                self.broadcast(&ServerMessage::EventLine(line), |c| c.event_line);
-            }
+            OrmadMessage::EventLine(line) => self.send_line(line),
             OrmadMessage::Error(e) => {
                 let text = format!("ormad: {}: {}", e.code, e.message);
                 let answered = e.id.is_some_and(|id| {

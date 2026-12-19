@@ -95,6 +95,8 @@ table.sum td, table.sum th { padding: 2px 8px; font-size: 13px; }
 <div id="tip"></div>
 
 <h2>5. 값이 없는 것과 그 이유</h2>
+<div class="note">기록하는 동안 orma-collectd와 ormad가 낸 알림(<code>event_lines.jsonl</code>):</div>
+<table class="sum" id="lines"><thead><tr><th>시각</th><th>수준</th><th>종류</th><th>내용</th></tr></thead><tbody></tbody></table>
 <div class="note">수집 지점을 찾지 못한 것(probes_missing):</div>
 <table class="sum" id="probes"><thead><tr><th>지점</th><th>이유</th><th>pid</th></tr></thead><tbody></tbody></table>
 <div class="note">선택 수집 옵션과 그것이 채우는 필드:</div>
@@ -477,6 +479,9 @@ D.topics.forEach(t => {
   body.append(tr, panelRow);
 });
 // 5 to 7. Missing values, every field, what the page leaves out.
+if (D.event_lines == null) document.querySelector("#lines tbody").innerHTML = "<tr><td colspan=4>이 기록에는 알림 파일이 없다(프로토콜 1.20 전의 orma가 썼다)</td></tr>";
+else if (!D.event_lines.length) document.querySelector("#lines tbody").innerHTML = "<tr><td colspan=4>알림 없음</td></tr>";
+else rowsOf("lines", D.event_lines.map(([t, l, k, x]) => { const d = new Date(t * 1000); return [`${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`, l, k, x]; }));
 rowsOf("probes", D.probes_missing.map(([p, r, pids]) => [p, r, pids.join(" ")]));
 rowsOf("opts", D.options.map(([o, on, f]) => [`--${o}`, on ? "켜짐" : "꺼짐", f.join(", ")]));
 rowsOf("leavesout", D.leaves_out);

@@ -201,3 +201,31 @@ def test_receive_ratio_counts_connected_windows_and_refuses_unseen_publishers(tm
     system = {s["key"]: s["values"] for s in data["system"]}
     assert system["host:net_faults"] == [2.0, 3.0, 4.0, 5.0, 6.0]
     assert system["host:udp_rcvbuf"] == [2.0] * 5 and system["host:udp_in"] == [3.0] * 5
+
+
+def test_the_recordings_event_lines_are_on_the_page_and_an_old_recording_opens(tmp_path):
+    meta = {
+        "options": {"name": "run1", "method": "auto", "kind": "windows"},
+        "host": {"hostname": "h", "arch": "aarch64", "cpus": 2, "kernel": "6.8"},
+        "started": {"mono_ns": 0, "real_ns": 0}, "ended": {"mono_ns": 2_000_000_000},
+        "end_reason": "user_stop", "counts": {}, "probes_missing": [],
+    }  # fmt: skip
+    (tmp_path / "meta.json").write_text(json.dumps(meta))
+    lines = [window(i * 1_000_000_000, 10.0, 20.0) for i in range(2)]
+    (tmp_path / "windows.jsonl").write_text("".join(json.dumps(w) + "\n" for w in lines))
+    out = tmp_path / "report.html"
+
+    def page():
+        report.write(str(tmp_path), str(out))
+        return json.loads(re.search(r"const D = (\{.*?\});\n", out.read_text(), re.S).group(1))
+
+    assert page()["event_lines"] is None
+    line = {
+        "t_real_ns": 5_000_000_000,
+        "level": "warn",
+        "kind": "record_limit",
+        "text": "ended",
+        "ids": [],
+    }
+    (tmp_path / "event_lines.jsonl").write_text(json.dumps(line) + "\n" + '{"t_real')
+    assert page()["event_lines"] == [[5.0, "warn", "record_limit", "ended"]]

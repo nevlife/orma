@@ -23,6 +23,8 @@ pub const MAX_ACTIVE: usize = 4;
 pub const META: &str = "meta.json";
 pub const LOCK: &str = "lock";
 pub const WINDOWS: &str = "windows.jsonl";
+/// The event lines sent during the recording, one JSON object a line (design 20.17.3).
+pub const EVENT_LINES: &str = "event_lines.jsonl";
 pub const CTF: &str = "ctf";
 pub const PER_ENTITY_MAX: usize = 200;
 
@@ -113,6 +115,8 @@ pub struct Active {
     events: Option<EventFiles>,
     windows: File,
     windows_bytes: u64,
+    lines: File,
+    lines_bytes: u64,
     _lock: File,
     meta_at: u64,
     disk_at: u64,
@@ -282,6 +286,11 @@ pub fn start(options: RecordOptions, cx: Context<'_>) -> Result<Active, String> 
         .create_new(true)
         .open(dir.join(WINDOWS))
         .map_err(io_err)?;
+    let lines = OpenOptions::new()
+        .append(true)
+        .create_new(true)
+        .open(dir.join(EVENT_LINES))
+        .map_err(io_err)?;
     // An LTTng recording keeps the session's CTF, not event files.
     if method == RecordMethod::Lttng && kind == RecordKind::Events {
         std::fs::create_dir(dir.join(CTF)).map_err(io_err)?;
@@ -341,6 +350,7 @@ pub fn start(options: RecordOptions, cx: Context<'_>) -> Result<Active, String> 
     };
     let mut files = events.as_ref().map(|e| e.files.clone()).unwrap_or_default();
     files.push(WINDOWS.into());
+    files.push(EVENT_LINES.into());
     let meta = RecordMeta {
         schema: META_SCHEMA,
         orma_version: env!("CARGO_PKG_VERSION").into(),
@@ -388,6 +398,8 @@ pub fn start(options: RecordOptions, cx: Context<'_>) -> Result<Active, String> 
         events,
         windows,
         windows_bytes: 0,
+        lines,
+        lines_bytes: 0,
         _lock: lock,
         meta_at: cx.mono_ns,
         disk_at: cx.mono_ns,
@@ -644,8 +656,23 @@ impl Active {
         }
     }
 
+    pub fn append_line(&mut self, line: &EventLine) {
+        if self.end.is_some() {
+            return;
+        }
+        let mut text = serde_json::to_vec(line).expect("an event line serializes");
+        text.push(b'\n');
+        match self.lines.write_all(&text) {
+            Ok(()) => self.lines_bytes += text.len() as u64,
+            Err(e) => self.fail(e),
+        }
+    }
+
     pub fn bytes(&self) -> u64 {
-        self.windows_bytes + self.ctf_bytes + self.events.as_ref().map_or(0, EventFiles::bytes)
+        self.windows_bytes
+            + self.lines_bytes
+            + self.ctf_bytes
+            + self.events.as_ref().map_or(0, EventFiles::bytes)
     }
 
     /// Ends the recording when a limit is reached and rewrites the meta every 10 s.
@@ -697,15 +724,17 @@ impl Active {
             }
             None => Ok((Vec::new(), 0)),
         }
-        .and_then(|r| self.windows.sync_all().map(|()| r));
+        .and_then(|r| self.windows.sync_all().map(|()| r))
+        .and_then(|r| self.lines.sync_all().map(|()| r));
         match closed {
             Ok((mut files, bytes)) => {
                 files.push(WINDOWS.into());
+                files.push(EVENT_LINES.into());
                 if self.ctf_dir().is_some() {
                     files.push(CTF.into());
                 }
                 self.meta.files = files;
-                self.meta.bytes = bytes + self.windows_bytes + self.ctf_bytes;
+                self.meta.bytes = bytes + self.windows_bytes + self.lines_bytes + self.ctf_bytes;
             }
             Err(e) => {
                 reason = EndReason::Error;

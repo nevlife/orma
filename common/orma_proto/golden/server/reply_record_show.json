@@ -38,6 +38,17 @@
       "bytes": 157286400
     },
     "end_reason": "user_stop",
-    "end_detail": null
+    "end_detail": null,
+    "event_lines": [
+      {
+        "t_real_ns": 1797660016219976629,
+        "level": "warn",
+        "kind": "record_limit",
+        "text": "recording r-fake-2 ended, MaxSize",
+        "ids": [
+          "r-fake-2"
+        ]
+      }
+    ]
   }
 }

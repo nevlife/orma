@@ -11,7 +11,7 @@ use orma_common::read;
 use orma_proto::msg::*;
 use orma_proto::records;
 
-use super::{LOCK, META, WINDOWS};
+use super::{EVENT_LINES, LOCK, META, WINDOWS};
 
 const SEC: f64 = 1e9;
 
@@ -84,8 +84,10 @@ fn list_files(dir: &Path) -> io::Result<(Vec<PathBuf>, u64)> {
         }
     }
     files.sort();
-    if dir.join(WINDOWS).exists() {
-        files.push(PathBuf::from(WINDOWS));
+    for name in [WINDOWS, EVENT_LINES] {
+        if dir.join(name).exists() {
+            files.push(PathBuf::from(name));
+        }
     }
     let mut bytes = 0;
     for f in &files {
@@ -206,5 +208,17 @@ pub fn table(meta: &RecordMeta, now_ns: u64) -> VerifyTable {
         },
         end_reason: meta.end_reason,
         end_detail: meta.end_detail.clone(),
+        event_lines: Vec::new(),
     }
+}
+
+/// The event lines of the recording in `dir`; none for a recording from before them (proto
+/// 1.20), and a line cut off by a killed writer ends the list.
+pub fn event_lines(dir: &Path) -> Vec<EventLine> {
+    let Ok(text) = std::fs::read_to_string(dir.join(EVENT_LINES)) else {
+        return Vec::new();
+    };
+    text.lines()
+        .map_while(|l| serde_json::from_str(l).ok())
+        .collect()
 }

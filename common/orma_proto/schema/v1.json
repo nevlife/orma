@@ -5035,6 +5035,13 @@
           },
           "type": "array"
         },
+        "event_lines": {
+          "description": "What orma-collectd told its clients during the recording, from `event_lines.jsonl`.\nProto 1.20 (design 20.17.3).",
+          "items": {
+            "$ref": "#/$defs/EventLine"
+          },
+          "type": "array"
+        },
         "totals": {
           "$ref": "#/$defs/VerifyTotals"
         },

@@ -244,7 +244,10 @@ fn a_recording_outlives_its_client_and_any_client_stops_it() {
     assert_eq!(m.end_reason, Some(EndReason::UserStop));
     assert_eq!(m.owner.client, "rqt_orma");
     assert!(m.ended.is_some());
-    assert_eq!(m.files, ["events/000.ormaev", "windows.jsonl"]);
+    assert_eq!(
+        m.files,
+        ["events/000.ormaev", "windows.jsonl", "event_lines.jsonl"]
+    );
     for system in [&m.system_start, &m.system_end] {
         assert!(system.contains_key("kernel.release") && system.contains_key("clocksource"));
     }
@@ -376,6 +379,10 @@ fn duration_and_size_limits_end_recordings() {
     .unwrap();
 
     let started = Instant::now();
+    let (long, long_dir) = c.start(RecordOptions {
+        kind: Some(RecordKind::Windows),
+        ..options(&dir)
+    });
     let (short, short_dir) = c.start(RecordOptions {
         max_duration_s: Some(1),
         ..options(&dir)
@@ -399,6 +406,26 @@ fn duration_and_size_limits_end_recordings() {
     assert_eq!(meta(&small_dir).end_reason, Some(EndReason::MaxSize));
     let limit_lines = c.lines.iter().filter(|l| l.kind == "record_limit").count();
     assert_eq!(limit_lines, 2);
+    // Each recording keeps the lines sent while it ran: the long one saw both limits.
+    c.stop(&long);
+    let kept = orma_collectd::record::show::event_lines(&long_dir);
+    assert_eq!(
+        kept.iter().filter(|l| l.kind == "record_limit").count(),
+        2,
+        "{kept:?}"
+    );
+    let shown = c.request(ClientOp::RecordShow {
+        record_id: None,
+        dir: Some(long_dir.to_string_lossy().into()),
+    });
+    let Ok(ReplyBody::RecordShow { table }) = shown else {
+        panic!("{shown:?}")
+    };
+    assert_eq!(table.event_lines, kept);
+    assert!(
+        orma_collectd::record::show::event_lines(&dir).is_empty(),
+        "no file, no lines"
+    );
     let lines = std::fs::read_to_string(small_dir.join("windows.jsonl")).unwrap();
     assert!(lines.lines().count() >= 2);
     for line in lines.lines() {

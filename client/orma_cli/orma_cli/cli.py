@@ -450,6 +450,12 @@ def print_show(t):
     )
     detail = f" ({t['end_detail']})" if t["end_detail"] else ""
     print(f"end: {t['end_reason'] or '-'}{detail}")
+    for m in t.get("event_lines", []):
+        print(f"{clock(m['t_real_ns'])} [{m['level']}] {m['kind']}: {m['text']}")
+
+
+def clock(t_real_ns):
+    return time.strftime("%H:%M:%S", time.localtime(t_real_ns / 1e9))
 
 
 def cmd_status(args):

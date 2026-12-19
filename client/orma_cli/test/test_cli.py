@@ -252,6 +252,15 @@ def test_record_ctrl_c_stops(fake, env, capsys):
     assert recording_states(capsys)["r-fake-1"] == "finalized"
 
 
+def test_record_show_prints_the_recordings_event_lines(fake, env, capsys):
+    assert main(["record", "show", "r-fake-1"]) == 0
+    shown = json.loads((GOLDEN / "server" / "reply_record_show.json").read_text())["table"]
+    m = shown["event_lines"][0]
+    assert (
+        f"{cli.clock(m['t_real_ns'])} [warn] record_limit: {m['text']}" in capsys.readouterr().out
+    )
+
+
 @pytest.mark.parametrize("sig", [signal.SIGHUP, signal.SIGTERM])
 def test_record_hangup_keeps_recording(fake, env, sig, capsys):
     process = start_record(fake)

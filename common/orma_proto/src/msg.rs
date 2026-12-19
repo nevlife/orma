@@ -424,6 +424,10 @@ types! {
         pub totals: VerifyTotals,
         pub end_reason: Option<EndReason>,
         pub end_detail: Option<String>,
+        /// What orma-collectd told its clients during the recording, from `event_lines.jsonl`.
+        /// Proto 1.20 (design 20.17.3).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub event_lines: Vec<EventLine>,
     }
 
     pub struct VerifyRow {

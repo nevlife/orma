@@ -354,7 +354,7 @@ orma record [--pid PID]... [--method M] [--kind events|windows] [options]
 ```bash
 orma record list                       # active and recent recordings
 orma record stop <id>
-orma record show <id or directory>     # verification table: events, loss, Hz and warnings per entity
+orma record show <id or directory>     # verification table: events, loss, Hz, warnings, event lines
 ```
 
 기록 디렉터리:
@@ -363,6 +363,7 @@ orma record show <id or directory>     # verification table: events, loss, Hz an
 orma-20261008-153012/
   meta.json        targets, method, options, attached libraries, loss, gaps, end reason
   windows.jsonl    one line per window
+  event_lines.jsonl  the event lines sent during the recording, one per line
   events/000.ormaev
   ctf/             lttng method only
 ```
@@ -379,6 +380,9 @@ orma-20261008-153012/
 - `interference`: 기록 시작부터 끝까지 늘어난 커널 counter다. CPU별 interrupt(`LOC`, `RES`, `CAL`, `TLB`, device interrupt 합 `dev`)와 softirq, vmstat의 reclaim, compaction, major fault, TLB flush, PSI, steal, 대상 스레드별 minor fault와 major fault, 실행 시간과 대기 시간을 담는다.
 - `realtime_steps`: 기록 중에 CLOCK_REALTIME이 점프한 시각이다. 그 근처의 `header.stamp` 나이와 timestamp matching은 신뢰하지 않는다.
 - `probe_changes`: ormad가 probe를 부착하거나 해제한 구간이다. 그동안 커널이 코드를 고치고 TLB를 비우므로, 그 구간의 tail은 orma가 만든 것으로 본다.
+- `proto`: 기록한 orma-collectd의 프로토콜 버전이다. 1.20 전의 기록에는 없다. 보고서는 이것으로 기록에 없을 수 있는 필드를 가린다.
+
+`event_lines.jsonl`은 기록하는 동안 orma-collectd와 ormad가 클라이언트에 보낸 알림(다른 기록의 종료, 수집 지점 없음, chain 경보 등)이다. 한 줄이 JSON 하나이고, `orma record show`와 보고서 5절에 나온다. 그 기록 자신의 종료 알림은 파일을 닫은 뒤에 나가므로 들어 있지 않다. 1.20 전의 기록에는 이 파일이 없고, 그래도 열린다.
 
 ## 6. 분석과 내보내기
 

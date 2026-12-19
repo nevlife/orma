@@ -405,7 +405,23 @@ LEAVES_OUT = [
 ]  # fmt: skip
 
 
-def page_data(rec, meta):
+def event_lines(directory):
+    """What orma-collectd said while recording; a recording from before proto 1.20 has no file."""
+    path = os.path.join(directory, "event_lines.jsonl")
+    if not os.path.exists(path):
+        return None
+    out = []
+    with open(path) as f:
+        for line in f:
+            try:
+                m = json.loads(line)
+            except json.JSONDecodeError:  # the last line of a killed writer
+                break
+            out.append([m["t_real_ns"] / 1e9, m["level"], m["kind"], m["text"]])
+    return out
+
+
+def page_data(rec, meta, lines=None):
     """The JSON the page script draws. Processes are referred to by their index."""
     pids = sorted(rec.comm, key=lambda p: -sum(v or 0 for v in rec.get(f"cpu:{p}")))
     index = {p: i for i, p in enumerate(pids)}
@@ -470,7 +486,7 @@ def page_data(rec, meta):
             "details": rec.details.page(meta), "probes_missing": rec.details.probes_missing(meta),
             "options": [[o, bool(options.get(o)), f] for o, f in report_detail.OPTION_FIELDS.items()],
             "not_in_report": sorted(report_detail.NOT_IN_REPORT.items()),
-            "leaves_out": LEAVES_OUT}  # fmt: skip
+            "leaves_out": LEAVES_OUT, "event_lines": lines}  # fmt: skip
 
 
 def info(meta):
@@ -498,7 +514,7 @@ def write(directory, output):
     with open(os.path.join(directory, "meta.json")) as f:
         meta = json.load(f)
     rec = build(directory)
-    data = json.dumps(page_data(rec, meta), separators=(",", ":"))
+    data = json.dumps(page_data(rec, meta, event_lines(directory)), separators=(",", ":"))
     title = html.escape(meta["options"].get("name") or os.path.basename(directory))
     with open(os.path.join(os.path.dirname(__file__), "report.html")) as f:
         template = f.read()
