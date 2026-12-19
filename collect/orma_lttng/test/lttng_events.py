@@ -47,8 +47,7 @@ def main():
         name = event.split(":")[1]
         if event.startswith("orma:") and name in ROS2:
             twin = "ros2:rmw_publish" if name == "rmw_publish_rcl" else f"ros2:{name}"
-            # The stub takes without the point, which orma records for it.
-            n -= 3 if stubs and name == "rmw_take" else 0
+            # The caller calls ros_trace_rmw_take itself as often as the stub takes.
             if kinds[twin] != n:
                 failed.append(f"{twin}: {kinds[twin]} events, want {n}")
     unexpected = {k for k in kinds if k.split(":")[0] in ("orma", "flux")} - set(want)
@@ -58,11 +57,9 @@ def main():
     def words(name):
         return [[int(w, 16) for w in f["p"]] for k, f in got if k == f"orma:{name}"]
 
-    traced = [w for w in words("rmw_take") if w[0] != 0x5250]
-    if [w[3] for w in traced] != [STAMP] * 3:
-        failed.append(f"rmw_take stamps {traced}, want {STAMP}")
-    if stubs and [(w[2], w[4]) for w in words("rmw_take") if w[0] == 0x5250] != [(77, 1)] * 3:
-        failed.append(f"rmw_take without the point {words('rmw_take')}")
+    # orma's take is the stub rmw call's return, whose message is the caller's buffer.
+    if stubs and [(w[0], w[2], w[3], w[4]) for w in words("rmw_take")] != [(0x5250, 77, 0, 1)] * 3:
+        failed.append(f"rmw_take {words('rmw_take')}")
     if any(w[2] != STAMP for w in words("rcl_publish")):
         failed.append("rcl_publish stamps")
     if [w[0] for w in words("callback_start")] != [0x1001, 0x1002, 0x1003]:

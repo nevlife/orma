@@ -123,11 +123,11 @@ pub static RMW_CALLS: LruHashMap<u32, RmwPending> = LruHashMap::with_max_entries
 
 /// A take this thread began: the subscription, its `bool * taken` and its `rmw_message_info_t *`.
 #[map]
-pub static TAKE_CALLS: LruHashMap<u32, [u64; 3]> = LruHashMap::with_max_entries(MAX_THREADS, 0);
+pub static SEQ_TAKES: LruHashMap<u32, [u64; 3]> = LruHashMap::with_max_entries(MAX_THREADS, 0);
 
-/// A take in which no `rmw_take` point came yet: the first four arguments of the call.
+/// A take this thread began: its first four arguments and which message it fills.
 #[map]
-pub static UNTRACED_TAKES: LruHashMap<u32, [u64; 4]> = LruHashMap::with_max_entries(MAX_THREADS, 0);
+pub static TAKES: LruHashMap<u32, [u64; 5]> = LruHashMap::with_max_entries(MAX_THREADS, 0);
 
 /// An actual `QoS` query this thread began: the rmw endpoint and the `rmw_qos_profile_t *` it fills.
 #[map]

@@ -47,8 +47,6 @@ pub enum Cond {
     RclIpc,
     /// An rclpy module with the conversion anchors of the overhaul (`RCLPY_CONTRACT`).
     RclpyAnchors,
-    /// `rmw_fastrtps` 9, whose takes from a buffer channel are untraced.
-    BufferTakes,
     /// Cyclone DDS 0.10: 11 renamed `nn_defrag_*`, hides them, and moved the arguments of
     /// `ddsi_new_proxy_writer` (design 20.16.1).
     Cyclone010,
@@ -230,6 +228,18 @@ const RMW_TAKES: Sym = Sym::Names(&[
     "rmw_take_with_info",
     "rmw_take_serialized_message_with_info",
 ]);
+/// The takes whose message has no Header in front.
+const RMW_TAKES_RAW: Sym = Sym::Names(&[
+    "rmw_take_serialized_message_with_info",
+    "rmw_take_dynamic_message_with_info",
+]);
+/// Every take of one message librcl makes (`rmw_take_sequence` it makes for no executor).
+const RMW_TAKES_ALL: Sym = Sym::Names(&[
+    "rmw_take_with_info",
+    "rmw_take_serialized_message_with_info",
+    "rmw_take_dynamic_message_with_info",
+    "rmw_take_loaned_message_with_info",
+]);
 
 const RMW_ACTUAL_QOS: Sym = Sym::Names(&[
     "rmw_publisher_get_actual_qos",
@@ -291,17 +301,32 @@ pub const PROGS: &[Prog] = &[
         cond: Cond::RclAbi,
         ..tp("rmw_publish", Hot)
     },
-    tp("rmw_take", Hot),
     Prog {
         point: "rmw_take",
-        cond: Cond::BufferTakes,
-        ..p("rmw_take_untraced", Lib::RmwFastrtps, Hot, RMW_TAKES)
+        ..p(
+            "rmw_take",
+            Lib::RmwImplementation,
+            Hot,
+            Sym::Name("rmw_take_with_info"),
+        )
     },
     Prog {
         point: "rmw_take",
-        cond: Cond::BufferTakes,
+        ..p("rmw_take_raw", Lib::RmwImplementation, Hot, RMW_TAKES_RAW)
+    },
+    Prog {
+        point: "rmw_take",
+        ..p(
+            "rmw_take_loaned",
+            Lib::RmwImplementation,
+            Hot,
+            Sym::Name("rmw_take_loaned_message_with_info"),
+        )
+    },
+    Prog {
+        point: "rmw_take",
         ret: true,
-        ..p("rmw_take_untraced_ret", Lib::RmwFastrtps, Hot, RMW_TAKES)
+        ..p("rmw_take_ret", Lib::RmwImplementation, Hot, RMW_TAKES_ALL)
     },
     tp("rcl_take", Hot),
     tp("rclcpp_take", Hot),

@@ -273,9 +273,9 @@ static void check_fields(void)
   ros_trace_rcl_publish(K(0x7), message);
   const orma_ev_publish * pub = (const void *)(last_record(s, ORMA_EV_RCL_PUBLISH) + 1);
   CHECK(pub->publisher == 0x7 && pub->stamp == message[0]);
+  // orma records takes at the rmw call's return, not at this point.
   ros_trace_rmw_take(K(0x8), message, 42, false);
-  const orma_ev_rmw_take * take = (const void *)(last_record(s, ORMA_EV_RMW_TAKE) + 1);
-  CHECK(take->stamp == 0 && take->source_timestamp == 42 && take->taken == 0);
+  CHECK(records(s, ORMA_EV_RMW_TAKE, 0) == 0);
 
   char name[300];
   memset(name, 'n', sizeof name - 1);

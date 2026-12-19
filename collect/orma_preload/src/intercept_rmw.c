@@ -1,9 +1,9 @@
 // The rmw publish and take calls (design 20.13), timed while the header's options ask for it.
 // librcl calls them through its PLT into librmw_implementation.so, which passes them to the rmw
-// the process loaded; the ros_trace_rmw_publish and ros_trace_rmw_take points lie inside them.
+// the process loaded; the ros_trace_rmw_publish point lies inside rmw_publish.
 //
-// rmw_fastrtps 9 does not reach its rmw_take point when it takes a type that holds a uint8[] from
-// its buffer channels (20.16.6): a take that took a message without it is recorded here instead.
+// Every take is recorded at the return of the four take calls librcl makes, on every distro and
+// rmw: not at the rmw's rmw_take point, which some rmws skip (20.16.6).
 //
 // With the loss option a take also records the publication sequence number the rmw gave the message
 // (20.16.4); orma-collectd counts the numbers skipped.
@@ -35,12 +35,6 @@ rmw_publish(const void * publisher, const void * ros_message, void * allocation)
 ORMA_EXPORT rmw_ret_t rmw_take_with_info(
   const void * subscription, void * ros_message, bool * taken, void * message_info,
   void * allocation);
-ORMA_EXPORT rmw_ret_t rmw_take_serialized_message_with_info(
-  const void * subscription, void * serialized_message, bool * taken, void * message_info,
-  void * allocation);
-
-// Whether ros_trace_rmw_take was called on this thread since the running take began.
-__thread bool orma_take_traced __attribute__((tls_model("initial-exec")));
 
 // The front of rmw_message_info_t, held to rmw/types.h by test/signatures.c too.
 struct orma_message_info
@@ -53,17 +47,25 @@ struct orma_message_info
   uint64_t gid[2];
 };
 
-static void untraced(
-  const void * subscription, const void * message, const struct orma_message_info * info)
+static void numbered(const void * subscription, const struct orma_message_info * info);
+
+// What a take call took. `message` is the message, or null for a serialized or dynamic one, whose
+// front is no Header.
+static void took(
+  const void * subscription, const void * message, const void * handle, bool taken,
+  const struct orma_message_info * info)
 {
   orma_ev_rmw_take ev = {
     .rmw_subscription = ORMA_U64(subscription),
-    .message = ORMA_U64(message),
-    .source_timestamp = info == NULL ? 0 : info->source_timestamp,
-    .stamp = orma_stamp(message),
-    .taken = 1,
+    .message = ORMA_U64(handle),
+    .source_timestamp = taken && info != NULL ? info->source_timestamp : 0,
+    .stamp = taken ? orma_stamp(message) : 0,
+    .taken = taken,
   };
   orma_emit_rmw_take(&ev);
+  if (taken && info != NULL && orma_backend_loss_on()) {
+    numbered(subscription, info);
+  }
 }
 
 static void numbered(const void * subscription, const struct orma_message_info * info)
@@ -121,42 +123,38 @@ rmw_ret_t rmw_take_with_info(
   }
   const bool timed = orma_backend_rmw_on();
   uint64_t t0 = timed ? orma_now() : 0;
-  orma_take_traced = false;
   rmw_ret_t r = next(subscription, ros_message, taken, message_info, allocation);
-  const bool got = r == 0 && taken != NULL && *taken;
-  if (got && !orma_take_traced) {
-    untraced(subscription, ros_message, message_info);
+  if (r == 0 && taken != NULL) {
+    took(subscription, ros_message, ros_message, *taken, message_info);
   }
   if (timed) {
     called(subscription, ORMA_RMW_CALL_TAKE, r, taken != NULL && *taken, t0);
   }
-  if (got && message_info != NULL && orma_backend_loss_on()) {
-    numbered(subscription, message_info);
-  }
   return r;
 }
 
-rmw_ret_t rmw_take_serialized_message_with_info(
-  const void * subscription, void * serialized_message, bool * taken, void * message_info,
-  void * allocation)
-{
-  rmw_ret_t (*next)(const void *, void *, bool *, void *, void *) =
-    ORMA_NEXT(rmw_take_serialized_message_with_info, RMW, ORMA_EV_RMW_TAKE);
-  if (next == NULL) {
-    return RMW_RET_ERROR;
+// rmw_take_serialized_message_with_info, rmw_take_dynamic_message_with_info and
+// rmw_take_loaned_message_with_info: `message` is the message from the call's second argument.
+#define TAKE_POINT(name, message)                                                                 \
+  ORMA_EXPORT rmw_ret_t name(                                                                     \
+    const void * subscription, void * out, bool * taken, void * message_info, void * allocation); \
+  rmw_ret_t name(                                                                                 \
+    const void * subscription, void * out, bool * taken, void * message_info, void * allocation)  \
+  {                                                                                               \
+    rmw_ret_t (*next)(const void *, void *, bool *, void *, void *) =                             \
+      ORMA_NEXT(name, RMW, ORMA_EV_RMW_TAKE);                                                     \
+    if (next == NULL) return RMW_RET_ERROR;                                                       \
+    rmw_ret_t r = next(subscription, out, taken, message_info, allocation);                       \
+    if (r == 0 && taken != NULL) {                                                                \
+      const void * m = *taken ? (message) : NULL;                                                 \
+      took(subscription, m, *taken ? (m != NULL ? m : out) : NULL, *taken, message_info);         \
+    }                                                                                             \
+    return r;                                                                                     \
   }
-  orma_take_traced = false;
-  rmw_ret_t r = next(subscription, serialized_message, taken, message_info, allocation);
-  if (r == 0 && taken != NULL && *taken) {
-    if (!orma_take_traced) {
-      untraced(subscription, serialized_message, message_info);
-    }
-    if (message_info != NULL && orma_backend_loss_on()) {
-      numbered(subscription, message_info);
-    }
-  }
-  return r;
-}
+
+TAKE_POINT(rmw_take_serialized_message_with_info, NULL)
+TAKE_POINT(rmw_take_dynamic_message_with_info, NULL)
+TAKE_POINT(rmw_take_loaned_message_with_info, *(void **)out)
 
 #define QOS_POINT(name)                                                         \
   ORMA_EXPORT rmw_ret_t name(const void * endpoint, struct orma_rmw_qos * qos); \

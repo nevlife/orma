@@ -28,6 +28,13 @@ SAME(
   rmw_take_with_info, rmw_ret_t, const rmw_subscription_t *, void *, bool *, rmw_message_info_t *,
   rmw_subscription_allocation_t *);
 SAME(
+  rmw_take_loaned_message_with_info, rmw_ret_t, const rmw_subscription_t *, void **, bool *,
+  rmw_message_info_t *, rmw_subscription_allocation_t *);
+SAME(
+  rmw_take_dynamic_message_with_info, rmw_ret_t, const rmw_subscription_t *,
+  rosidl_dynamic_typesupport_dynamic_data_t *, bool *, rmw_message_info_t *,
+  rmw_subscription_allocation_t *);
+SAME(
   rmw_take_serialized_message_with_info, rmw_ret_t, const rmw_subscription_t *,
   rmw_serialized_message_t *, bool *, rmw_message_info_t *, rmw_subscription_allocation_t *);
 

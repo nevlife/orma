@@ -36,8 +36,6 @@ pub enum Lib {
     Zenohc,
     /// rclpy's extension module, `_rclpy_pybind11.<python abi>.so`.
     Rclpy,
-    /// The Fast DDS rmw, for the takes it does not trace (design 20.16.6).
-    RmwFastrtps,
     /// The rmw dispatch library, where every loan is returned (rclpy calls it directly).
     RmwImplementation,
 }
@@ -51,7 +49,6 @@ impl Lib {
             "librclcpp.so" => Lib::Rclcpp,
             "librmw_implementation.so" => Lib::RmwImplementation,
             "librmw_fastrtps_shared_cpp.so" => Lib::Fastdds,
-            "librmw_fastrtps_cpp.so" => Lib::RmwFastrtps,
             "librmw_cyclonedds_cpp.so" => Lib::Cyclone,
             // A process maps the file its soname names, libflux_ffi.so.<abi>.
             n if n.strip_prefix("libflux_ffi.so").is_some_and(abi) => Lib::Flux,

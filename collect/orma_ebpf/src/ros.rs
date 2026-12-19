@@ -341,7 +341,54 @@ pub fn rmw_publish_rcl(ctx: ProbeContext) -> u32 {
     0
 }
 
-fn took(ns: u64, handle: u64, message: u64, source_timestamp: i64, taken: u32) {
+// Every take at the return of the take calls librcl makes (design 20.16.6):
+// rmw_take_with_info(subscription, ros_message, bool * taken, message_info, allocation), and the
+// serialized, dynamic and loaned ones with the same arguments. The message whose front is read for
+// a Header: the second argument, none, or the pointer the second argument points to.
+const TAKE_MESSAGE: u64 = 0;
+const TAKE_RAW: u64 = 1;
+const TAKE_LOANED: u64 = 2;
+
+fn take_enter(ctx: &ProbeContext, kind: u64) -> u32 {
+    let call = [a(ctx, 0), a(ctx, 1), a(ctx, 2), a(ctx, 3), kind];
+    let _ = TAKES.insert(tid(), call, 0);
+    0
+}
+
+#[uprobe]
+pub fn rmw_take(ctx: ProbeContext) -> u32 {
+    take_enter(&ctx, TAKE_MESSAGE)
+}
+
+#[uprobe]
+pub fn rmw_take_raw(ctx: ProbeContext) -> u32 {
+    take_enter(&ctx, TAKE_RAW)
+}
+
+#[uprobe]
+pub fn rmw_take_loaned(ctx: ProbeContext) -> u32 {
+    take_enter(&ctx, TAKE_LOANED)
+}
+
+#[uretprobe]
+pub fn rmw_take_ret(ctx: RetProbeContext) -> u32 {
+    let ns = now();
+    if !mine(&ctx) {
+        return 0;
+    }
+    let Some([handle, out, taken, info, kind]) = take(&TAKES) else {
+        return 0;
+    };
+    if ctx.ret::<i32>() != 0 {
+        return 0;
+    }
+    // SAFETY: the kernel checks the user addresses.
+    let taken = u32::from(unsafe { bpf_probe_read_user(taken as *const u8) }.unwrap_or(0) != 0);
+    let message = if kind == TAKE_LOANED && taken != 0 {
+        read_u64(out)
+    } else {
+        out
+    };
     if taken != 0 {
         rmw_topic(ORMA_EV_RMW_SUBSCRIPTION_TOPIC, SEEN_SUB_TOPIC, handle, ns);
     }
@@ -349,49 +396,17 @@ fn took(ns: u64, handle: u64, message: u64, source_timestamp: i64, taken: u32) {
         let ev = orma_ev_rmw_take {
             rmw_subscription: handle,
             message,
-            source_timestamp,
-            stamp: if taken != 0 { stamp(message) } else { 0 },
+            // rmw_message_info_t: source_timestamp first.
+            source_timestamp: if taken != 0 { read_u64(info) as i64 } else { 0 },
+            stamp: if taken != 0 && kind != TAKE_RAW {
+                stamp(message)
+            } else {
+                0
+            },
             taken,
             pad: 0,
         };
         emit(ORMA_EV_RMW_TAKE, ns, &ev, []);
-    }
-}
-
-// ros_trace_rmw_take(rmw_subscription_handle, message, source_timestamp, taken)
-#[uprobe]
-pub fn rmw_take(ctx: ProbeContext) -> u32 {
-    let ns = now();
-    let _ = UNTRACED_TAKES.remove(tid());
-    took(ns, a(&ctx, 0), a(&ctx, 1), a(&ctx, 2) as i64, flag(&ctx, 3));
-    0
-}
-
-// rmw_fastrtps 9 does not reach the point above when it takes a type that holds a uint8[] from its
-// buffer channels (design 20.16.6).
-// rmw_take_with_info(subscription, ros_message, bool * taken, message_info, allocation) and
-// rmw_take_serialized_message_with_info, with the same arguments
-#[uprobe]
-pub fn rmw_take_untraced(ctx: ProbeContext) -> u32 {
-    let call = [a(&ctx, 0), a(&ctx, 1), a(&ctx, 2), a(&ctx, 3)];
-    let _ = UNTRACED_TAKES.insert(tid(), call, 0);
-    0
-}
-
-#[uretprobe]
-pub fn rmw_take_untraced_ret(ctx: RetProbeContext) -> u32 {
-    let ns = now();
-    if !mine(&ctx) {
-        return 0;
-    }
-    let Some([handle, message, taken, info]) = take(&UNTRACED_TAKES) else {
-        return 0;
-    };
-    // SAFETY: the kernel checks the user address.
-    let taken = unsafe { bpf_probe_read_user(taken as *const u8) }.unwrap_or(0);
-    if ctx.ret::<i32>() == 0 && taken != 0 {
-        // rmw_message_info_t: source_timestamp first; 0 without one, as in the point.
-        took(ns, handle, message, read_u64(info) as i64, 1);
     }
     0
 }

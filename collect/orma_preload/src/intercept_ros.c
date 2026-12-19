@@ -211,23 +211,6 @@ ROS_POINT(
   callback_added(orma_emit_rclcpp_subscription_callback_added, subscription, callback);
 }
 
-ROS_POINT(
-  rmw_take, ORMA_EV_RMW_TAKE,
-  (const void * rmw_subscription_handle, const void * message, int64_t source_timestamp,
-   const bool taken),
-  (rmw_subscription_handle, message, source_timestamp, taken))
-{
-  orma_ev_rmw_take ev = {
-    .rmw_subscription = ORMA_U64(rmw_subscription_handle),
-    .message = ORMA_U64(message),
-    .source_timestamp = source_timestamp,
-    .stamp = taken ? orma_stamp(message) : 0,
-    .taken = taken,
-  };
-  orma_emit_rmw_take(&ev);
-  orma_take_traced = true;
-}
-
 ROS_POINT(rcl_take, ORMA_EV_RCL_TAKE, (const void * message), (message))
 {
   orma_ev_take ev = {.message = ORMA_U64(message)};

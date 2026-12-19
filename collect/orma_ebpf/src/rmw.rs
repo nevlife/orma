@@ -127,7 +127,7 @@ pub fn rmw_take_seq(ctx: ProbeContext) -> u32 {
             ctx.arg::<u64>(2).unwrap_or(0),
             ctx.arg::<u64>(3).unwrap_or(0),
         ];
-        let _ = TAKE_CALLS.insert(tid(), call, 0);
+        let _ = SEQ_TAKES.insert(tid(), call, 0);
     }
     0
 }
@@ -137,7 +137,7 @@ pub fn rmw_take_seq_ret(ctx: RetProbeContext) -> u32 {
     if !mine(&ctx) || !streamed(tgid()) {
         return 0;
     }
-    let Some([rmw_subscription, taken, info]) = take(&TAKE_CALLS) else {
+    let Some([rmw_subscription, taken, info]) = take(&SEQ_TAKES) else {
         lost(LOST_UNPAIRED);
         return 0;
     };

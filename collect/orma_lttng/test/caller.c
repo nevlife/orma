@@ -251,7 +251,6 @@ int main(int argc, char ** argv)
     "rcl_subscription_init",
     "rclcpp_subscription_init",
     "rclcpp_subscription_callback_added",
-    "rmw_take",
     "rcl_take",
     "rclcpp_take",
     "rcl_service_init",
@@ -287,7 +286,7 @@ int main(int argc, char ** argv)
     expect("orma:dds_sample", 1);
     expect("orma:rmw_qos", 1);
     expect("orma:rmw_take_seq", 1);
-    expect("orma:rmw_take", 2);
+    expect("orma:rmw_take", 1);
   }
 #if ORMA_FLUX
   const char * flux[] = {

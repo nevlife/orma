@@ -42,8 +42,6 @@ void orma_rclcpp_report_unbound(void);
 
 #define ORMA_NEXT(fn, lib, event) ORMA_NEXT_BY(__typeof__(&fn), #fn, orma_resolve, lib, event)
 
-extern __thread bool orma_take_traced __attribute__((tls_model("initial-exec")));
-
 static inline uint64_t orma_stamp(const void * message)
 {
   uint64_t s = 0;
