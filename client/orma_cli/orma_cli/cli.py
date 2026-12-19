@@ -19,7 +19,7 @@ from orma_client import OrmaError, view
 
 METHODS = ("uprobe", "preload", "lttng")
 LAUNCH_METHODS = ("preload", "lttng")
-EXTRAS = ("bandwidth", "sched", "malloc", "pss", "gpu", "dds", "rmw", "futex", "loss")
+EXTRAS = orma_client.RECORD_SWITCHES
 MONITOR_OPTIONS = ("gpu", "dds", "rmw", "futex", "loss", "chains", "latest_nodes")
 EXPORT_METRICS = ("processes", "threads", "nodes", "executors", "callbacks", "topics")
 EXPORT_METRICS += ("subscriptions", "flows", "spans", "chains", "host", "agent")

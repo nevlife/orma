@@ -171,7 +171,7 @@ def test_the_form_sends_pss_and_all_checks_every_extra(app):
     from rqt_orma.recordings import RecordForm
 
     form = RecordForm([], remote=True, pick_targets=False)
-    assert form.fields()["pss"] is False
+    assert "pss" not in form.fields()
     form.full.click()
     fields = form.fields()
     assert {k: fields[k] for k in EXTRAS} == dict.fromkeys(EXTRAS, True)

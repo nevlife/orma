@@ -1,8 +1,5 @@
 """Recordings: the list, the start form and stop."""
 
-import os
-import time
-
 import orma_client
 from orma_cli.cli import clock
 from orma_client import OrmaError
@@ -34,25 +31,27 @@ LIST_HEADS += ["size left", "events", "lost", "owner", "end", "dir"]
 ENDED_OK = ("user_stop", "max_duration", "max_size")
 DURATIONS = (("s", 1), ("min", 60), ("h", 3600), ("d", 86400))
 SIZES = (("KiB", 1 << 10), ("MiB", 1 << 20), ("GiB", 1 << 30))
-# (field, label, default value, default unit, units); a default of 0 shows "none".
+# (field, label, unit shown first, units, orma-collectd's default). 0 shows "default" and sends
+# nothing, as `orma record` without the option.
 LIMITS = (
-    ("max_duration_s", "Max duration (--max-duration)", 24, "h", DURATIONS),
-    ("max_bytes", "Max size (--max-size)", 8, "GiB", SIZES),
-    ("split_bytes", "Split size (--split-size)", 0, "GiB", SIZES),
-    ("split_duration_s", "Split duration (--split-duration)", 0, "min", DURATIONS),
-    ("cache_bytes", "Write buffer (--cache)", 16, "MiB", SIZES),
-)
+    ("max_duration_s", "Max duration (--max-duration)", "min", DURATIONS,
+     "events 30 min, windows 24 h"),
+    ("max_bytes", "Max size (--max-size)", "GiB", SIZES, "events 8 GiB, windows 1 GiB"),
+    ("split_bytes", "Split size (--split-size)", "GiB", SIZES, "1 GiB"),
+    ("split_duration_s", "Split duration (--split-duration)", "min", DURATIONS, "not split"),
+    ("cache_bytes", "Write buffer (--cache)", "MiB", SIZES, "16 MiB"),
+)  # fmt: skip
 
 
 class UnitEdit(QWidget):
-    """A number and its unit. With `none`, 0 shows "none" and means the option is not sent."""
+    """A number and its unit. With `none`, 0 shows `none` and means the option is not sent."""
 
     def __init__(self, value, unit, units, none, parent=None):
         super().__init__(parent)
         self.number = QSpinBox()
         self.number.setRange(0 if none else 1, 1_000_000)
         if none:
-            self.number.setSpecialValueText("none")
+            self.number.setSpecialValueText(none)
         self.unit = QComboBox()
         for name, scale in units:
             self.unit.addItem(name, scale)
@@ -104,9 +103,9 @@ def choice(values):
 
 
 class RecordForm(QWidget):
-    """The options of `orma record`, one widget each, filled with the values a recording takes
-    when left alone; every one shown is sent. Without `pick_targets` it records all processes,
-    as on several hosts at once."""
+    """The options of `orma record`, one widget each. An option left alone is not sent, so
+    orma-collectd chooses it as for `orma record` without it. Without `pick_targets` it records
+    all processes, as on several hosts at once."""
 
     def __init__(self, processes, remote, pick_targets=True, parent=None):
         super().__init__(parent)
@@ -139,8 +138,8 @@ class RecordForm(QWidget):
         self.kind = choice(("events", "windows"))
         form.addRow("Kind (--kind)", self.kind)
         # On another host the directory is that host's: no file dialog, and the default there.
-        self.dir = QLineEdit("" if remote else os.path.expanduser("~"))
-        self.dir.setPlaceholderText("absolute path on the host; empty for its default")
+        self.dir = QLineEdit()
+        self.dir.setPlaceholderText("absolute path on the host; empty: ~/.local/share/orma/records")
         row = QHBoxLayout()
         row.addWidget(self.dir)
         if not remote:
@@ -148,28 +147,29 @@ class RecordForm(QWidget):
             browse.clicked.connect(self._browse)
             row.addWidget(browse)
         form.addRow("Directory (-o)", row)
-        self.name = QLineEdit(time.strftime("orma_%Y%m%d_%H%M%S"))
+        self.name = QLineEdit()
+        self.name.setPlaceholderText("empty: orma-<start time, UTC>")
         form.addRow("Name (--name)", self.name)
         self.limits = {}
-        for field, label, value, unit, units in LIMITS:
-            self.limits[field] = UnitEdit(value, unit, units, none=value == 0)
+        for field, label, unit, units, default in LIMITS:
+            self.limits[field] = UnitEdit(0, unit, units, none=f"default ({default})")
             form.addRow(label, self.limits[field])
         self.compression = choice(("none", "zstd"))
         form.addRow("Compression (--compression)", self.compression)
-        # The opt-in collections, as the checkboxes show them; each is sent either way.
+        # The opt-in collections. Partly checked is orma-collectd's choice and sends nothing.
         self.switches = {}
         extras = QGridLayout()
-        defaults = (("bandwidth", True), ("gpu", True), ("dds", True), ("sched", False))
-        defaults += (("rmw", False), ("futex", False), ("malloc", False), ("pss", False))
-        defaults += (("loss", False),)
-        for i, (name, on) in enumerate(defaults):
+        for i, name in enumerate(orma_client.RECORD_SWITCHES):
             box = QCheckBox(name)
-            box.setChecked(on)
+            box.setTristate(True)
+            box.setCheckState(Qt.CheckState.PartiallyChecked)
+            box.setToolTip("partly checked: " + ("on with ormad" if name == "sched" else "off"))
             self.switches[name] = box
             extras.addWidget(box, i // 3, i % 3)
         self.full = QPushButton("All (--full)")
         self.full.clicked.connect(lambda: [b.setChecked(True) for b in self.switches.values()])
-        extras.addWidget(self.full, len(defaults) // 3, len(defaults) % 3)
+        n = len(self.switches)
+        extras.addWidget(self.full, n // 3, n % 3)
         form.addRow("Extra collection", extras)
         self.chains = QLineEdit()
         self.chains.setPlaceholderText("NAME=TOPIC,TOPIC,...[:first], space-separated")
@@ -212,7 +212,11 @@ class RecordForm(QWidget):
             chains=[orma_client.parse_chain(c) for c in self.chains.text().split()] or None,
             latest_nodes=self.latest_nodes.text().split() or None,
         )
-        options.update((k, box.isChecked()) for k, box in self.switches.items())
+        options.update(
+            (k, box.checkState() == Qt.CheckState.Checked)
+            for k, box in self.switches.items()
+            if box.checkState() != Qt.CheckState.PartiallyChecked
+        )
         return orma_client.record_start(self.method.currentData(), targets, **options)
 
 

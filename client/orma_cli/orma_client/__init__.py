@@ -20,6 +20,9 @@ LIBRARIES = {
     "preload": ("orma_preload", "liborma_preload.so"),
     "lttng": ("orma_lttng", "liborma_lttng.so"),
 }
+# The opt-in collections of a recording. One not given is orma-collectd's to choose: sched when
+# ormad is there, none of the others. `orma record` and the rqt form both leave it so.
+RECORD_SWITCHES = ("bandwidth", "sched", "malloc", "pss", "gpu", "dds", "rmw", "futex", "loss")
 RECORD_OPTIONS = (
     "kind",
     "dir",
@@ -30,15 +33,7 @@ RECORD_OPTIONS = (
     "split_duration_s",
     "cache_bytes",
     "compression",
-    "bandwidth",
-    "sched",
-    "malloc",
-    "pss",
-    "gpu",
-    "dds",
-    "rmw",
-    "futex",
-    "loss",
+    *RECORD_SWITCHES,
     "chains",
     "latest_nodes",
 )

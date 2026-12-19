@@ -163,18 +163,17 @@ def test_form_matches_cli_golden(gui, fake, name):
     assert {k: sent[k] for k in want} == want
 
 
-def test_an_untouched_form_sends_the_values_it_shows(gui, fake):
+def test_an_untouched_form_leaves_to_orma_collectd_what_orma_record_leaves_to_it(gui, fake):
+    """No option given: the directory, name, limits and collections are orma-collectd's
+    defaults, as for `orma record` (sched on when ormad is there, the rest off)."""
     start_from_form(gui, {})
     wait_for(lambda: "record_start" in fake.ops())
     sent = last(fake, "record_start")
-    assert sent["method"] == "auto" and sent["targets"]["all"] and sent["kind"] == "events"
-    assert sent["dir"] == os.path.expanduser("~") and sent["name"].startswith("orma_")
-    assert (sent["max_duration_s"], sent["max_bytes"], sent["cache_bytes"]) == (
-        86400, 8 << 30, 16 << 20,
-    )  # fmt: skip
-    assert "split_bytes" not in sent and "split_duration_s" not in sent
-    extras = ("bandwidth", "gpu", "dds", "sched", "rmw", "futex", "malloc", "pss", "loss")
-    assert [sent[k] for k in extras] == [True, True, True] + [False] * 6
+    assert sent["targets"]["all"]
+    assert (sent["method"], sent["kind"], sent["compression"]) == ("auto", "events", "none")
+    cli = without_id(golden("client", "record_start_default"))
+    left = set(sent) - set(cli) - {"id", "targets", "method", "kind", "compression"}
+    assert not left, {k: sent[k] for k in left}
 
 
 def test_stop(gui, fake):
