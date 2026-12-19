@@ -44,6 +44,13 @@ delivery probes: 4021 (camera_node) loan+zenoh_shm, 4107 (python3) broker+loan+z
 - `unknown`은 판단할 근거가 부족하다는 뜻이고, 이유를 옆에 출력한다.
 - ormad가 있으면 추가되는 행은 [troubleshooting.md](troubleshooting.md)의 `orma check` 항목에 설명이 있다.
 
+`orma check DIR`:
+
+- 기록의 값끼리 맞는지 창마다 검사한다. orma-collectd 없이 돈다.
+- 규칙: 구독 콜백이 돌았는데 받은 것이 0, 콜백이 받은 것보다 많음, 받은 것이 발행보다 많음(`--all`과 `uprobe`로 기록했을 때만), 관측 process의 CPU 합이 host보다 큼, thread의 CPU 합이 process보다 큼, `sched` node의 CPU 합이 process보다 큼, 개수, rate, 크기, 시간이 0보다 작음, 퍼센트가 한계보다 큼, 창 하나가 기록의 보통 창보다 3배 넘게 김.
+- 어긋난 창마다 창 끝 시각, 규칙, entity, 두 값을 찍는다. 하나라도 있으면 exit code는 1이다. 보고서 맨 위에도 같은 결과가 나온다.
+- 같은 process의 intra-process 전달, `wall_bound` node의 CPU(콜백의 벽시계 시간)는 검사하지 않는다.
+
 ## 2. 방식 선택
 
 세 방식은 같은 함수를 보고 같은 형식으로 낸다. 부착 방법과 비용만 다르다.

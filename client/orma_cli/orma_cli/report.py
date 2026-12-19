@@ -10,7 +10,7 @@ import sys
 
 from orma_client import view
 
-from orma_cli import report_detail
+from orma_cli import consistency, report_detail
 
 # Ids carry `<pid>:<process start>`; drop the start so ids of different sources meet.
 START = re.compile(r"\b([pncte]):(\d+):(\d+):")
@@ -644,12 +644,26 @@ def info(meta):
     }
 
 
+def checks(directory):
+    """The broken consistency rules by rule, with up to five examples, and the rules skipped."""
+    found, skipped = consistency.check(directory)
+    rules = []
+    for rule, text in consistency.RULES.items():
+        hits = [f for f in found if f["rule"] == rule]
+        if hits:
+            rules.append({"rule": rule, "text": text, "count": len(hits),
+                          "examples": [[f["t_s"], f["entity"], f["detail"]] for f in hits[:5]]})  # fmt: skip
+    return {"rules": rules, "skipped": skipped}
+
+
 def write(directory, output):
     directory = os.path.abspath(directory)
     with open(os.path.join(directory, "meta.json")) as f:
         meta = json.load(f)
     rec = build(directory)
-    data = json.dumps(page_data(rec, meta, event_lines(directory)), separators=(",", ":"))
+    page = page_data(rec, meta, event_lines(directory))
+    page["checks"] = checks(directory)
+    data = json.dumps(page, separators=(",", ":"))
     title = html.escape(meta["options"].get("name") or os.path.basename(directory))
     with open(os.path.join(os.path.dirname(__file__), "report.html")) as f:
         template = f.read()

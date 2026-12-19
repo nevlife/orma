@@ -1038,11 +1038,25 @@ def cmd_export(args):
 
 
 def cmd_check(args):
+    if args.dir:
+        return check_recording(args.dir)
     with orma_client.connect() as c:
         checks = c.request("selfcheck", duration_s=args.duration)["checks"]
     rows = [[x["item"], x["status"], x["detail"]] for x in checks]
     table("selfcheck", ["item", "status", "detail"], rows)
     return 1 if any(x["status"] == "fail" for x in checks) else 0
+
+
+def check_recording(directory):
+    """Exit 1 when a value of the recording breaks a rule with another (design 20.17.8)."""
+    from orma_cli import consistency
+
+    found, skipped = consistency.check(directory)
+    rows = [[f["t_s"], f["rule"], f["entity"], f["detail"]] for f in found]
+    table("broken rules", ["t s", "rule", "entity", "detail"], rows)
+    for rule, why in skipped:
+        print(f"not checked: {rule}: {why}")
+    return 1 if found else 0
 
 
 def cmd_run(args):
@@ -1470,7 +1484,10 @@ def parser():
     e.add_argument("--metric", action="append", choices=EXPORT_METRICS)
     e.set_defaults(run=cmd_export)
 
-    s = sub.add_parser("check", help="check this machine's assumptions (selfcheck)")
+    s = sub.add_parser(
+        "check", help="check this machine's assumptions (selfcheck), or a recording's values"
+    )
+    s.add_argument("dir", nargs="?", help="a recording: check its values against each other")
     s.add_argument("--duration", type=float, default=10.0, metavar="S")
     s.set_defaults(run=cmd_check)
 

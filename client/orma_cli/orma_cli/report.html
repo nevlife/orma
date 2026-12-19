@@ -47,11 +47,13 @@ table.sum td, table.sum th { padding: 2px 8px; font-size: 13px; }
 #tip .dim { color: #555; }
 #tip .sw { display: inline-block; width: 20px; height: 18px; border: 1px solid #111; vertical-align: -3px; margin-right: 6px; }
 #tip table { border-collapse: collapse; } #tip td { border: 0; padding: 0 16px 0 0; font-size: 20px; }
+.warn { border: 1px solid #e0a000; background: #fff8e1; padding: 6px 10px; margin: 8px 0; font-size: 13px; }
 </style>
 </head>
 <body>
 <h1>orma 보고서: {{title}}</h1>
 <div class="info" id="info"></div>
+<div class="warn" id="checks"></div>
 <div class="bar"><span id="range"></span><button id="reset">전체 보기</button>
 <span class="note"> 드래그: 구간 확대, 더블클릭: 전체 보기</span></div>
 
@@ -366,6 +368,14 @@ const MNAME = { "cpu:host": "호스트 전체 CPU %", "cpu:observed": "관측한
   "mem:named": "이름 붙은 다른 process RSS 합 GiB", "mem:rest": "나머지 process RSS 합 GiB" };
 rowsOf("machinestats", Object.keys(MNAME).map(k => { const s = M.stats[k]; return [MNAME[k], s ? `${s.windows}/${N}` : `0/${N}`, s && s.mean, s && s.p50, s && s.p99, s && s.max]; }));
 rowsOf("others", M.others.map(o => [o.name, `${o.windows}/${N}`, o.cpu && o.cpu.mean, o.cpu && o.cpu.p99, o.cpu && o.cpu.max, o.rss_max]));
+{
+  const C = D.checks, el = document.getElementById("checks");
+  const skipped = C.skipped.map(([r, why]) => `검사하지 않은 규칙 ${esc(r)}: ${esc(why)}`).join("<br>");
+  el.innerHTML = (C.rules.length
+    ? "<b>값끼리 맞지 않는 곳이 있다(<code>orma check DIR</code>와 같은 검사). 어딘가의 개수나 수집 지점이 틀렸거나, 기록이 보지 못한 것이 있다.</b><br>" +
+      C.rules.map(r => `${esc(r.rule)} (${r.count}창): ${esc(r.text)}<br>` + r.examples.map(([t, e, d]) => `&nbsp;&nbsp;${t} s ${esc(e)}: ${esc(d)}`).join("<br>")).join("<br>")
+    : "값끼리의 검사(<code>orma check DIR</code>)에서 어긋난 곳이 없다.") + (skipped ? "<br>" + skipped : "");
+}
 const PW = D.power;
 charts(document.getElementById("power"), PW.rails.map(r => ({ name: `${r.source === "rapl" ? "RAPL" : "INA3221"} ${esc(r.name)}`, unit: "W", series: [{ values: r.watts }] })), []);
 rowsOf("powerstats", PW.rails.map(r => [`${r.source} ${r.name}`, r.stats ? `${r.stats.windows}/${N}` : `0/${N}`, r.stats && r.stats.mean, r.stats && r.stats.p50, r.stats && r.stats.p99, r.stats && r.stats.max, r.wh == null ? null : `${r.wh} (${r.seconds} s)`]).concat(PW.missing.map(([src, why]) => [`${src}: 값 없음`, why, null, null, null, null, null])));
