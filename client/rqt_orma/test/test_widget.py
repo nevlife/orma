@@ -452,6 +452,10 @@ def test_new_tabs(app):
     w["topics"][0]["rmw_publish"] = lat_ns(400_000, 450_000)
     w["subscriptions"][0]["rmw_take"] = lat_ns(550_000, 1_600_000)
     w["subscriptions"][0].update(transport_lost=3, history_evicted=12)
+    qos = {"history": "keep_last", "depth": 1, "reliability": "best_effort",
+           "durability": "volatile"}  # fmt: skip
+    w["subscriptions"][0]["qos"] = [qos]
+    w["topics"][0]["publisher_qos"] = [{"publisher": "n:1", "qos": dict(qos, depth=5)}]
     w["processes"][0]["gpu_mem_bytes"] = 512 << 20
     w["processes"][0]["cuda"] = {
         "calls_hz": 60.0, "launch_hz": 30.0, "memcpy_bps": 1048576.0, "alloc_hz": 0.0,
@@ -497,8 +501,10 @@ def test_new_tabs(app):
     item = monitor.tree.topLevelItem(0).child(0).child(0)
     assert [item.text(c) for c in range(10, 13)] == ["250.0us", "0ns", "12.0us"]
     assert table_texts(monitor.threads)[0][-3] == "7.0us"
-    assert table_texts(monitor.topics)[0][-3:] == ["-", "20.0us", "450.0us"]
-    assert table_texts(monitor.subscriptions)[0][-3:] == ["1.6ms", "3", "12"]
+    assert table_texts(monitor.topics)[0][-4:-1] == ["-", "20.0us", "450.0us"]
+    assert table_texts(monitor.subscriptions)[0][-4:-1] == ["1.6ms", "3", "12"]
+    assert table_texts(monitor.topics)[0][-1] == "best_effort volatile keep_last 5"
+    assert table_texts(monitor.subscriptions)[0][-1] == "best_effort volatile keep_last 1"
     assert readout_texts(monitor.gpus) == [["0 Orin", "-", "-", "918 MHz", "-", "-", "-"]]
     assert readout_texts(monitor.engines) == [["vic", "729 MHz", "12.5%"]]
     assert table_texts(monitor.cuda)[0][:2] == ["4021", "camera_node"]

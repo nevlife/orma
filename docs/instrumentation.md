@@ -719,6 +719,12 @@ DDS write 함수의 entry와 return을 수집한다. 호출 하나가 레코드 
 - 구간 두 개를 산출한다(6절): 토픽마다 발행 호출 시간, 구독마다 메시지를 받은 take 호출 시간. 메시지 없이 돌아온 take는 세지 않는다
 - 비용: `preload` 방식에서 활성화하면 호출마다 약 36 ns, 비활성화해도 감싼 함수 한 겹(약 1 ns)이 남는다. `uprobe` 방식은 entry와 return probe 한 쌍이 호출마다 더해진다
 
+librcl이 발행자와 구독을 만들며 부르는 `rmw_publisher_get_actual_qos`, `rmw_subscription_get_actual_qos`의 return도 수집한다(`rmw_qos`). 옵션과 관계없이 endpoint마다 한 번이다.
+
+- 수집하는 것: rmw 핸들, history, depth, reliability, durability
+- rmw가 실제로 쓰는 QoS다. `system_default`로 만든 endpoint도 rmw가 정한 값으로 나온다. 같은 설정이라도 rmw마다, 발행자와 구독이 다를 수 있다. rmw_zenoh는 `best_available`을 정하지 않고 그대로 돌려준다
+- `uprobe` 방식에서 ormad가 붙기 전에 만들어진 endpoint의 QoS는 알 수 없다(`-`)
+
 ### 5.6 DDS 수신 손실
 
 구독이 application의 take 전에 잃은 샘플을 두 단계로 나눠 센다. `transport_lost`는 구독의 history에 들어가지 못한 샘플이고, `history_evicted`는 history에 들어갔지만 take 전에 지워진 샘플이다. DDS마다 셀 수 있는 것이 다르다.

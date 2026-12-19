@@ -1860,6 +1860,56 @@ fn fast_dds_losses_reach_the_subscription_whose_reader_was_made_on_its_thread() 
 }
 
 #[test]
+fn the_actual_qos_reaches_the_publishers_and_subscriptions_made_with_it() {
+    let mut h = H::offline();
+    let asked = |h: &mut H, pid: u32, rmw_handle: u64, depth: u64, policy: [u32; 3]| {
+        let p = orma_ev_rmw_qos {
+            rmw_handle,
+            depth,
+            history: policy[0],
+            reliability: policy[1],
+            durability: policy[2],
+            pad: 0,
+        };
+        h.ev(pid, pid, INIT + 2, ORMA_EV_RMW_QOS, p, &[]);
+    };
+    h.node(100, 0xa0, "talker", "/");
+    asked(&mut h, 100, 0xb1, 7, [1, 1, 1]);
+    h.publisher(100, 0xb0, 0xa0, 0xb1, "/chatter");
+    h.node(200, 0xc0, "listener", "/");
+    // Two subscriptions with one QoS are one entry; a third with another adds its own.
+    for (handle, depth, reliability) in [(0xd0, 1, 2), (0xe0, 1, 2), (0xf0, 10, 1)] {
+        asked(&mut h, 200, handle + 1, depth, [1, reliability, 2]);
+        h.subscription(200, handle, 0xc0, "/chatter");
+    }
+    h.node(300, 0xc0, "late", "/");
+    h.subscription(300, 0xd0, 0xc0, "/chatter");
+    let qos = |depth, reliability, durability| Qos {
+        history: History::KeepLast,
+        depth,
+        reliability,
+        durability,
+    };
+    let w = h.window(T0 + W);
+    let topic = w.topics.iter().find(|t| t.name == "/chatter").unwrap();
+    assert_eq!(
+        topic.publisher_qos,
+        [PublisherQos {
+            publisher: topic.publishers[0].clone(),
+            qos: qos(7, Reliability::Reliable, Durability::TransientLocal),
+        }]
+    );
+    assert_eq!(
+        sub(&w, CHATTER, 200).qos,
+        [
+            qos(1, Reliability::BestEffort, Durability::Volatile),
+            qos(10, Reliability::Reliable, Durability::Volatile),
+        ]
+    );
+    assert!(sub(&w, CHATTER, 300).qos.is_empty(), "not seen made");
+}
+
+#[test]
 fn cyclone_skipped_samples_reach_the_subscriptions_of_the_writers_topic_in_its_process() {
     let mut h = H::offline();
     h.m.set_loss(true);

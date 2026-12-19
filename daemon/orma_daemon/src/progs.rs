@@ -223,6 +223,11 @@ const FASTDDS_HISTORY_REMOVE: Sym = Sym::Names(&[
      CacheChange_tE",
 ]);
 
+const RMW_ACTUAL_QOS: Sym = Sym::Names(&[
+    "rmw_publisher_get_actual_qos",
+    "rmw_subscription_get_actual_qos",
+]);
+
 pub const PROGS: &[Prog] = &[
     // Discovery: init, registration and fini, every process (design 6.1).
     tp("rcl_init", Discovery),
@@ -742,6 +747,21 @@ pub const PROGS: &[Prog] = &[
             Sym::Name("rmw_take_with_info"),
         )
     },
+    // The QoS the rmw gave each endpoint librcl makes (design 20.16.3).
+    Prog {
+        point: "rmw_qos",
+        ..p("rmw_qos", Lib::RmwImplementation, Discovery, RMW_ACTUAL_QOS)
+    },
+    Prog {
+        point: "rmw_qos",
+        ret: true,
+        ..p(
+            "rmw_qos_ret",
+            Lib::RmwImplementation,
+            Discovery,
+            RMW_ACTUAL_QOS,
+        )
+    },
     // Fast DDS reader losses (design 20.15). The constructors name the readers whenever init
     // events are on; they run once per reader.
     Prog {
@@ -893,6 +913,7 @@ pub fn naming(event: u16) -> bool {
                 | ORMA_EV_FLUX_ENDPOINT_INIT
                 | ORMA_EV_DDS_READER
                 | ORMA_EV_DDS_ENDPOINT
+                | ORMA_EV_RMW_QOS
     )
 }
 
@@ -1025,6 +1046,7 @@ mod tests {
         assert!(naming(ORMA_EV_DDS_READER));
         assert!(!naming(ORMA_EV_DDS_LOSS));
         assert!(naming(ORMA_EV_DDS_ENDPOINT));
+        assert!(naming(ORMA_EV_RMW_QOS));
         assert!(!naming(ORMA_EV_DDS_SAMPLE));
     }
 

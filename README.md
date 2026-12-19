@@ -56,6 +56,7 @@ colcon build --symlink-install --packages-up-to orma_cli rqt_orma orma_daemon or
 | span | `liborma_span.so`의 `orma_span_begin`, `orma_span_end`(C, C++ `orma::Span`, Python `@span`) | |
 | CUDA | `libcuda.so`의 driver 함수: kernel과 graph launch, 동기와 비동기 copy, stream, context, event의 synchronize, 할당과 해제, pinned 메모리 할당과 등록. copy마다 메모리 종류(pageable, pinned, device). Jetson의 `nvidia/`, `tegra/` 아래 라이브러리 포함 | 선택 수집 |
 | DDS write | Cyclone DDS의 `dds_write`, `dds_write_ts`, `dds_writecdr`, `dds_forwardcdr`. Fast DDS의 `DataWriter::write`(`libfastrtps.so` 2.x, `libfastdds.so` 3.x) | 선택 수집 |
+| QoS | `librmw_implementation.so`의 `rmw_publisher_get_actual_qos`, `rmw_subscription_get_actual_qos`. librcl이 endpoint를 만들 때 부른다 | 만드는 것을 본 endpoint |
 | rmw 호출 | `librmw_implementation.so`의 `rmw_publish`, `rmw_take_with_info`. rmw 종류와 관계없다 | 선택 수집 |
 | DDS 수신 손실 | Fast DDS 2.x(`libfastrtps.so`)와 3.x(`libfastdds.so`)의 `DataReaderImpl::update_sample_lost_status`, `DataReaderHistory::remove_change_sub`. reader와 history의 생성자로 구독에 붙인다. `libddsc.so` 0.10의 `nn_defrag_rsample`(proxy writer가 다 모은 샘플의 sequence number). `ddsi_new_reader`, `ddsi_new_proxy_writer`, `nn_defrag_new`로 토픽에 붙인다 | 선택 수집 |
 | 커널 | `sched_switch`, `sched_wakeup` | |
@@ -197,7 +198,7 @@ sudo install/orma_daemon/bin/ormad --pid PID [--interval 1] [--lib PATH]...
 provider는 셋이다.
 
 - `orma`: ROS 함수와 tracepoint 없는 rcl, rclcpp 함수의 orma 이벤트 전부, span(`span_begin`, `span_end`).
-  - CUDA driver 호출(`cuda_call`), DDS write(`dds_write`), rmw 호출(`rmw_call`), Fast DDS 손실(`dds_loss`), Cyclone DDS가 다 모은 샘플(`dds_sample`)은 클라이언트가 활성화한 경우에만 발생시킨다. Fast DDS reader 생성(`dds_reader`)과 Cyclone DDS reader, proxy writer 생성(`dds_endpoint`)은 init 이벤트처럼 늘 발생시킨다.
+  - CUDA driver 호출(`cuda_call`), DDS write(`dds_write`), rmw 호출(`rmw_call`), Fast DDS 손실(`dds_loss`), Cyclone DDS가 다 모은 샘플(`dds_sample`)은 클라이언트가 활성화한 경우에만 발생시킨다. Fast DDS reader 생성(`dds_reader`)과 Cyclone DDS reader, proxy writer 생성(`dds_endpoint`), endpoint의 QoS(`rmw_qos`)는 init 이벤트처럼 늘 발생시킨다.
   - 페이로드는 64-bit word(`p`)와 문자열(`s0`, `s1`)이다.
   - `orma:missing`은 원래 함수를 찾지 못한 수집 지점을 알린다.
 - `flux`: trace contract 3의 `flux_trace_*` 함수마다 이벤트 하나. 함수 인자가 필드가 된다.

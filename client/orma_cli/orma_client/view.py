@@ -246,6 +246,21 @@ def message_size(t):
     return t["bw_bps"] / t["pub_hz"]
 
 
+def qos_text(profiles):
+    """Each different QoS once (design 20.16.3), `-` when orma did not see the endpoints made."""
+    texts = [
+        f"{q['reliability']} {q['durability']} {q['history']}"
+        + (f" {q['depth']}" if q["history"] == "keep_last" else "")
+        for q in profiles or []
+    ]
+    return ", ".join(dict.fromkeys(texts)) or "-"
+
+
+def publisher_qos(t, owner=None):
+    """The QoS of the topic's publishers, or of those of one node."""
+    return qos_text(p["qos"] for p in t.get("publisher_qos", []) if owner in (None, p["publisher"]))
+
+
 def counts(w, t, s):
     """Publishes of the topic's observed publishers and takes of the subscription in window `w`,
     and whether the window counts: both measured and the subscription connected (`lost` is not

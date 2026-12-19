@@ -325,6 +325,14 @@ fn layouts() -> Vec<Layout> {
         }),
         layout!(orma_ev_dds_endpoint { object, kind, pad }),
         layout!(orma_ev_dds_sample { object, seq }),
+        layout!(orma_ev_rmw_qos {
+            rmw_handle,
+            depth,
+            history,
+            reliability,
+            durability,
+            pad
+        }),
         layout!(orma_ev_cuda_call {
             duration_ns,
             bytes,

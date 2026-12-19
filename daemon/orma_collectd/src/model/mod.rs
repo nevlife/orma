@@ -21,8 +21,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use orma_common::shm::{ORMA_SRC_FLUX, ORMA_SRC_ROS};
 use orma_proto::Ingest;
 use orma_proto::msg::{
-    Aggregate, CallbackKind, ChainMode, ChainSpec, DeliveryPath, FlowKind, Method, PublishAbi, Ros,
-    Transport, Window,
+    Aggregate, CallbackKind, ChainMode, ChainSpec, DeliveryPath, FlowKind, Method, PublishAbi, Qos,
+    Ros, Transport, Window,
 };
 use orma_proto::records::Record;
 use regex::Regex;
@@ -558,6 +558,8 @@ pub struct Model {
     rmw_pubs: HashMap<(u32, u64), u64>,
     subs: HashMap<(u32, u64), Ep>,
     rmw_subs: HashMap<(u32, u64), u64>,
+    /// The `QoS` of each rmw publisher and subscription orma saw made (design 20.16.3).
+    rmw_qos: HashMap<(u32, u64), Qos>,
     /// A thread's Fast DDS readers and histories made since it last inited an rcl entity, for the
     /// subscription it inits next (design 20.15, 20.16.2).
     dds_made: HashMap<(u32, u32), Vec<u64>>,
@@ -639,6 +641,7 @@ impl Model {
             rmw_pubs: HashMap::new(),
             subs: HashMap::new(),
             rmw_subs: HashMap::new(),
+            rmw_qos: HashMap::new(),
             dds_made: HashMap::new(),
             dds_objects: HashMap::new(),
             dds_subs: HashSet::new(),

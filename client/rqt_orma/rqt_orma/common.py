@@ -118,6 +118,9 @@ HEAD_TIPS = {
     "DDS (loss)",
     "evicted": "Samples the reader's history dropped before they were taken: depth or lifespan "
     "(loss, Fast DDS)",
+    "publisher QoS": "The different QoS of the publishers orma saw made",
+    "QoS": "The QoS the rmw gave it: reliability, durability, history and depth. - when orma did "
+    "not see it made (an uprobe attached to a running process)",
     "lost": "Messages published but not taken by this subscription",
     "intra %": "Messages taken through rclcpp intra-process, not DDS",
     "wake": "Publish to the subscriber thread's wake (rcl_wait return)",

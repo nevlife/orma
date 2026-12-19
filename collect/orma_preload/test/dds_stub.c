@@ -71,6 +71,22 @@ STUB int32_t rmw_take_with_info(
   return 0;
 }
 
+// The front of rmw_qos_profile_t: keep last 5, best effort, transient local.
+struct stub_qos
+{
+  uint32_t history;
+  size_t depth;
+  uint32_t reliability;
+  uint32_t durability;
+};
+
+STUB int32_t rmw_subscription_get_actual_qos(const void * subscription, struct stub_qos * qos)
+{
+  (void)subscription;
+  *qos = (struct stub_qos){.history = 1, .depth = 5, .reliability = 2, .durability = 1};
+  return 0;
+}
+
 #define FASTDDS2_READER                                                                        \
   "_ZN8eprosima7fastdds3dds14DataReaderImplC1EPNS1_14SubscriberImplERKNS1_11TypeSupportEPNS1_" \
   "16TopicDescriptionERKNS1_13DataReaderQosEPNS1_18DataReaderListenerESt10shared_ptrINS_"      \

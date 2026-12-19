@@ -164,13 +164,16 @@ def print_subscriptions(w):
     topic = {t["id"]: t["name"] for t in w["topics"]}
     table(
         "subscriptions",
-        ["topic", "node", "pid", "recv Hz", "loss%", "lost"] + ["wake " + h for h in LAT_HEADS],
+        ["topic", "node", "pid", "recv Hz", "loss%", "lost"]
+        + ["wake " + h for h in LAT_HEADS]
+        + ["qos"],
         [
             [topic.get(s["topic"], s["topic"]), view.owner_label(w, s["node"])]
             + [view.pid_of(s["node"]), num(s["recv_hz"])]
             + [num(s["loss_pct"])]
             + [num(s["lost"], "{}")]
             + lat(s["wake"])
+            + [view.qos_text(s.get("qos"))]
             for s in sorted(w["subscriptions"], key=lambda s: not s["node"].startswith("n:"))
         ],
     )
@@ -784,9 +787,10 @@ def print_topic_loss(w, topics, totals):
             + [f"{percent(total.value())} ({total.received:.0f}/{total.published:.0f})"]
             + [num(s.get(k), "{}") for k in ("transport_lost", "history_evicted")]
             + [f"{dds[0]}/{dds[1]}" if s.get("transport_lost") is not None else "-"]
+            + [view.publisher_qos(t), view.qos_text(s.get("qos"))]
         )
     heads = ["topic", "node", "pid", "published", "taken", "taken %", "lost", "since start %"]
-    heads += ["dds lost", "evicted", "since start dds/evicted"]
+    heads += ["dds lost", "evicted", "since start dds/evicted", "publisher qos", "qos"]
     table("subscriptions", heads, rows)
 
 
@@ -842,10 +846,13 @@ def cmd_topic_info(args):
         raise OrmaError(f"{args.topic}: no observed publisher or subscriber")
     for t in topics:
         print(f"{t['name']}  transport {t['transport']}")
+        taken = {s["node"]: view.qos_text(s.get("qos")) for s in w["subscriptions"]
+                 if s["topic"] == t["id"]}  # fmt: skip
         for kind in ("publishers", "subscribers"):
             print(f"{kind}: {len(t[kind])}")
             for owner in t[kind]:
-                print(f"  {view.owner_label(w, owner)}")
+                qos = view.publisher_qos(t, owner) if kind == "publishers" else taken.get(owner)
+                print(f"  {view.owner_label(w, owner)}  qos {qos or '-'}")
     return 0
 
 

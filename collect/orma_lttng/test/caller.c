@@ -126,6 +126,9 @@ static void collect(const char * cuda_stub, const char * dds_stub)
     RTLD_DEFAULT, "_ZN8eprosima7fastdds3dds14DataReaderImpl25update_sample_lost_statusEi");
   proxy_writer_fn proxy_writer = (proxy_writer_fn)dlsym(RTLD_DEFAULT, "ddsi_new_proxy_writer");
   rsample_fn rsample = (rsample_fn)dlsym(RTLD_DEFAULT, "nn_defrag_rsample");
+  int32_t (*get_qos)(const void *, uint64_t *) =
+    (int32_t(*)(const void *, uint64_t *))dlsym(RTLD_DEFAULT, "rmw_subscription_get_actual_qos");
+  uint64_t qos[11] = {0};
   static const char topic[] = "rt/big";
   const uintptr_t plist[5] = {0, 0, 0, 0, (uintptr_t)topic};
   const int64_t seq = 7;
@@ -147,6 +150,7 @@ static void collect(const char * cuda_stub, const char * dds_stub)
     fastdds(0xBEEF, 0, 0);
     rmw_publish((const void *)(uintptr_t)0x5150, buf, NULL);
     rmw_take((const void *)(uintptr_t)0x5250, buf, &taken, NULL, NULL);
+    get_qos((const void *)(uintptr_t)0x5250, qos);
     history(0xA100, 0, 0, 0);
     update_lost(0xA000, 2);
     proxy_writer(0, 0, 0, 0, plist, 0, 0, 7, 9);
@@ -280,6 +284,7 @@ int main(int argc, char ** argv)
     expect("orma:dds_loss", 1);
     expect("orma:dds_endpoint", 1);
     expect("orma:dds_sample", 1);
+    expect("orma:rmw_qos", 1);
   }
 #if ORMA_FLUX
   const char * flux[] = {

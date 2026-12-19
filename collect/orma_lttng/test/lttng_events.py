@@ -95,6 +95,9 @@ def main():
         failed.append(f"dds_endpoint objects, kinds and topics {endpoints}")
     if stubs and [(w[0], w[1]) for w in words("dds_sample")] != [(0xD000, 7)] * 3:
         failed.append(f"dds_sample objects and sequence numbers {words('dds_sample')}")
+    # handle, depth, then history and reliability in one word, durability and pad in one word.
+    if stubs and words("rmw_qos") != [[0x5250, 5, 2 << 32 | 1, 1]] * 3:
+        failed.append(f"rmw_qos {words('rmw_qos')}")
     if any(f.get("vpid") is None or f.get("vtid") is None for _, f in got):
         failed.append("an event without the vpid and vtid contexts")
     print(dict(kinds))

@@ -121,6 +121,10 @@ pub const ORMA_EV_DDS_ENDPOINT: u16 = 100;
 /// A Cyclone DDS proxy writer's defragmenter completed sample `seq` (design 20.15.4).
 pub const ORMA_EV_DDS_SAMPLE: u16 = 101;
 
+/// librcl asked the rmw for the actual `QoS` of a publisher or subscription it is making (design
+/// 20.16.3), before the `rcl_publisher_init` or `rcl_subscription_init` with the same rmw handle.
+pub const ORMA_EV_RMW_QOS: u16 = 102;
+
 // liborma_span.so, the opt-in markers inside callbacks (design 20.5).
 pub const ORMA_EV_SPAN_BEGIN: u16 = 104;
 pub const ORMA_EV_SPAN_END: u16 = 105;
@@ -778,6 +782,18 @@ pub struct orma_ev_dds_endpoint {
 pub struct orma_ev_dds_sample {
     pub object: u64,
     pub seq: u64,
+}
+
+/// `depth`, `history`, `reliability` and `durability` are the values of `rmw_qos_profile_t`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct orma_ev_rmw_qos {
+    pub rmw_handle: u64,
+    pub depth: u64,
+    pub history: u32,
+    pub reliability: u32,
+    pub durability: u32,
+    pub pad: u32,
 }
 
 /// `bytes` is the copy size of a memcpy and the size of an alloc or registration, else 0.

@@ -28,6 +28,16 @@ SAME(
   rmw_take_with_info, rmw_ret_t, const rmw_subscription_t *, void *, bool *, rmw_message_info_t *,
   rmw_subscription_allocation_t *);
 
+SAME(rmw_publisher_get_actual_qos, rmw_ret_t, const rmw_publisher_t *, rmw_qos_profile_t *);
+SAME(rmw_subscription_get_actual_qos, rmw_ret_t, const rmw_subscription_t *, rmw_qos_profile_t *);
+
+// struct orma_rmw_qos of intercept_rmw.c and the reads of orma_ebpf/src/rmw.rs.
+#define AT(type, field, offset) _Static_assert(offsetof(type, field) == (offset), #field)
+AT(rmw_qos_profile_t, history, 0);
+AT(rmw_qos_profile_t, depth, 8);
+AT(rmw_qos_profile_t, reliability, 16);
+AT(rmw_qos_profile_t, durability, 20);
+
 #ifdef ORMA_CYCLONE_MAJOR
 #include <dds/dds.h>
 #include <dds/ddsi/ddsi_endpoint.h>

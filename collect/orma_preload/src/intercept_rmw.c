@@ -1,6 +1,9 @@
 // The rmw publish and take calls (design 20.13), timed while the header's options ask for it.
 // librcl calls them through its PLT into librmw_implementation.so, which passes them to the rmw
 // the process loaded; the ros_trace_rmw_publish and ros_trace_rmw_take points lie inside them.
+//
+// The actual QoS (20.16.3): librcl asks the rmw for it, once, for every publisher and subscription
+// it makes. What it got is recorded, so the process makes no call more than without orma.
 #include "orma_preload/intercept.h"
 #include "orma_preload/orma_emit.h"
 
@@ -11,6 +14,15 @@
 #define RMW_RET_ERROR 1
 
 typedef int32_t rmw_ret_t;
+
+// The front of rmw_qos_profile_t; test/signatures.c holds it to rmw/types.h.
+struct orma_rmw_qos
+{
+  uint32_t history;
+  size_t depth;
+  uint32_t reliability;
+  uint32_t durability;
+};
 
 ORMA_EXPORT rmw_ret_t
 rmw_publish(const void * publisher, const void * ros_message, void * allocation);
@@ -63,3 +75,30 @@ rmw_ret_t rmw_take_with_info(
   called(subscription, ORMA_RMW_CALL_TAKE, r, taken != NULL && *taken, t0);
   return r;
 }
+
+#define QOS_POINT(name)                                                         \
+  ORMA_EXPORT rmw_ret_t name(const void * endpoint, struct orma_rmw_qos * qos); \
+  rmw_ret_t name(const void * endpoint, struct orma_rmw_qos * qos)              \
+  {                                                                             \
+    rmw_ret_t (*next)(const void *, struct orma_rmw_qos *) =                    \
+      ORMA_NEXT(name, RMW, ORMA_EV_RMW_QOS);                                    \
+    if (next == NULL) return RMW_RET_ERROR;                                     \
+    rmw_ret_t r = next(endpoint, qos);                                          \
+    if (r == 0) got_qos(endpoint, qos);                                         \
+    return r;                                                                   \
+  }
+
+static void got_qos(const void * endpoint, const struct orma_rmw_qos * qos)
+{
+  orma_ev_rmw_qos ev = {
+    .rmw_handle = ORMA_U64(endpoint),
+    .depth = qos->depth,
+    .history = qos->history,
+    .reliability = qos->reliability,
+    .durability = qos->durability,
+  };
+  orma_emit_rmw_qos(&ev);
+}
+
+QOS_POINT(rmw_publisher_get_actual_qos)
+QOS_POINT(rmw_subscription_get_actual_qos)

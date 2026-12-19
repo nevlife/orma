@@ -358,7 +358,7 @@ function panelRows(t) {
     { name: `${tag("topic", t.name)} topic Hz`, unit: "Hz", key: `<span class="k" style="background:#111;height:3px"></span>topic Hz <span class="k" style="background:repeating-linear-gradient(90deg,#888 0 5px,#fff 5px 9px);height:3px;border:0"></span>topic Hz 중앙값`,
       series: [{ values: t.hz }, { values: t.hz.map(() => t.median), color: "#888", dash: [5, 4] }], value: i => `${fmt(t.hz[i])} Hz` }];
   t.publishers.forEach(p => {
-    rows.push({ who: `발행 ${tag("node", nodeName(p.node))}` });
+    rows.push({ who: `발행 ${tag("node", nodeName(p.node))} QoS: ${esc(p.qos ?? "기록 없음")}` });
     if (p.proc != null) rows.push({ name: `${tag("process", D.processes[p.proc].name)} CPU`, unit: "%", series: [{ values: D.processes[p.proc].cpu, }] });
     p.callbacks.forEach(c => {
       rows.push({ name: `${tag("callback", c.label)} max duration (1 s 구간)`, unit: "ms", series: [{ values: c.max }] });
@@ -380,7 +380,7 @@ function panelRows(t) {
   t.subscribers.forEach(u => {
     const tot = u.total, whole = tot.pct == null ? (tot.windows ? "- (발행 수보다 많이 받음: orma가 보지 않는 발행자가 있음)" : "- (발행과 수신을 함께 잰 구간 없음)")
       : `${tot.pct} % (발행 ${tot.published}개, 수신 ${tot.received}개, ${tot.windows} s)`;
-    rows.push({ who: `구독 ${tag("node", nodeName(u.node))} 기록 전체의 수신/발행: ${esc(whole)}` });
+    rows.push({ who: `구독 ${tag("node", nodeName(u.node))} QoS: ${esc(u.qos ?? "기록 없음")}<br>기록 전체의 수신/발행: ${esc(whole)}` });
     rows.push({ name: "수신/발행 비율 (1 s 구간)", unit: "%", max: 100, series: [{ values: u.ratio }] });
     rows.push({ name: "수신 topic Hz", unit: "Hz", key: `<span class="k" style="background:#111;height:3px"></span>수신 topic Hz <span class="k" style="background:repeating-linear-gradient(90deg,#888 0 5px,#fff 5px 9px);height:3px;border:0"></span>발행 topic Hz`, series: [{ values: t.hz, color: "#888", dash: [5, 4] }, { values: u.recv }],
       value: i => `${fmt(u.recv[i])} / ${fmt(t.hz[i])} Hz` });

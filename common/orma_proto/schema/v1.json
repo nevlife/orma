@@ -1299,6 +1299,16 @@
       },
       "type": "object"
     },
+    "Durability": {
+      "enum": [
+        "system_default",
+        "transient_local",
+        "volatile",
+        "unknown",
+        "best_available"
+      ],
+      "type": "string"
+    },
     "EarlyStage": {
       "properties": {
         "alarms": {
@@ -1732,6 +1742,16 @@
         "counts"
       ],
       "type": "object"
+    },
+    "History": {
+      "description": "The values of `rmw_qos_profile_t`; `unknown` also stands for a value orma does not know.",
+      "enum": [
+        "system_default",
+        "keep_last",
+        "keep_all",
+        "unknown"
+      ],
+      "type": "string"
     },
     "Host": {
       "properties": {
@@ -3193,6 +3213,49 @@
       ],
       "type": "string"
     },
+    "PublisherQos": {
+      "properties": {
+        "publisher": {
+          "description": "As in `publishers`.",
+          "type": "string"
+        },
+        "qos": {
+          "$ref": "#/$defs/Qos"
+        }
+      },
+      "required": [
+        "publisher",
+        "qos"
+      ],
+      "type": "object"
+    },
+    "Qos": {
+      "description": "The `QoS` the rmw gave an endpoint.",
+      "properties": {
+        "depth": {
+          "description": "The history depth; a `keep_all` endpoint's has no meaning.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "durability": {
+          "$ref": "#/$defs/Durability"
+        },
+        "history": {
+          "$ref": "#/$defs/History"
+        },
+        "reliability": {
+          "$ref": "#/$defs/Reliability"
+        }
+      },
+      "required": [
+        "history",
+        "depth",
+        "reliability",
+        "durability"
+      ],
+      "type": "object"
+    },
     "RecordDrops": {
       "properties": {
         "lttng": {
@@ -3664,6 +3727,16 @@
         "per_entity_truncated"
       ],
       "type": "object"
+    },
+    "Reliability": {
+      "enum": [
+        "system_default",
+        "reliable",
+        "best_effort",
+        "unknown",
+        "best_available"
+      ],
+      "type": "string"
     },
     "Reply": {
       "anyOf": [
@@ -4283,6 +4356,13 @@
           ],
           "description": "rclpy's take to the end of its conversion to Python, part of `deliver`. Proto 1.10."
         },
+        "qos": {
+          "description": "The different `QoS` of the node's subscriptions of the topic, one as a rule; empty when\norma did not see them made. Proto 1.20 (design 20.16.3).",
+          "items": {
+            "$ref": "#/$defs/Qos"
+          },
+          "type": "array"
+        },
         "recv_hz": {
           "format": "double",
           "type": [
@@ -4615,6 +4695,13 @@
             }
           ],
           "description": "`rclcpp_publish` to the DDS write call, and the call itself. Proto 1.8 (design 20.2)."
+        },
+        "publisher_qos": {
+          "description": "The publishers whose making orma saw, with their `QoS`; two publishers of one node are\ntwo entries. Proto 1.20 (design 20.16.3).",
+          "items": {
+            "$ref": "#/$defs/PublisherQos"
+          },
+          "type": "array"
         },
         "publishers": {
           "items": {

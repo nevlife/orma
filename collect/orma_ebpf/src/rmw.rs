@@ -1,4 +1,5 @@
-//! The rmw publish and take calls of `librmw_implementation.so` (design 20.13, rmw opt-in).
+//! Calls of `librmw_implementation.so`: the rmw publish and take (design 20.13, rmw opt-in) and the
+//! actual QoS query of each endpoint librcl makes (20.16.3).
 
 use aya_ebpf::{
     helpers::bpf_probe_read_user,
@@ -74,4 +75,44 @@ pub fn rmw_take_call(ctx: ProbeContext) -> u32 {
 #[uretprobe]
 pub fn rmw_take_call_ret(ctx: RetProbeContext) -> u32 {
     ret(&ctx)
+}
+
+// rmw_publisher_get_actual_qos(publisher, qos), rmw_subscription_get_actual_qos(subscription, qos)
+#[uprobe]
+pub fn rmw_qos(ctx: ProbeContext) -> u32 {
+    if mine(&ctx) {
+        let call = [
+            ctx.arg::<u64>(0).unwrap_or(0),
+            ctx.arg::<u64>(1).unwrap_or(0),
+        ];
+        let _ = QOS_CALLS.insert(tid(), call, 0);
+    }
+    0
+}
+
+#[uretprobe]
+pub fn rmw_qos_ret(ctx: RetProbeContext) -> u32 {
+    let Some([rmw_handle, qos]) = take(&QOS_CALLS) else {
+        return 0;
+    };
+    if ctx.ret::<i32>() != 0 {
+        return 0;
+    }
+    // rmw_qos_profile_t: history, depth, reliability, durability at 0, 8, 16, 20.
+    // SAFETY: the kernel checks the user address.
+    let Ok([history, _, depth, depth_high, reliability, durability]) =
+        (unsafe { bpf_probe_read_user(qos as *const [u32; 6]) })
+    else {
+        return 0;
+    };
+    let ev = orma_ev_rmw_qos {
+        rmw_handle,
+        depth: u64::from(depth) | u64::from(depth_high) << 32,
+        history,
+        reliability,
+        durability,
+        pad: 0,
+    };
+    emit(ORMA_EV_RMW_QOS, now(), &ev, []);
+    0
 }

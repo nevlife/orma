@@ -1,5 +1,5 @@
 use orma_common::events::*;
-use orma_proto::msg::Method;
+use orma_proto::msg::{Durability, History, Method, Qos, Reliability};
 use orma_proto::records::Record;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -243,6 +243,10 @@ pub enum E {
         object: u64,
         kind: u32,
         topic: String,
+    },
+    RmwQos {
+        rmw: u64,
+        qos: Qos,
     },
     DdsSample {
         object: u64,
@@ -634,6 +638,13 @@ pub fn decode(r: &Record<'_>) -> Option<E> {
                 topic: next(),
             }
         }
+        ORMA_EV_RMW_QOS => {
+            let q = r.payload::<orma_ev_rmw_qos>();
+            E::RmwQos {
+                rmw: q.rmw_handle,
+                qos: qos(&q),
+            }
+        }
         ORMA_EV_DDS_SAMPLE => {
             let d = r.payload::<orma_ev_dds_sample>();
             E::DdsSample {
@@ -662,4 +673,31 @@ pub fn decode(r: &Record<'_>) -> Option<E> {
         },
         _ => return None,
     })
+}
+
+/// By the values of `rmw/types.h`.
+fn qos(q: &orma_ev_rmw_qos) -> Qos {
+    Qos {
+        history: match q.history {
+            0 => History::SystemDefault,
+            1 => History::KeepLast,
+            2 => History::KeepAll,
+            _ => History::Unknown,
+        },
+        depth: q.depth,
+        reliability: match q.reliability {
+            0 => Reliability::SystemDefault,
+            1 => Reliability::Reliable,
+            2 => Reliability::BestEffort,
+            4 => Reliability::BestAvailable,
+            _ => Reliability::Unknown,
+        },
+        durability: match q.durability {
+            0 => Durability::SystemDefault,
+            1 => Durability::TransientLocal,
+            2 => Durability::Volatile,
+            4 => Durability::BestAvailable,
+            _ => Durability::Unknown,
+        },
+    }
 }

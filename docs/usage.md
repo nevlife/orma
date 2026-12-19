@@ -277,7 +277,9 @@ window 381  1s
 | `bw` | 초당 발행 bytes, 메시지 하나의 크기(`msg size`, 초당 bytes / 발행 Hz) |
 | `delay` | transport latency(발행에서 take까지) p50, p90, p99, max. `--dds`면 열 둘 추가, `--rmw`면 표 하나 추가(아래) |
 | `path` | 표 셋(아래) |
-| `loss` | 구독마다 이 window의 발행 수(`published`), take 수(`taken`), take 수 / 발행 수(`taken %`), `lost`, 명령을 시작한 뒤의 take 수 / 발행 수(`since start %`, 괄호 안은 take 수와 발행 수)(아래). `--loss`면 DDS가 받기 전에 잃은 이 window의 `dds lost`(`transport_lost`), `evicted`(`history_evicted`)와 `since start %`와 같은 window의 합(`since start dds/evicted`)도 나온다 |
+| `loss` | 구독마다 이 window의 발행 수(`published`), take 수(`taken`), take 수 / 발행 수(`taken %`), `lost`, 명령을 시작한 뒤의 take 수 / 발행 수(`since start %`, 괄호 안은 take 수와 발행 수)(아래). `--loss`면 DDS가 받기 전에 잃은 이 window의 `dds lost`(`transport_lost`), `evicted`(`history_evicted`)와 `since start %`와 같은 window의 합(`since start dds/evicted`)도 나온다. 끝의 두 열은 발행자들과 구독의 QoS다 |
+
+`info`는 발행자와 구독마다 노드와 QoS(reliability, durability, history, depth)를 출력한다. rmw가 실제로 쓰는 값이다. `uprobe` 방식에서 ormad가 붙기 전에 만들어진 endpoint는 `-`다.
 
 `delay --dds`가 추가하는 열:
 
@@ -653,7 +655,7 @@ rqt --standalone rqt_orma.plugin.Orma
 - rqt 메뉴: Plugins > Introspection > orma
 - CLI와 같은 orma-collectd에 연결되므로 선택, 기록, 상태를 공유한다.
 - 플러그인을 닫아도 기록은 계속된다.
-- Subscriptions 표의 `recv/pub %`는 `orma topic loss`의 `taken %`(이 window)이고, `DDS lost`와 `evicted`는 `--loss`(Selection tab의 `loss`)의 값이다. Topics 표의 `msg size`는 `orma topic bw`의 `msg size`다.
+- Subscriptions 표의 `recv/pub %`는 `orma topic loss`의 `taken %`(이 window)이고, `DDS lost`와 `evicted`는 `--loss`(Selection tab의 `loss`)의 값이다. Topics 표의 `msg size`는 `orma topic bw`의 `msg size`다. Topics 표의 `publisher QoS`와 Subscriptions 표의 `QoS`는 `orma topic info`의 값이다.
 - Monitor tab의 Host tab과 Spans tab은 `orma top`, `orma span`과 같은 열을 보인다. Host tab에는 CPU별 사용률과 clock 표, 디스크 표, `/dev/shm`의 소유자별 표(Shared memory)가 있다. 다른 호스트를 볼 때도 Host tab의 값은 그 호스트의 값이다. GPU tab에는 엔진 표, 프로세스별 CUDA 표와 copy 메모리 종류 표(`orma node cuda`와 같은 열)도 있다. Processes tree에는 CUDA api, CUDA sync, futex 열이, Topics 표에는 DDS 열과 rmw publish 열이, Subscriptions 표에는 rmw take 열이, Threads 표에는 futex p99 열이 있다.
 - Selection tab의 `gpu`, `dds`, `rmw`, `futex` 체크로 선택 수집을 활성화하고 비활성화한다. `Chains (--chain)` 칸은 CLI 형식의 chain을 공백으로 나눠 받고, 비우면 chain을 지운다.
 - 기록 시작 form에는 `--gpu`, `--dds`, `--rmw`, `--futex` 체크와 `--chain`, `--latest-node` 칸이 있다(칸은 공백으로 구분).

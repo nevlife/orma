@@ -174,6 +174,10 @@
 // A Cyclone DDS proxy writer's defragmenter completed sample `seq` (design 20.15.4).
 #define ORMA_EV_DDS_SAMPLE 101
 
+// librcl asked the rmw for the actual `QoS` of a publisher or subscription it is making (design
+// 20.16.3), before the `rcl_publisher_init` or `rcl_subscription_init` with the same rmw handle.
+#define ORMA_EV_RMW_QOS 102
+
 #define ORMA_EV_SPAN_BEGIN 104
 
 #define ORMA_EV_SPAN_END 105
@@ -782,6 +786,16 @@ typedef struct orma_ev_dds_sample {
   uint64_t object;
   uint64_t seq;
 } orma_ev_dds_sample;
+
+// `depth`, `history`, `reliability` and `durability` are the values of `rmw_qos_profile_t`.
+typedef struct orma_ev_rmw_qos {
+  uint64_t rmw_handle;
+  uint64_t depth;
+  uint32_t history;
+  uint32_t reliability;
+  uint32_t durability;
+  uint32_t pad;
+} orma_ev_rmw_qos;
 
 // `bytes` is the copy size of a memcpy and the size of an alloc or registration, else 0.
 // `result` is the `CUresult`. `dst` and `src` are a copy's addresses; `dst` is also the address

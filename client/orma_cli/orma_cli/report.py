@@ -57,6 +57,7 @@ class Recording:
         self.pss = set()
         # Per subscription, window index to (published, received, usable).
         self.counts = {}
+        self.publisher_qos, self.subscription_qos = {}, {}
 
     def put(self, key, value):
         values = self.series.setdefault(key, [])
@@ -87,6 +88,9 @@ class Recording:
                 continue
             self.topic[t["id"]] = t["name"]
             self.publishers.setdefault(t["id"], set()).update(norm(p) for p in t["publishers"])
+            for p in t.get("publisher_qos", []):
+                owner = p["publisher"]
+                self.publisher_qos[t["id"], norm(owner)] = view.publisher_qos(t, owner)
             self.put(f"hz:{t['id']}", t["pub_hz"])
             size = view.message_size(t)
             self.put(f"size:{t['id']}", None if size is None else size / 2**10)
@@ -95,6 +99,8 @@ class Recording:
             node = norm(s["node"])
             key = f"{s['topic']}#{node}"
             self.subscribers.setdefault(s["topic"], set()).add(node)
+            if s.get("qos"):
+                self.subscription_qos[key] = view.qos_text(s["qos"])
             self.put(f"recv:{key}", s["recv_hz"])
             self.put(f"tlost:{key}", s.get("transport_lost"))
             self.put(f"evict:{key}", s.get("history_evicted"))
@@ -257,6 +263,7 @@ def publisher(rec, tid, node, index):
     return {
         "node": rec.owner(node),
         "proc": index.get(rec.pid(node)),
+        "qos": rec.publisher_qos.get((tid, node)),
         "callbacks": [
             {"name": rec.callback_name(c), "hz": rec.get(f"cbhz:{c}"), "max": rec.get(f"cbmax:{c}")}
             for c in rec.publishing(tid, node)
@@ -295,6 +302,7 @@ def subscriber(rec, tid, node, index, rates, usual):
     return {
         "node": rec.owner(node),
         "proc": index.get(rec.pid(node)),
+        "qos": rec.subscription_qos.get(key),
         "recv": recv,
         "ratio": ratio,
         "total": total,

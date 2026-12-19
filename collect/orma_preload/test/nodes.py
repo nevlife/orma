@@ -179,6 +179,10 @@ def main():
     rmw_sub = [r[2] for r in d.get("rcl_subscription_init", "<QQQQ", 1) if r[4] == CHATTER]
     taken = {r[3] for r in d.get("rmw_take", "<QQqQII") if r[0] == rmw_sub[0] and r[4]}
     check(taken == STAMPS, f"rmw_take stamps {len(taken)}")
+    # handle, depth, history, reliability, durability: keep last 10, reliable, volatile.
+    qos = {r[0]: r[1:5] for r in d.get("rmw_qos", "<QQIIII")}
+    for what, handle in ("publisher", pubs[0][2]), ("subscription", rmw_sub[0]):
+        check(qos.get(handle) == (10, 1, 1, 2), f"rmw_qos of the {what}: {qos.get(handle)}")
     if cyclone11:
         check(not d.records[d.ev["dds_endpoint"]], "dds_endpoint on Cyclone DDS 11")
     elif os.environ.get("RMW_IMPLEMENTATION") == "rmw_cyclonedds_cpp":

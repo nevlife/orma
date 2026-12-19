@@ -96,6 +96,7 @@ void orma_emit_dds_reader(const orma_ev_dds_reader * ev);
 void orma_emit_dds_loss(const orma_ev_dds_loss * ev);
 void orma_emit_dds_endpoint(const orma_ev_dds_endpoint * ev, const char * topic);
 void orma_emit_dds_sample(const orma_ev_dds_sample * ev);
+void orma_emit_rmw_qos(const orma_ev_rmw_qos * ev);
 void orma_emit_span_begin(const orma_ev_span * ev, const char * name);
 void orma_emit_span_end(const orma_ev_span * ev);
 

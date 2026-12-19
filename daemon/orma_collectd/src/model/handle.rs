@@ -95,6 +95,7 @@ impl Model {
                     | E::DdsLoss { .. }
                     | E::DdsEndpoint { .. }
                     | E::DdsSample { .. }
+                    | E::RmwQos { .. }
                     | E::ShmPayload
                     | E::IpcPublish { .. }
             )
@@ -117,6 +118,7 @@ impl Model {
                 let topic = self.topic(Transport::Ros, &topic);
                 self.pubs.insert((pid, handle), Ep { topic, node });
                 self.rmw_pubs.insert((pid, rmw), handle);
+                self.rmw_subs.remove(&(pid, rmw));
                 let owner = self.owner(pid, Some(node));
                 self.topics[topic].publishers.insert(owner);
             }
@@ -129,6 +131,7 @@ impl Model {
                 let topic = self.topic(Transport::Ros, &topic);
                 self.subs.insert((pid, handle), Ep { topic, node });
                 self.rmw_subs.insert((pid, rmw), handle);
+                self.rmw_pubs.remove(&(pid, rmw));
                 let owner = self.owner(pid, Some(node));
                 self.topics[topic].subscribers.insert(owner);
                 self.known_subs.insert(SubKey { topic, owner });
@@ -163,6 +166,9 @@ impl Model {
                 kind,
                 topic,
             } => self.dds_endpoint(pid, tid, object, kind, topic),
+            E::RmwQos { rmw, qos } => {
+                self.rmw_qos.insert((pid, rmw), qos);
+            }
             E::DdsSample { object, seq } => self.dds_sample(pid, t, object, seq),
             E::RmwTopic { rmw, topic } => {
                 let topic = self.topic(Transport::Ros, &topic);

@@ -55,10 +55,10 @@ TREE_HEADS += ["RSS", "CUDA api", "CUDA sync", "futex"]
 TOPIC_HEADS = ["topic", "transport", "pub Hz", "expected", "bandwidth", "msg size", "drops"]
 TOPIC_HEADS += ["record\ndrops"]
 TOPIC_HEADS += ["ambiguous"] + lat_heads("hop ") + ["age\np99", "pub to DDS\np99", "DDS write\np99"]
-TOPIC_HEADS += ["rmw publish\np99"]
+TOPIC_HEADS += ["rmw publish\np99", "publisher QoS"]
 SUB_HEADS = ["topic", "node", "recv Hz", "recv/pub\n%", "loss %", "lost", "intra %"]
 SUB_HEADS += lat_heads("hop ")
-SUB_HEADS += lat_heads("wake ") + ["rmw take\np99", "DDS lost", "evicted"]
+SUB_HEADS += lat_heads("wake ") + ["rmw take\np99", "DDS lost", "evicted", "QoS"]
 EXECUTOR_HEADS = ["process", "kind", "nodes", "callbacks", "busy %", "on-CPU %"]
 EXECUTOR_HEADS += lat_heads("wait ") + lat_heads("dispatch ")
 THREAD_HEADS = ["tid", "process", "name", "policy", "CPU %", "in cb\n%"] + lat_heads("sched ")
@@ -431,13 +431,14 @@ class MonitorView(QTabWidget):
                     + [warn_if(t["drops"]["ambiguous"])]
                     + self.since.lat(t["id"], "hop", t["hop"])
                     + [p99(t["age_pub"]), p99(t.get("pub_to_dds"))]
-                    + [p99(t.get("dds_write")), p99(t.get("rmw_publish"))],
+                    + [p99(t.get("dds_write")), p99(t.get("rmw_publish"))]
+                    + [view.publisher_qos(t)],
                 )
                 for t in w["topics"]
             ],
         )
         n = len(TOPIC_HEADS)
-        hide_empty(self.topics, [4, 5] + list(range(n - 3, n)))
+        hide_empty(self.topics, [4, 5] + list(range(n - 4, n)))
 
     def _fill_subscriptions(self, w):
         topics = {t["id"]: t for t in w["topics"]}
@@ -458,13 +459,14 @@ class MonitorView(QTabWidget):
                     + self.since.lat(s["id"], "hop", s["hop"])
                     + self.since.lat(s["id"], "wake", s["wake"])
                     + [p99(s.get("rmw_take"))]
-                    + [warn_if(s.get("transport_lost")), warn_if(s.get("history_evicted"))],
+                    + [warn_if(s.get("transport_lost")), warn_if(s.get("history_evicted"))]
+                    + [view.qos_text(s.get("qos"))],
                 )
                 for s in w["subscriptions"]
             ],
         )
         n = len(SUB_HEADS)
-        hide_empty(self.subscriptions, [n - 3, n - 2, n - 1])
+        hide_empty(self.subscriptions, range(n - 4, n))
 
     def _fill_executors(self, w):
         comms = {p["pid"]: f"{p['comm']} ({p['pid']})" for p in w["processes"]}

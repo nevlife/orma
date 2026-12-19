@@ -80,6 +80,7 @@ pub const fn init(event: u16) -> bool {
             | ORMA_EV_FLUX_GPU_WEDGED
             | ORMA_EV_DDS_READER
             | ORMA_EV_DDS_ENDPOINT
+            | ORMA_EV_RMW_QOS
     )
 }
 
@@ -492,6 +493,7 @@ pub const CATALOG: &[EventInfo] = &[
         0,
         true
     ),
+    ev!(ORMA_EV_RMW_QOS, "rmw_qos", orma_ev_rmw_qos, 0, true),
     ev!(ORMA_EV_SPAN_BEGIN, "span_begin", orma_ev_span, 1, true),
     ev!(ORMA_EV_SPAN_END, "span_end", orma_ev_span, 0, true),
     ev!(

@@ -197,7 +197,13 @@
         "p99_ns": 524288,
         "p999_ns": 524288,
         "max_ns": 524288
-      }
+      },
+      "publisher_qos": [
+        {
+          "publisher": "n:3900:770001:55aa0000",
+          "qos": {"history": "keep_last", "depth": 5, "reliability": "reliable", "durability": "transient_local"}
+        }
+      ]
     }
   ],
   "subscriptions": [
@@ -280,7 +286,10 @@
         "max_ns": 1048576
       },
       "transport_lost": 3,
-      "history_evicted": 12
+      "history_evicted": 12,
+      "qos": [
+        {"history": "keep_last", "depth": 1, "reliability": "best_effort", "durability": "volatile"}
+      ]
     }
   ],
   "flows": [],

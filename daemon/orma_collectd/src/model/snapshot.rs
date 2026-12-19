@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use orma_common::shm::ORMA_SRC_FLUX;
 use orma_proto::msg::{
     self, Agent, Callback, CopyKind, CpuSource, CudaCopies, CudaPinned, CudaUse, Drops, Executor,
-    ExecutorKind, Flow, FlowKind, Hist, Node, PathStat, ProcCuda, ProcUse, Process, ShmUse, Span,
-    Subscription, Topic, Window,
+    ExecutorKind, Flow, FlowKind, Hist, Node, PathStat, ProcCuda, ProcUse, Process, PublisherQos,
+    ShmUse, Span, Subscription, Topic, Window,
 };
 
 use super::*;
@@ -526,6 +526,7 @@ impl Model {
             });
         }
 
+        let (mut publisher_qos, mut subscription_qos) = self.qos();
         let empty_topic = TopicWin::default();
         let mut topics = Vec::new();
         for (ix, t) in self.topics.iter().enumerate() {
@@ -579,6 +580,7 @@ impl Model {
                 paths: path_stats(&tw.paths),
                 loan_hold: tw.loan_hold.lat(),
                 py_convert: tw.py_convert.lat(),
+                publisher_qos: publisher_qos.remove(&ix).unwrap_or_default(),
                 id,
             });
         }
@@ -637,6 +639,7 @@ impl Model {
                 rmw_take: sw.rmw_take.lat(),
                 transport_lost: (fastdds || cyclone).then_some(sw.transport_lost),
                 history_evicted: fastdds.then_some(sw.history_evicted),
+                qos: subscription_qos.remove(s).unwrap_or_default(),
                 id,
             });
         }
@@ -766,6 +769,40 @@ impl Model {
         }
     }
 
+    /// The `QoS` of the publishers of each topic and of the subscriptions, each list in one order.
+    fn qos(
+        &self,
+    ) -> (
+        HashMap<TopicIx, Vec<PublisherQos>>,
+        HashMap<SubKey, Vec<Qos>>,
+    ) {
+        let of = |rmws: &HashMap<(u32, u64), u64>, eps: &HashMap<(u32, u64), Ep>| {
+            let mut out: Vec<(TopicIx, Owner, u64, Qos)> = rmws
+                .iter()
+                .filter_map(|(k, rcl)| {
+                    let ep = eps.get(&(k.0, *rcl))?;
+                    let owner = self.owner(k.0, Some(ep.node));
+                    Some((ep.topic, owner, *rcl, self.rmw_qos.get(k)?.clone()))
+                })
+                .collect();
+            out.sort_unstable_by_key(|e| (e.0, e.1, e.2));
+            out
+        };
+        let mut publishers: HashMap<TopicIx, Vec<PublisherQos>> = HashMap::new();
+        for (topic, owner, _, qos) in of(&self.rmw_pubs, &self.pubs) {
+            let publisher = self.owner_id(owner);
+            (publishers.entry(topic).or_default()).push(PublisherQos { publisher, qos });
+        }
+        let mut subscriptions: HashMap<SubKey, Vec<Qos>> = HashMap::new();
+        for (topic, owner, _, qos) in of(&self.rmw_subs, &self.subs) {
+            let all = subscriptions.entry(SubKey { topic, owner }).or_default();
+            if !all.contains(&qos) {
+                all.push(qos);
+            }
+        }
+        (publishers, subscriptions)
+    }
+
     /// Everything about a process that exited, after the window that reported it.
     fn purge(&mut self, pid: u32) {
         self.procs.remove(&pid);
@@ -774,6 +811,7 @@ impl Model {
         self.rmw_pubs.retain(|k, _| keep2(k));
         self.subs.retain(|k, _| keep2(k));
         self.rmw_subs.retain(|k, _| keep2(k));
+        self.rmw_qos.retain(|k, _| keep2(k));
         self.dds_made.retain(|k, _| k.0 != pid);
         self.dds_objects.retain(|k, _| keep2(k));
         self.cyclone_made.retain(|k, _| k.0 != pid);

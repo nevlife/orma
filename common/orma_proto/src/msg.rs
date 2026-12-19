@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// `[major, minor]`.
 pub type Version = [u16; 2];
-pub const PROTO: Version = [1, 19];
+pub const PROTO: Version = [1, 20];
 pub const META_SCHEMA: u32 = 1;
 pub const HIST_LOG2: &str = "log2";
 
@@ -70,6 +70,10 @@ enums! {
     /// The delivery path probes a process gets from what it maps: the broker anchors of the
     /// overhaul's rcl, the rcl loan functions, zenoh-c's shared memory payload, rclpy's anchors.
     pub enum DeliveryProbe { Broker, Loan, ZenohShm, Rclpy }
+    /// The values of `rmw_qos_profile_t`; `unknown` also stands for a value orma does not know.
+    pub enum History { SystemDefault, KeepLast, KeepAll, Unknown }
+    pub enum Reliability { SystemDefault, Reliable, BestEffort, Unknown, BestAvailable }
+    pub enum Durability { SystemDefault, TransientLocal, Volatile, Unknown, BestAvailable }
 }
 
 types! {
@@ -710,6 +714,25 @@ types! {
         /// rclpy's publish to its `rcl_publish`: the conversion from Python. Proto 1.10.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub py_convert: Option<Lat>,
+        /// The publishers whose making orma saw, with their `QoS`; two publishers of one node are
+        /// two entries. Proto 1.20 (design 20.16.3).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub publisher_qos: Vec<PublisherQos>,
+    }
+
+    pub struct PublisherQos {
+        /// As in `publishers`.
+        pub publisher: String,
+        pub qos: Qos,
+    }
+
+    /// The `QoS` the rmw gave an endpoint.
+    pub struct Qos {
+        pub history: History,
+        /// The history depth; a `keep_all` endpoint's has no meaning.
+        pub depth: u64,
+        pub reliability: Reliability,
+        pub durability: Durability,
     }
 
     pub struct PathStat {
@@ -759,6 +782,10 @@ types! {
         pub transport_lost: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub history_evicted: Option<u64>,
+        /// The different `QoS` of the node's subscriptions of the topic, one as a rule; empty when
+        /// orma did not see them made. Proto 1.20 (design 20.16.3).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub qos: Vec<Qos>,
     }
 
     pub struct Flow {
