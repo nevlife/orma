@@ -408,9 +408,15 @@ mod tests {
             assert!(s.contains_key(key), "{key}");
         }
         assert!(s.contains_key(&format!("pid.{me}.seccomp")));
+        // This thread's run time from the kernel, the value the counters read too.
+        let cpu_ns = || -> u64 {
+            let text = fs::read_to_string("/proc/thread-self/schedstat").unwrap();
+            text.split_whitespace().next().unwrap().parse().unwrap()
+        };
         let a = Counters::take(&[me]);
-        let spin = std::time::Instant::now();
-        while spin.elapsed() < std::time::Duration::from_millis(20) {}
+        // 20 ms of this thread's CPU, however long a loaded machine takes to give it.
+        let start = cpu_ns();
+        while cpu_ns() - start < 20_000_000 {}
         let b = Counters::take(&[me]);
         let i = a.until(&b);
         // A container's runtime masks /proc/interrupts with an empty file; softirqs stay.
@@ -424,6 +430,6 @@ mod tests {
             .iter()
             .find(|t| t.tid == tid)
             .expect("this thread");
-        assert!(t.run_ns >= 10_000_000, "{}", t.run_ns);
+        assert!(t.run_ns >= 20_000_000, "{}", t.run_ns);
     }
 }
