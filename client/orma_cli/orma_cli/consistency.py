@@ -12,6 +12,7 @@ SLACK_MSGS = 2  # a message counted on either side of a window boundary
 SLACK_SHARE = 0.02
 CPU_SHARE = 0.05  # CPU sampled at different points: /proc/stat, per-process, per-thread stat
 CPU_POINTS = 2.0
+TICK_S = 0.01  # a process's CPU is counted in clock ticks (USER_HZ 100): one each side per window
 LONG_WINDOW = 3.0  # times the recording's median window
 SUFFIXES = ("_pct", "_hz", "_bytes", "_bps", "_ns", "_count", "lost", "evicted", "takes")
 SIGNED = {"unattributed_cpu_pct"}  # checked against the host's CPU instead
@@ -77,7 +78,12 @@ def window_findings(w, cpus, all_publishers, median_ns):
     procs = [p for p in w.get("processes", []) if not p.get("exited")]
     host = ((w.get("host") or {}).get("usage") or {}).get("cpu_pct")
     seen = [p["cpu_pct"] for p in procs]
-    if host is not None and None not in seen and over(sum(seen), host, CPU_SHARE, CPU_POINTS):
+    tick = 100 * TICK_S / secs  # one tick of the window, in %
+    if (
+        host is not None
+        and None not in seen
+        and over(sum(seen), host, CPU_SHARE, CPU_POINTS + tick * len(seen))
+    ):
         out.append(("observed_over_host", "", f"{sum(seen):.1f}% of the host's {host:.1f}%"))
     threads = {t["id"]: t.get("cpu_pct") for t in w.get("threads", [])}
     # A `wall_bound` node's CPU is its callbacks' wall time, an upper bound: only `sched` adds up.
@@ -93,7 +99,7 @@ def window_findings(w, cpus, all_publishers, median_ns):
             if (
                 values
                 and None not in values
-                and over(sum(values), p["cpu_pct"], CPU_SHARE, CPU_POINTS)
+                and over(sum(values), p["cpu_pct"], CPU_SHARE, CPU_POINTS + tick)
             ):
                 out.append((rule, p["id"], f"{sum(values):.1f}% against {p['cpu_pct']:.1f}%"))
     host_cpus = len(((w.get("host") or {}).get("usage") or {}).get("cpus") or []) or cpus
