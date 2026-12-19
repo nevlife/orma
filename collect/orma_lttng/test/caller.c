@@ -242,9 +242,7 @@ int main(int argc, char ** argv)
     "rclcpp_intra_publish",
 #endif
     "rcl_publish",
-#if ORMA_TRACETOOLS_MAJOR >= 8
-    "rmw_publish",
-#else
+#if ORMA_TRACETOOLS_MAJOR < 8
     "rmw_publish_rcl",
 #endif
     "rmw_subscription_init",

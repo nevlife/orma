@@ -125,7 +125,7 @@ pub static RMW_CALLS: LruHashMap<u32, RmwPending> = LruHashMap::with_max_entries
 #[map]
 pub static SEQ_TAKES: LruHashMap<u32, [u64; 3]> = LruHashMap::with_max_entries(MAX_THREADS, 0);
 
-/// A publish this thread began: publisher, message, entry time, whether a Header opens it.
+/// A publish this thread began: publisher, message, real entry time, whether a Header opens it.
 #[map]
 pub static PUBLISHES: LruHashMap<u32, [u64; 4]> = LruHashMap::with_max_entries(MAX_THREADS, 0);
 

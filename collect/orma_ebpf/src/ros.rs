@@ -311,7 +311,7 @@ pub fn rcl_publish(ctx: ProbeContext) -> u32 {
 // rmw_publish(publisher, ros_message, allocation), and the serialized and loaned ones with the same
 // arguments. A serialized message has no Header in front.
 fn publish_enter(ctx: &ProbeContext, stamped: u64) -> u32 {
-    let call = [a(ctx, 0), a(ctx, 1), now(), stamped];
+    let call = [a(ctx, 0), a(ctx, 1), real() as u64, stamped];
     let _ = PUBLISHES.insert(tid(), call, 0);
     0
 }
@@ -328,13 +328,12 @@ pub fn rmw_publish_raw(ctx: ProbeContext) -> u32 {
 
 #[uretprobe]
 pub fn rmw_publish_ret(ctx: RetProbeContext) -> u32 {
-    // Real time first, then the duration: the interval begins no later than the entry.
     let real_ns = real();
     let ns = now();
     if !mine(&ctx) {
         return 0;
     }
-    let Some([handle, message, t0, stamped]) = take(&PUBLISHES) else {
+    let Some([handle, message, entry, stamped]) = take(&PUBLISHES) else {
         return 0;
     };
     rmw_topic(ORMA_EV_RMW_PUBLISHER_TOPIC, SEEN_PUB_TOPIC, handle, ns);
@@ -346,7 +345,7 @@ pub fn rmw_publish_ret(ctx: RetProbeContext) -> u32 {
         message,
         stamp: if stamped != 0 { stamp(message) } else { 0 },
         real_ns,
-        duration_ns: ns.saturating_sub(t0),
+        duration_ns: (real_ns as u64).saturating_sub(entry),
         ret: ctx.ret::<i32>(),
         pad: 0,
     };

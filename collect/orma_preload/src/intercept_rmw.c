@@ -104,18 +104,24 @@ static void called(const void * handle, uint32_t op, rmw_ret_t ret, bool taken, 
   orma_emit_rmw_call(&ev);
 }
 
-// Real time first, then the duration: the interval begins no later than the entry.
-static void published(
-  const void * publisher, const void * message, uint64_t stamp, rmw_ret_t ret, uint64_t t0)
+// The rmw's source timestamps are CLOCK_REALTIME: the call's interval is read in it.
+static int64_t real_now(void)
 {
-  struct timespec real;
-  clock_gettime(CLOCK_REALTIME, &real);
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
+static void published(
+  const void * publisher, const void * message, uint64_t stamp, rmw_ret_t ret, int64_t entry)
+{
+  const int64_t real = real_now();
   orma_ev_rmw_publish_ret ev = {
     .rmw_publisher = ORMA_U64(publisher),
     .message = ORMA_U64(message),
     .stamp = stamp,
-    .real_ns = (int64_t)real.tv_sec * 1000000000 + real.tv_nsec,
-    .duration_ns = orma_now() - t0,
+    .real_ns = real,
+    .duration_ns = (uint64_t)(real - entry),
     .ret = ret,
   };
   orma_emit_rmw_publish_ret(&ev);
@@ -131,10 +137,12 @@ rmw_ret_t rmw_publish(const void * publisher, const void * ros_message, void * a
   if (!orma_backend_armed()) {
     return next(publisher, ros_message, allocation);
   }
-  uint64_t t0 = orma_now();
+  const bool timed = orma_backend_rmw_on();
+  const int64_t entry = real_now();
+  uint64_t t0 = timed ? orma_now() : 0;
   rmw_ret_t r = next(publisher, ros_message, allocation);
-  published(publisher, ros_message, orma_stamp(ros_message), r, t0);
-  if (orma_backend_rmw_on()) {
+  published(publisher, ros_message, orma_stamp(ros_message), r, entry);
+  if (timed) {
     called(publisher, ORMA_RMW_CALL_PUBLISH, r, false, t0);
   }
   return r;
@@ -150,9 +158,9 @@ rmw_ret_t rmw_publish(const void * publisher, const void * ros_message, void * a
       ORMA_NEXT(name, RMW, ORMA_EV_RMW_PUBLISH_RET);                                           \
     if (next == NULL) return RMW_RET_ERROR;                                                    \
     if (!orma_backend_armed()) return next(publisher, message, allocation);                    \
-    uint64_t t0 = orma_now();                                                                  \
+    const int64_t entry = real_now();                                                          \
     rmw_ret_t r = next(publisher, message, allocation);                                        \
-    published(publisher, message, (stamped) ? orma_stamp(message) : 0, r, t0);                 \
+    published(publisher, message, (stamped) ? orma_stamp(message) : 0, r, entry);              \
     return r;                                                                                  \
   }
 
