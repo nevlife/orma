@@ -1003,14 +1003,6 @@ impl Core {
             point: "shm_reader".into(),
             reason: format!("{}: {HELD}", path.display()),
         }));
-        for r in &mut self.active {
-            let mine: Vec<ProbeMissing> = missing
-                .iter()
-                .filter(|m| m.pid.is_some_and(|p| r.wants_preload(p)))
-                .cloned()
-                .collect();
-            r.add_probes_missing(&mine);
-        }
 
         self.ingest
             .set_lttng_span(std::mem::take(&mut self.lt.span_ns));
@@ -1065,6 +1057,17 @@ impl Core {
             w.agent
                 .probes_missing
                 .extend(a.probes_missing.iter().cloned());
+        }
+        // Every point the window misses for a recording's processes, as the report reads them.
+        for r in &mut self.active {
+            let mine: Vec<ProbeMissing> = w
+                .agent
+                .probes_missing
+                .iter()
+                .filter(|m| m.pid.is_none_or(|p| r.takes(p, m.method)))
+                .cloned()
+                .collect();
+            r.add_probes_missing(&mine);
         }
         w.behind = sys::mono_ns() - t0 >= window_ns;
         let running =

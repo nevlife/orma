@@ -674,3 +674,21 @@ fn a_file_another_reader_holds_is_named_in_the_windows_and_the_recording() {
     b.until(|m| matches!(m, ServerMessage::Window(w) if w.agent.probes_missing.iter().any(held)));
     until(|| meta(&rec).probes_missing.iter().any(held));
 }
+
+/// Every missing probe of a window that concerns a recording reaches its meta, so `orma record
+/// show` names what the report names: here `--bandwidth` on a process not on uprobes.
+#[test]
+fn the_missing_probes_of_the_windows_reach_the_recording() {
+    let dir = scratch("missing_all");
+    let server = Server::start(&dir, config(&dir));
+    server.seen.0.lock().unwrap().processes = vec![process(&entity(), std::process::id())];
+    let mut c = server.client("orma");
+    let options = RecordOptions {
+        bandwidth: Some(true),
+        ..pid_only(&dir.join("rec"), RecordMethod::Auto)
+    };
+    let (_, rec) = c.start(options);
+    let size =
+        |m: &ProbeMissing| m.pid == Some(std::process::id()) && m.point == "dds_serialized_size";
+    until(|| meta(&rec).probes_missing.iter().any(size));
+}
