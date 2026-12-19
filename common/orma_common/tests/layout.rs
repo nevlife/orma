@@ -52,6 +52,7 @@ fn layouts() -> Vec<Layout> {
             pad,
             threads_overflow,
             missing,
+            absent,
             reserved,
         }),
         layout!(orma_thread_slot {
