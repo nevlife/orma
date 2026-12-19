@@ -124,6 +124,7 @@ class Recording:
         self.segment_warning = {}
         self.details = report_detail.Details()
         self.power_missing = {}  # source -> the last reason it had no value
+        self.energy = {}  # power rail -> [joules, seconds with a value]
         # Per other process `comm (pid)`: windows named, CPU values, largest RSS.
         self.others = {}
 
@@ -257,10 +258,14 @@ class Recording:
             self.put("host:disk_read", sum(d["read_bps"] for d in disks) / 2**20)
             self.put("host:disk_write", sum(d["write_bps"] for d in disks) / 2**20)
         self.put("orma:collectd", w["agent"]["collectd"]["cpu_pct"])
-        self.put("window:s", w["window_ns"] / 1e9)
         power = host.get("power")
         for r in (power or {}).get("rails", []):
-            self.put(f"power:{r['source']}:{r['name']}", r["watts"])
+            key = f"power:{r['source']}:{r['name']}"
+            self.put(key, r["watts"])
+            # Energy from the values before the series rounds them.
+            e = self.energy.setdefault(key, [0.0, 0.0])
+            e[0] += r["watts"] * w["window_ns"] / 1e9
+            e[1] += w["window_ns"] / 1e9
         for m in (power or {}).get("missing", []):
             self.power_missing[m["source"]] = m["reason"]
 
@@ -495,16 +500,13 @@ def stats(values):
 def power(rec):
     """Each power rail: watts over time, the mean, and the energy over the windows with a value.
     Rails are not added together: one can hold another."""
-    span = rec.get("window:s")
     rails = []
     for key in sorted(k for k in rec.series if k.startswith("power:")):
         _, source, name = key.split(":", 2)
-        watts = rec.get(key)
-        seen = [(v, s) for v, s in zip(watts, span) if v is not None and s is not None]
+        joules, seconds = rec.energy.get(key, (0.0, 0.0))
         rails.append({
-            "source": source, "name": name, "watts": watts, "stats": stats(watts),
-            "wh": round(sum(v * s for v, s in seen) / 3600, 4) if seen else None,
-            "seconds": round(sum(s for _, s in seen), 1),
+            "source": source, "name": name, "watts": rec.get(key), "stats": stats(rec.get(key)),
+            "wh": round(joules / 3600, 6) if seconds else None, "seconds": round(seconds, 2),
         })  # fmt: skip
     return {"rails": rails, "missing": sorted(rec.power_missing.items())}
 

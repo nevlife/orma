@@ -337,6 +337,8 @@ def test_power_rails_their_energy_and_why_a_source_is_missing(tmp_path):
         rails = [{"source": "ina3221", "name": "VDD_IN", "watts": 6.0 * i}]
         if i != 2:
             rails.append({"source": "ina3221", "name": "VDD_SOC", "watts": 3.6})
+        if i == 3:
+            w["snap"]["window_ns"] = 1_040_000_000
         w["snap"]["host"]["power"] = {
             "rails": rails,
             "missing": [{"source": "rapl", "reason": "no RAPL"}],
@@ -347,9 +349,10 @@ def test_power_rails_their_energy_and_why_a_source_is_missing(tmp_path):
     data = json.loads(re.search(r"const D = (\{.*?\});\n", out.read_text(), re.S).group(1))
     rails = {r["name"]: r for r in data["power"]["rails"]}
     assert rails["VDD_IN"]["watts"] == [6.0, 12.0, 18.0]
-    assert rails["VDD_IN"]["wh"] == round(36.0 / 3600, 4)
+    # The last window is 1.04 s: the energy uses it, not the page's rounded 1.0.
+    assert rails["VDD_IN"]["wh"] == round((6.0 + 12.0 + 18.0 * 1.04) / 3600, 6)
     # A window without the rail is not counted as 0 W: its energy is over the 2 s it had a value.
-    assert rails["VDD_SOC"]["watts"] == [3.6, None, 3.6] and rails["VDD_SOC"]["seconds"] == 2.0
+    assert rails["VDD_SOC"]["watts"] == [3.6, None, 3.6] and rails["VDD_SOC"]["seconds"] == 2.04
     assert data["power"]["missing"] == [["rapl", "no RAPL"]]
 
 
