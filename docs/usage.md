@@ -42,7 +42,7 @@ delivery probes: 4021 (camera_node) loan+zenoh_shm, 4107 (python3) broker+loan+z
 - 일부 항목은 검사 중에 노드를 새로 실행해야 나온다.
 - 행마다 `pass`, `fail`, `unknown` 중 하나가 나오고, `fail`이 하나라도 있으면 exit code는 1이다.
 - `unknown`은 판단할 근거가 부족하다는 뜻이고, 이유를 옆에 출력한다.
-- ormad가 있으면 추가되는 행은 [troubleshooting.md](troubleshooting.md)의 `orma check` 항목에 설명이 있다.
+- 행마다의 뜻은 [troubleshooting.md](troubleshooting.md)의 `orma check` 항목에 있다. ormad가 없으면 `ormad`, `lttng`, `intercept`, `container pid N (preload)` 행만 나온다.
 
 `orma check DIR`:
 
@@ -53,7 +53,7 @@ delivery probes: 4021 (camera_node) loan+zenoh_shm, 4107 (python3) broker+loan+z
 
 ## 2. 방식 선택
 
-세 방식은 같은 함수를 보고 같은 형식으로 낸다. 부착 방법과 비용만 다르다.
+세 방식은 같은 함수를 보고 같은 형식으로 낸다. 부착 방법과 비용이 다르고, 한 방식에만 있는 값은 [instrumentation.md](instrumentation.md) 8절에 있다.
 
 | 방식 | 부착 시점 | 관측 대상 비용(1 kHz C++ chain, p99) | 용도 |
 | --- | --- | --- | --- |
@@ -74,7 +74,7 @@ delivery probes: 4021 (camera_node) loan+zenoh_shm, 4107 (python3) broker+loan+z
 | CUDA driver API 호출 | `--gpu` | O | O | O | `orma node cb`의 CUDA 열, `orma node cuda`, rqt의 GPU tab |
 | DDS write 호출 | `--dds` | O | O | O | `orma topic delay`의 DDS 열 |
 | rmw publish와 take 호출 | `--rmw` | O | O | O | `orma topic delay`의 `rmw calls` 표 |
-| DDS 수신 손실(전송 중 손실, history에서 밀려남) | `--loss` | O | O | O | `orma topic loss --loss`, rqt Subscriptions tab의 `seq lost`, `DDS lost`, `evicted` 열 |
+| 수신 손실(건너뛴 발행 번호, 전송 중 손실, history에서 밀려남) | `--loss` | O | O | O(Cyclone DDS의 `seq_lost` 제외) | `orma topic loss --loss`, rqt Subscriptions tab의 `seq lost`, `DDS lost`, `evicted` 열 |
 | futex 대기 | `--futex` | ormad | ormad | ormad | `orma node cb`의 futex 열, rqt의 Threads tab |
 | span(`liborma_span`) | 항상 | O | O | O | `orma span`(8절) |
 | 장비 상태(CPU 사용률, 메모리, 디스크, clock, 온도, 네트워크, GPU, Jetson의 메모리 버스) | 항상 | 방식과 무관 | 방식과 무관 | 방식과 무관 | `orma top` |
@@ -83,8 +83,8 @@ delivery probes: 4021 (camera_node) loan+zenoh_shm, 4107 (python3) broker+loan+z
 - `--loss`는 구독이 받지 못한 샘플을 두 단계로 나눈다. `transport_lost`는 DDS가 받기 전에 잃은 샘플이다(SHM segment나 port가 넘침, UDP 손실, 조각 일부를 잃은 큰 메시지). `history_evicted`는 받았지만 take가 늦어 구독의 history depth를 넘어 밀려난 샘플이다. 수집 지점과 한계는 [instrumentation.md](instrumentation.md) 5.6에 있다.
   - Fast DDS 2.x와 3.x는 두 값을 모두 센다. Cyclone DDS 0.10은 `transport_lost`만 세고, 11은 둘 다 세지 못한다. `history_evicted`는 `-`이고, 발행 수 - take 수 - `transport_lost`가 그 값에 가깝다. rmw_zenoh는 두 값 모두 `-`다.
   - 메시지가 발행 process의 Fast DDS SHM segment(기본 512 KiB)보다 크면 표 아래에 `warning:` 줄이 나온다. 이런 메시지는 조각이 서로를 밀어내 best effort 구독에서 잃기 쉽다. Fast DDS의 XML profile에서 `segment_size`를 늘린다. 메시지 크기가 있어야 판단하므로 `--bandwidth`를 켠 uprobe 방식에서만 나온다.
-  - `seq_lost`는 두 단계를 합쳐 건너뛴 발행 번호로 센다. Fast DDS와 rmw_zenoh는 rmw가 준 번호로, Cyclone DDS 0.10과 11은 shim이 받은 샘플에서 읽은 writer의 번호로 센다(`preload`, `lttng` 방식). Cyclone DDS의 같은 프로세스 안 전달은 번호가 없다. 값이 있으면 `lost`도 이 값이다.
-  - `lost by`(`lost_by`)는 `lost`를 센 방법이다. `skipped numbers`는 `seq_lost`, `not taken in 5 s`는 발행 뒤 5 s 안에 take되지 않은 발행이다(발행보다 5 s 늦은 window에 들어가고, 기록 끝 5 s의 발행은 세지 않는다). `published - taken`은 Humble(rcl ABI)의 window 안 발행 수 - take 수이고 window 경계에서 틀린다. `flux drops`는 flux가 버린 수다.
+  - `seq_lost`는 두 단계를 합쳐 건너뛴 발행 번호로 센다. Fast DDS와 rmw_zenoh는 rmw가 준 번호로, Cyclone DDS 0.10과 11은 shim이 받은 샘플에서 읽은 writer의 번호로 센다. Cyclone DDS의 번호는 `preload`, `lttng` 방식에서만 나오고, `uprobe` 방식에서는 `-`이며 `probes_missing`에 `cyclone_writer_seq`가 나온다. Cyclone DDS의 같은 프로세스 안 전달은 번호가 없다. 값이 있으면 `lost`도 이 값이다.
+  - `lost by`(`lost_by`)는 `lost`를 센 방법이다. `skipped numbers`는 `seq_lost`, `not taken in 5 s`는 발행 뒤 5 s 안에 take되지 않은 발행이다(발행보다 5 s 늦은 window에 들어가고, 기록 끝 5 s의 발행은 세지 않는다). `published - taken`은 rcl ABI 프로세스(지원하지 않는 Humble)의 window 안 발행 수 - take 수이고 window 경계에서 틀린다. `flux drops`는 flux가 버린 수다.
   - UDP 수신 버퍼가 넘쳤는지는 `orma top`의 `rcvbuf errors`(`/proc/net/snmp`)로도 본다. 호스트 전체의 값이라 구독별로 나뉘지 않는다.
 - CUDA 열은 `libcuda.so.1` 호출에 걸린 시간이고, GPU 안의 kernel 실행 시간은 재지 않는다. 비동기 launch는 즉시 반환하므로, 기다린 시간은 sync 열과 동기 copy에 나타난다.
 
@@ -125,7 +125,7 @@ def generate_launch_description():
 | `record` | 참이면 launch 시작 시 기록을 시작한다. 기본값은 거짓 |
 | `stop_on_shutdown` | 참(기본)이면 launch 종료 시 기록을 멈추고, 거짓이면 기록이 한도까지 계속된다 |
 
-그 밖의 인자는 5절 기록 옵션의 필드 이름이다: `kind`, `dir`, `name`, `max_duration_s`, `max_bytes`, `split_bytes`, `split_duration_s`, `cache_bytes`, `compression`, `bandwidth`, `sched`, `malloc`, `pss`, `gpu`, `dds`, `rmw`, `futex`, `loss`, `chains`, `latest_nodes`. `chains`는 `{"name": ..., "topics": [...], "mode": "lineage"}`의 목록이고, 항목에 `deadline`(7절의 조기 deadline miss 탐지)을 넣을 수 있다.
+그 밖의 인자는 5절 기록 옵션의 필드 이름이다: `node`, `topic`, `exclude`(대상, 이름 전체에 맞는 정규식), `kind`, `dir`, `name`, `max_duration_s`, `max_bytes`, `split_bytes`, `split_duration_s`, `cache_bytes`, `compression`, `bandwidth`, `sched`, `malloc`, `pss`, `gpu`, `dds`, `rmw`, `futex`, `loss`, `chains`, `latest_nodes`. `chains`는 `{"name": ..., "topics": [...], "mode": "lineage"}`의 목록이고, 항목에 `deadline`(7절의 조기 deadline miss 탐지)을 넣을 수 있다.
 
 ## 4. 모니터링
 
@@ -181,7 +181,7 @@ orma node sub /listener /chatter
 - 프로세스 단위 값(프로세스 CPU, PSS)은 CLI에 없고, rqt의 Processes tree와 기록(`orma export --metric processes`)에 있다.
   - PSS는 rqt의 `pss` 체크를 활성화하거나 `orma record --pss`로 기록하는 동안에만 5 s마다 `smaps_rollup`으로 읽는다.
   - 커널은 이 값의 계산 시 대상의 mmap_lock을 점유한 채 대상의 page table 전체를 훑는다. 그동안 대상의 페이지 폴트와 mmap은 기다린다.
-- `--gpu`, `--futex`(`node cb`), `--dds`, `--rmw`(`topic delay`)는 2절의 선택 수집을 활성화한다. 비활성화하려면 rqt의 Selection tab을 사용한다.
+- `--gpu`, `--futex`(`node cb`), `--dds`, `--rmw`(`topic delay`), `--loss`(`topic loss`)는 2절의 선택 수집을 활성화한다. 비활성화하려면 rqt의 Selection tab을 사용한다.
 - 선택, window 길이, 선택 수집 설정은 orma-collectd에 하나씩만 있고, 다른 터미널이나 rqt도 같은 설정을 사용한다.
 - 클라이언트가 하나도 없으면 orma-collectd는 hot probe를 해제한다.
 - tab 완성은 워크스페이스를 source하면 활성화된다(bash, zsh, argcomplete).
@@ -213,7 +213,7 @@ callbacks
 - orma가 노드를 알지 못하는 콜백과 구독이다. 노드 열이 `unlinked`이고 표 맨 아래에 나온다.
 - `unlinked (cold)`: orma가 늦게 부착되어 노드 생성을 보지 못한 경우다.
 - uprobe로 보는 rclcpp 프로세스에서는 orma가 executor에서 노드를 읽어 보통 2-3 s 안에 채운다. 그동안 콜백마다 uprobe 하나(약 1.25 us)가 더 호출된다. 10 s 안에 찾지 못하면 포기한다.
-- 채워지지 않는 것: rclpy 노드, Humble의 `StaticSingleThreadedExecutor`와 `EventsExecutor`, intra-process 전용 구독, timer만 있는 콜백 그룹의 timer. 늦게 부착된 service는 `srv`와 함수 이름만 보인다.
+- 채워지지 않는 것: rclpy 노드, `EventsExecutor`와 지원하지 않는 Humble의 `StaticSingleThreadedExecutor`, intra-process 전용 구독, timer만 있는 콜백 그룹의 timer. 늦게 부착된 service는 `srv`와 함수 이름만 보인다.
 - 처음부터 보려면 `orma node cpu`나 rqt를 먼저 실행하고 노드를 실행한다. 클라이언트가 연결된 동안은 모든 프로세스에 init probe가 부착되어 있다.
 
 표시 규칙:
@@ -224,7 +224,7 @@ callbacks
 - CPU source `sched`: ormad가 잰 on-CPU. `wall_bound`: sched 없이 콜백 wall time으로 낸 상한
 - window 줄 끝의 `behind`: orma-collectd가 window 하나를 window 길이 안에 모으지 못했다는 뜻이다.
 
-`orma status` 마지막 줄은 orma 자체의 비용이다.
+`orma status`의 `orma:` 줄은 orma 자체의 비용이다.
 
 ```text
 orma: collectd cpu 1.0% rss 6.9MiB, ormad cpu 0.4% rss 22.5MiB, shm files 0 ring drops 0, probes missing 6, collect 1.7ms
@@ -293,7 +293,7 @@ window 381  1s
 | `bw` | 초당 발행 bytes, 메시지 하나의 크기(`msg size`, 초당 bytes / 발행 Hz) |
 | `delay` | transport latency(발행에서 take까지) p50, p90, p99, max. `--dds`면 열 둘 추가, `--rmw`면 표 하나 추가(아래) |
 | `path` | 표 셋(아래) |
-| `loss` | 구독마다 이 window의 발행 수(`published`), take 수(`taken`), take 수 / 발행 수(`taken %`), `lost`, 명령을 시작한 뒤의 take 수 / 발행 수(`since start %`, 괄호 안은 take 수와 발행 수)(아래). `--loss`면 DDS가 받기 전에 잃은 이 window의 `dds lost`(`transport_lost`), `evicted`(`history_evicted`), 두 단계를 합쳐 건너뛴 발행 번호로 센 `seq lost`(`seq_lost`)와 `since start %`와 같은 window의 합(`since start seq/dds/evicted`)도 나온다. 끝의 두 열은 발행자들과 구독의 QoS다 |
+| `loss` | 구독마다 이 window의 발행 수(`published`), take 수(`taken`), take 수 / 발행 수(`taken %`), `lost`, 명령을 시작한 뒤의 take 수 / 발행 수(`since start %`, 괄호 안은 take 수와 발행 수)(아래). 이어서 DDS가 받기 전에 잃은 이 window의 `dds lost`(`transport_lost`), `evicted`(`history_evicted`), 두 단계를 합쳐 건너뛴 발행 번호로 센 `seq lost`(`seq_lost`)와 `since start %`와 같은 window의 합(`since start seq/dds/evicted`) 열이 있다. 이 셋은 `--loss`를 켜야 값이 있고, 아니면 `-`다. 끝의 두 열은 발행자들과 구독의 QoS다 |
 
 `info`는 발행자와 구독마다 노드와 QoS(reliability, durability, history, depth)를 출력한다. rmw가 실제로 쓰는 값이다. `uprobe` 방식에서 ormad가 붙기 전에 만들어진 endpoint는 `-`다.
 
@@ -318,8 +318,8 @@ window 381  1s
 - 발행 수는 그 토픽의 관측하는 발행자 전부의 발행 수 합이다. 발행자가 여럿이면 모두 더한다. 관측하지 않는 발행자가 하나라도 있으면 그 토픽의 발행 Hz가 `-`이므로 `taken %`도 `-`다.
 - 구독이 발행자와 연결되지 않은 window(`lost`가 `-`이고 take도 없는 window)는 세지 않는다. 늦게 시작한 구독은 연결된 window부터 센다. `since start %`는 연결이 이어진 window들의 첫 window를 빼고 센다. 첫 window에는 도중에 연결된 구독의 일부 시간만 들어가기 때문이다.
 - take 수가 발행 수보다 window 경계 오차(2개와 2%)보다 많으면 `-`다. orma가 관측하지 않는 발행자(다른 호스트의 발행자, 고르지 않은 프로세스)가 그 구독에 보낸 경우다. 경계 오차 안에서 더 많으면 100%로 둔다.
-- **이 비율은 받지 못한 메시지 전체다. DDS 전송 중 손실(Fast DDS SHM segment 덮어쓰기, UDP 수신 버퍼 넘침)과 구독의 history depth를 넘어 take 전에 밀려난 메시지가 함께 들어가고, 어느 단계에서 버려졌는지는 나누지 않는다.** Fast DDS와 Cyclone DDS 구독은 `--loss`로 나눈다.
-- Humble(rcl ABI)에서는 take가 없던 window의 `lost`가 `-`이므로 그 window를 세지 않는다. 그래서 받은 것이 하나도 없는 window가 있으면 비율이 실제보다 높게 나온다.
+- 이 비율은 받지 못한 메시지 전체다. DDS 전송 중 손실(Fast DDS SHM segment 덮어쓰기, UDP 수신 버퍼 넘침)과 구독의 history depth를 넘어 take 전에 밀려난 메시지가 함께 들어가고, 어느 단계에서 버려졌는지는 나누지 않는다. `--loss`를 켜면 Fast DDS 구독은 두 단계로, Cyclone DDS 0.10 구독은 전송 중 손실만 나눠 보인다.
+- rcl ABI 프로세스(지원하지 않는 Humble)에서는 take가 없던 window의 `lost`가 `-`이므로 그 window를 세지 않는다. 그래서 받은 것이 하나도 없는 window가 있으면 비율이 실제보다 높게 나온다.
 
 `orma topic`의 동작:
 
@@ -343,7 +343,7 @@ orma record [--pid PID]... [--method M] [--kind events|windows] [options]
 | `--all`, `--pid PID`..., `--node RE`, `--topic RE`, `--exclude RE` | 대상 | `--all` |
 | `--method auto\|uprobe\|preload\|lttng` | `auto`는 프로세스마다 `preload`, `lttng`, `uprobe` 순 | `auto` |
 | `--kind events\|windows` | 이벤트 전부 또는 window snapshot만 | `events` |
-| `-o DIR`, `--name NAME` | 위치와 이름 | `~/.local/share/orma/records/orma-<start time>` |
+| `-o DIR`, `--name NAME` | 기록 디렉터리를 만들 상위 디렉터리와 기록 디렉터리 이름 | `~/.local/share/orma/records`, `orma-<시작 시각, UTC>` |
 | `--max-duration S` | 길이 한도 | events 30분, windows 24시간 |
 | `--max-size BYTES` | 크기 한도 | events 8 GiB, windows 1 GiB |
 | `--split-size BYTES`, `--split-duration S` | 이벤트 파일 분할 | 1 GiB, 미분할 |
@@ -360,7 +360,7 @@ orma record [--pid PID]... [--method M] [--kind events|windows] [options]
 | `--latest-node RE` | 최신 입력으로 잇는 노드(7절, 여러 번 지정 가능) | 없음 |
 
 - `--full`은 이 호스트에서 동작하지 않는 수집도 켠다. 기록은 실패하지 않는다. ormad가 없으면 `sched`, `futex`, `bandwidth`의 값은 비어(`-`) 기록되고, `preload`가 아닌 프로세스의 `malloc`도 비어 기록된다. 이때 경고는 나오지 않고 `meta.json`의 `options`에는 켠 값(`true`)으로 남는다.
-- 한도는 반드시 지정한다. 0이나 무한은 받지 않는다. 길이의 상한은 `~/.config/orma/collectd.toml`의 `max_duration_s`다(기본 7일).
+- 기록에는 한도가 늘 있다. 주지 않으면 위 표의 기본값이고, 0이나 무한은 받지 않는다. 길이의 상한은 `~/.config/orma/collectd.toml`의 `max_duration_s`다(기본 7일). 기본 길이도 이 상한을 넘지 않고, 기본 크기는 디스크 하한 위의 여유 공간을 넘지 않는다.
 - 디스크 여유 공간이 하한(기본 max(2 GiB, 파일 시스템의 5%), `disk_floor_bytes`) 아래로 내려가면 기록은 `disk_floor`로 종료된다. 시작 시 여유 공간이 하한 + 1 GiB보다 적으면 시작하지 않는다.
 - 기록은 동시에 4개까지 실행 가능하다.
 - `--node`, `--topic`, `--exclude`는 이름 전체에 맞는 정규식이고, rqt Selection tab의 같은 칸과 뜻이 같다. 기록 중에 새로 시작된 노드도 이름이 맞으면 들어가고, 한 번 들어간 프로세스는 끝까지 남는다.
@@ -375,16 +375,17 @@ orma record show <id or directory>     # verification table: events, loss, Hz, w
 
 ```text
 orma-20261008-153012/
-  meta.json        targets, method, options, attached libraries, loss, gaps, end reason
-  windows.jsonl    one line per window
+  meta.json          targets, method, options, attached libraries, loss, gaps, end reason
+  windows.jsonl      one line per window
   event_lines.jsonl  the event lines sent during the recording, one per line
-  events/000.ormaev
-  ctf/             lttng method only
+  lock               held while the recording runs
+  events/000.ormaev  --kind events; 000.ormaev.zst with --compression zstd
+  ctf/               --kind events with --method lttng, in place of events/
 ```
 
 `meta.json`:
 
-- `state: truncated`: 마무리 전에 orma-collectd가 죽은 기록이다. orma-collectd의 다음 시작 시 개수를 다시 세어 복구한다.
+- `state: truncated`: 마무리 전에 orma-collectd가 죽은 기록이다. orma-collectd의 자식 프로세스 `orma-collectd --guard`가 그 즉시 개수를 다시 세어 복구한다. guard도 함께 죽었으면 orma-collectd의 다음 시작이나 `orma record show`가 복구한다.
 - `probes_missing`: 부착되지 않은 수집 지점 목록이다. 빈 열이 "호출이 없었다"인지 "볼 수 없었다"인지 가리는 데 사용한다.
 - `gaps`: ormad 연결이 끊긴 구간처럼 값이 빈 구간이다.
 - `system_start`, `system_end`: 시작과 끝의 장비 상태.
@@ -426,7 +427,7 @@ orma report <directory> [-o report.html]
   4. 토픽 표. 토픽을 누르면 그 토픽의 빈도, 발행 노드의 프로세스 CPU, 발행 콜백의 실행 시간과 빈도, 입력 토픽 빈도, 메시지 크기(`--bandwidth`), 구독마다 수신/발행 비율, 기록 전체의 수신/발행(`orma topic loss`의 `since start %`와 같은 규칙), `--loss`로 기록했으면 전송 중 손실과 history에서 밀려난 수를 같은 시간축에 보인다. DDS마다 셀 수 있는 값은 [instrumentation.md](instrumentation.md) 5.6에 있다.
   5. 값이 없는 것과 그 이유. 찾지 못한 수집 지점(`probes_missing`)과 이유, 선택 수집 옵션마다 이 기록에서 켜졌는지와 그 옵션이 채우는 필드다.
   6. 모든 필드의 요약. 창 기록의 모든 필드를 entity마다 접힌 표로 보인다. 숫자는 값이 있는 창 수, 평균, p50, p99, max다. 어느 창에도 값이 없던 필드는 이유와 함께 절 끝에 있다(옵션이 꺼짐, 수집 지점이 없음, 기록한 orma의 프로토콜에 그 필드가 없음, 그 장비나 프로그램에만 있는 값, 또는 기록이 이유를 말하지 않음).
-  7. 이 보고서에 없는 것과 그것을 보는 명령(`orma analyze`, `orma export`, `orma record show`).
+  7. 이 보고서에 없는 것과 그것을 보는 명령(`orma analyze`, `orma analyze --chain`, `orma deadline`, `orma export`, `orma record show`).
   - 발행 노드의 프로세스가 끝난 뒤의 창은 3절에서 따로 칠하고(발행 process 없음), 평소 빈도와 빈도 저하는 발행자가 살아 있던 창으로만 판단한다. 기록 중에 시작한 구독은 시작한 창을 판정하지 않는다.
   - 프로세스가 끝난 창부터 그 프로세스의 메모리 값은 비어 있다.
   - 같은 프로그램을 껐다 켜면(같은 `comm`과 같은 node 이름, node가 없으면 같은 `comm`, 산 시간이 겹치지 않음) 2절부터 한 줄로 합치고 pid를 모두 적는다. 2절 아래에 pid마다 산 구간이 나온다. 같은 이름의 프로세스가 동시에 살았으면 합치지 않는다. pid가 같아도 시작 시각이 다르면 다른 프로세스다. 기록 파일은 바꾸지 않는다.
@@ -460,11 +461,21 @@ orma report <directory> [-o report.html]
 | `seq_lost`, `transport_lost`, `history_evicted` | `--loss` | 있다 | 4절, 6절 |
 | rmw 호출 시간, DDS write 시간 | `--rmw`, `--dds` | 있다 | 6절 |
 | CUDA, futex, 콜백 안 CPU, 콜백별 할당 | `--gpu`, `--futex`, `--sched`, `--malloc` | 있다 | 6절 |
-| 창별 지연 히스토그램 | 늘 | 있다(`hists`) | 없다. `orma export` |
+| 전력(RAPL, INA3221)과 없는 이유 | 늘 | 있다(`host.power`) | 1절, 6절 |
+| endpoint마다의 QoS | 늘(endpoint를 만드는 것을 본 경우) | 있다(`qos`, `publisher_qos`) | 4절, 6절 |
+| 프로세스의 Fast DDS SHM segment | 늘 | 있다(`fastdds_shm`) | 4절 경고, 6절 |
+| 부착되지 않은 수집 지점과 이유 | 늘 | 있다(`agent.probes_missing`, `meta.json`) | 5절 |
+| 기록 중의 알림 | 늘 | `event_lines.jsonl` | 5절 |
+| 다시 시작한 프로세스의 산 구간 | 늘 | 없다. 보고서가 창에서 다시 만든다 | 2절 |
+| 창별 지연 히스토그램 | 늘 | 있다(`hists`) | 없다. `orma export --metric hists` |
 | 메시지 하나, 콜백 실행 한 번 | 이벤트 기록(`--kind events`) | 이벤트 파일 | 없다. `orma analyze` |
 
-- `export`는 `windows.jsonl`을 CSV로 변환하고 `meta.json`을 복사한다. `--metric`으로 `processes`, `threads`, `nodes`, `executors`, `callbacks`, `topics`, `subscriptions`, `flows`, `spans`, `chains`, `host`, `agent` 중에서 고르고, 생략하면 전부 내보낸다.
-  - `host`의 id는 `cpu:<n>`, `thermal:<zone>`, `throttle:<name>`, `net:<interface>`, `udp`, `gpu:<index>`, `memory`, `shm`, `shm:<소유자>`다. `memory`는 `/proc/meminfo`의 값(`shmem_bytes` 포함), `shm`은 `/dev/shm` 전체, `shm:<소유자>`는 `orma top`의 `shm` 표의 행이다.
+- `export`는 `windows.jsonl`을 CSV(`t_mono_ns,t_real_ns,metric,id,field,value`)로 변환하고 `meta.json`을 `<출력 이름>.meta.json`으로 복사한다. `--metric`으로 `processes`, `threads`, `nodes`, `executors`, `callbacks`, `topics`, `subscriptions`, `flows`, `spans`, `chains`, `host`, `agent`, `other_processes`, `hists` 중에서 고르고, 생략하면 전부 내보낸다.
+  - 값의 목록과 항목의 목록은 `<필드>.<번호>`로 나간다. 항목에 `path`나 `publisher`가 있으면 번호 대신 그 값이다(`qos.0.reliability`, `publisher_qos.<발행자 id>.qos.depth`, `paths.net.takes`, `fastdds_shm.own_bytes.0`, `agent`의 `probes_missing.0.reason`). id의 목록(`nodes`, `publishers` 등)은 entity 행끼리 잇는 값이라 나가지 않는다.
+  - `host`의 id는 `cpu:<n>`(`mhz`, `busy_pct`), `usage`(호스트 전체 `cpu_pct`), `thermal:<zone>`, `throttle:<name>`, `net:<interface>`, `udp`, `gpu:<index>`, `disk:<name>`, `engine:<name>`, `memory_bus`, `power:<출처>:<센서>`(`watts`), `power:<출처>`(값이 없는 이유 `missing`), `memory`, `shm`, `shm:<소유자>`다. `memory`는 `/proc/meminfo`의 값(`shmem_bytes` 포함), `shm`은 `/dev/shm` 전체, `shm:<소유자>`는 `orma top`의 `shm` 표의 행이다.
+  - `other_processes`의 id는 이름이 붙은 프로세스의 pid, 나머지 합(`rest`), 어느 프로세스에도 들지 않은 CPU(`unattributed`)다.
+  - `hists`는 entity마다 지연 필드의 히스토그램이다. `<필드>.scheme`은 `log2`이고, `<필드>.<i>`는 0이 아닌 칸 i의 개수다. 칸 i는 `[2^i, 2^(i+1))` ns다.
+  - 다시 시작한 프로세스의 산 구간(`State.lives`)은 기록에 없어 내보내지 않는다. 보고서는 창에서 같은 값을 다시 만든다.
   - `processes`에는 `rss_bytes`를 나눈 `rss_anon_bytes`, `rss_file_bytes`, `rss_shmem_bytes`(`/proc/<pid>/status`의 `RssAnon`, `RssFile`, `RssShmem`)가 있다. `rss_shmem_bytes`는 그 프로세스가 매핑해 접근한 공유 메모리 page다. 여러 프로세스가 같은 segment를 매핑하면 각 프로세스에 모두 들어간다.
 
 ## 7. chain과 반응 시간
@@ -722,15 +733,17 @@ rqt --standalone rqt_orma.plugin.Orma
 - Checks tab은 window마다 `orma check DIR`과 같은 규칙(5절)을 보고 어긋난 규칙, entity, 값을 보인다. 연결한 뒤 첫 window는 보지 않는다. `taken_over_published`는 모든 발행자를 보는지 알 수 없어 보지 않고, `long_window`는 설정한 window 길이와 비교한다. 어긋난 수가 tab 이름에 나온다.
 - 창 아래의 표는 연결한 뒤의 알림(프로세스 시작과 끝, 시계 변화, 공유 메모리 손상, 경고)이다. 연결하기 전의 알림은 나오지 않는다.
 - Recordings tab의 `Show`는 고른 기록의 `orma record show` 내용(entity, 경고, 기록 중의 알림)을 창으로 보인다.
-- Selection tab의 `gpu`, `dds`, `rmw`, `futex` 체크로 선택 수집을 활성화하고 비활성화한다. `Chains (--chain)` 칸은 CLI 형식의 chain을 공백으로 나눠 받고, 비우면 chain을 지운다.
-- 기록 시작 form에는 `--gpu`, `--dds`, `--rmw`, `--futex` 체크와 `--chain`, `--latest-node` 칸이 있다(칸은 공백으로 구분).
+- Selection tab의 `bandwidth`, `sched`, `malloc`, `pss`, `gpu`, `dds`, `rmw`, `futex`, `loss` 체크로 실시간 보기의 선택 수집을 활성화하고 비활성화한다. `Chains (--chain)` 칸은 CLI 형식의 chain을 공백으로 나눠 받고, 비우면 chain을 지운다.
+- 기록 시작 form은 `orma record`의 옵션과 같은 칸을 가진다. 선택 수집 아홉 개의 체크, `All (--full)` 버튼, `--chain`, `--latest-node` 칸(공백으로 구분)이 있다.
+  - 손대지 않은 칸은 보내지 않는다. 그러면 orma-collectd가 `orma record`에서 그 옵션을 생략했을 때와 같은 값을 쓴다(5절의 기본값). 디렉터리와 이름 칸이 비면 기본 위치와 이름이고, 한도 칸의 `default`도 같다.
+  - 선택 수집 체크는 세 상태다. 처음에는 반만 체크되어 있고, 이것은 orma-collectd의 기본(`sched`는 ormad가 있으면 켬, 나머지는 끔)이다. 체크하면 켜고, 비우면 끈다.
 
 ## 11. ormad 단독
 
 orma-collectd 없이 콜백 표만 보는 경우에 사용한다. 서비스와 별개로 실행된다.
 
 ```bash
-sudo install/orma_daemon/bin/ormad --pid PID [--interval 1]
+sudo install/orma_daemon/bin/ormad --pid PID|--all [--interval 1] [--lib PATH]...
 ```
 
 ## 12. 다른 컴퓨터에서 보기(orma-relay)

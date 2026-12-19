@@ -2,7 +2,7 @@
 
 orma는 ROS 2 시스템의 트레이싱과 모니터링 도구다. flux를 사용하는 시스템도 관측 가능하다. 관측 대상 프로세스는 수정하지 않는다.
 
-지원하는 ROS 2 배포판은 Humble과 Jazzy다. 두 배포판에 없는 tracepoint(Kilted부터 tracetools에 있는 rmw client, service tracepoint 등)에는 부착하지 않는다.
+지원하는 ROS 2 배포판은 Jazzy와 Lyrical이다. 한 branch가 두 배포판에서 같은 값을 낸다. Humble은 지원하지 않는다. Kilted부터 tracetools에 있는 rmw client, service tracepoint는 Lyrical에도 있지만 orma는 부착하지 않는다.
 
 ## 개요
 
@@ -14,8 +14,8 @@ orma는 ROS 2 시스템의 트레이싱과 모니터링 도구다. flux를 사�
 | 경보 | window마다 임계값 규칙 검사, `/diagnostics` 발행 | `orma_diagnostics` 노드 |
 
 - ROS 토픽과 flux 채널을 같은 latency 구간으로 측정한다.
-- 수집 방식은 `preload`, `lttng`, `uprobe` 셋이다. 어느 방식이든 같은 이벤트를 수집하므로 같은 구간이 계산된다.
-- 선택 수집은 CUDA driver API 호출(`--gpu`), DDS write(`--dds`), rmw 호출(`--rmw`), futex 대기(`--futex`), DDS 수신 손실(`--loss`, Fast DDS와 Cyclone DDS)이다. 코드에 표시한 구간(span)은 항상 수집한다.
+- 수집 방식은 `preload`, `lttng`, `uprobe` 셋이다. 세 방식은 같은 수집 지점에서 같은 이벤트를 받아 같은 구간을 계산한다. 한 방식에만 있는 값은 [`docs/instrumentation.md`](docs/instrumentation.md) 8절에 있다.
+- 선택 수집은 CUDA driver API 호출(`--gpu`), DDS write(`--dds`), rmw 호출(`--rmw`), futex 대기(`--futex`), 수신 손실(`--loss`. Fast DDS와 Cyclone DDS의 단계별 손실, 건너뛴 발행 번호)이다. 코드에 표시한 구간(span)은 항상 수집한다.
 
 | 문서 | 내용 |
 | --- | --- |
@@ -28,7 +28,7 @@ orma는 ROS 2 시스템의 트레이싱과 모니터링 도구다. flux를 사�
 
 ```bash
 rustup toolchain install nightly-2026-09-28 --profile minimal --component rust-src
-# bpf-linker needs LLVM 23, which Ubuntu 24.04 does not package; the release binary carries it.
+# bpf-linker needs LLVM 23, which Ubuntu 24.04 and 26.04 do not package; the release binary carries it.
 curl -LO https://github.com/aya-rs/bpf-linker/releases/download/v0.11.1/bpf-linker-$(uname -m)-unknown-linux-musl.tar.zst
 tar -xpf bpf-linker-$(uname -m)-unknown-linux-musl.tar.zst -C ~/.local/bin
 sudo apt install liblttng-ust-dev lttng-tools babeltrace
@@ -60,7 +60,7 @@ colcon build --symlink-install --packages-up-to orma_cli rqt_orma orma_daemon or
 | QoS | `librmw_implementation.so`의 `rmw_publisher_get_actual_qos`, `rmw_subscription_get_actual_qos`. librcl이 endpoint를 만들 때 부른다 | 만드는 것을 본 endpoint |
 | rmw 호출 | `librmw_implementation.so`의 `rmw_publish`, `rmw_take_with_info`. rmw 종류와 관계없다 | 선택 수집 |
 | DDS 수신 손실 | Fast DDS 2.x(`libfastrtps.so`)와 3.x(`libfastdds.so`)의 `DataReaderImpl::update_sample_lost_status`, `DataReaderHistory::remove_change_sub`. reader와 history의 생성자로 구독에 붙인다. `libddsc.so` 0.10의 `nn_defrag_rsample`(proxy writer가 다 모은 샘플의 sequence number). `ddsi_new_reader`, `ddsi_new_proxy_writer`, `nn_defrag_new`로 토픽에 붙인다 | 선택 수집 |
-| 건너뛴 발행 번호 | `rmw_take_with_info`의 `publication_sequence_number`와 발행자 gid. Fast DDS와 rmw_zenoh. Cyclone DDS 0.10과 11은 rmw의 serdata 함수 표를 감싸 받은 샘플의 writer sequence number를 읽는다 | 선택 수집 |
+| 건너뛴 발행 번호 | `rmw_take_with_info`의 `publication_sequence_number`와 발행자 gid. Fast DDS와 rmw_zenoh. Cyclone DDS 0.10과 11은 rmw의 serdata 함수 표를 감싸 받은 샘플의 writer sequence number를 읽는다 | 선택 수집. Cyclone DDS의 번호는 `preload`, `lttng` 방식만 |
 | Fast DDS SHM | `/proc/<pid>/maps`와 `/proc/<pid>/fd`에서 프로세스가 만든 segment의 크기와 연 segment 수 | |
 | 커널 | `sched_switch`, `sched_wakeup` | |
 | futex 대기 | `sys_enter_futex`/`sys_exit_futex`, `futex_waitv` | 선택 수집 |
@@ -146,7 +146,7 @@ orma analyze ~/.local/share/orma/records/orma-<start time>
 orma export ~/.local/share/orma/records/orma-<start time> -o out.csv
 ```
 
-- `orma record`는 이벤트 전부(`--kind events`)나 window snapshot만(`--kind windows`) 기록한다. 길이와 크기 한도는 반드시 지정한다.
+- `orma record`는 이벤트 전부(`--kind events`)나 window snapshot만(`--kind windows`) 기록한다. 기록에는 길이와 크기 한도가 늘 있다. 주지 않으면 기본값([`docs/usage.md`](docs/usage.md) 5절)이고, 0은 받지 않는다.
 - `orma analyze`는 latency를 transport, wakeup, dispatch, callback 구간으로 나눠 tail 요약과 CSV를 출력한다.
 
 ### chain과 반응 시간
@@ -173,7 +173,7 @@ orma::Span s("preprocess");   // begin at construction, end at destruction
 ### /diagnostics
 
 ```bash
-ros2 launch orma_diagnostics orma_diagnostics.launch.py rules:=/path/rules.yaml
+ros2 launch orma_diagnostics orma_diagnostics.launch.py rules:="[/path/rules.yaml]"
 ```
 
 window마다 임계값 규칙(YAML)을 검사해 `/diagnostics`를 발행한다.
@@ -191,7 +191,7 @@ orma-ui
 orma-collectd 없이 콜백 표만 보는 경우에 사용한다. window마다 콜백 하나에 한 줄을 출력한다.
 
 ```bash
-sudo install/orma_daemon/bin/ormad --pid PID [--interval 1] [--lib PATH]...
+sudo install/orma_daemon/bin/ormad --pid PID|--all [--interval 1] [--lib PATH]...
 ```
 
 ## LTTng
@@ -205,7 +205,7 @@ provider는 셋이다.
   - 페이로드는 64-bit word(`p`)와 문자열(`s0`, `s1`)이다.
   - `orma:missing`은 원래 함수를 찾지 못했거나 불러온 라이브러리에 없는 수집 지점을 알린다.
 - `flux`: trace contract 3의 `flux_trace_*` 함수마다 이벤트 하나. 함수 인자가 필드가 된다.
-- `ros2`: `libtracetools.so`에 LTTng가 없는 Humble에서만 사용한다. tracetools 4.1 형식이라 ros2_tracing 도구로 읽기 가능하다.
+- `ros2`: LTTng가 없는 `libtracetools.so`(지원하지 않는 Humble의 것)를 쓰는 프로세스에서만 사용한다. tracetools 4.1 형식이라 ros2_tracing 도구로 읽기 가능하다.
 
 `orma run --method lttng`과 `orma env --method lttng`이 하는 일:
 
@@ -241,16 +241,17 @@ Orin(6.8 RT kernel)에서 SCHED_FIFO 부하(rclcpp Pub -> Relay -> Sink chain, �
 - uprobe는 같은 함수를 호출하는 스레드끼리 커널 안에서 직렬화하므로 1 kHz 이상의 RT 부하에는 맞지 않는다.
 - uprobe는 probe 하나의 부착에 약 0.25 s, 해제에 약 1.1 s가 소요된다. 대상을 고른 뒤 첫 값이 표시되기까지 수 초가 소요된다.
 - 대상을 고르지 않고 모든 프로세스를 보는 경우에는 uprobe를 부착하지 않는다.
-- orma 자체의 비용은 `orma status` 마지막 줄에 표시된다(orma-collectd와 ormad의 CPU, RSS, ring 손실).
+- orma 자체의 비용은 `orma status`의 `orma:` 줄에 표시된다(orma-collectd와 ormad의 CPU, RSS, ring 손실).
 
 ## 패키지
 
 | 패키지 | 설치되는 것 |
 | --- | --- |
-| `orma_daemon` | `ormad`, systemd 서비스 파일 |
-| `orma_collectd` | `orma-collectd`, `orma-analyze` |
+| `orma_daemon` | `ormad`, systemd 서비스 파일, `install.sh` |
+| `orma_collectd` | `orma-collectd`, `orma-analyze`, systemd user unit |
+| `orma_relay` | `orma-relay`, systemd user unit |
 | `orma_cli` | `orma` 명령, launch action `OrmaTrace` |
-| `rqt_orma` | rqt 플러그인 |
+| `rqt_orma` | rqt 플러그인, `orma-ui`, ROS 없이도 도는 `orma-app` |
 | `orma_diagnostics` | `/diagnostics`를 발행하는 노드 `orma_diagnostics` |
 | `orma_span` | `liborma_span.so`, 헤더 `orma_span/span.h`, Python 모듈 `orma_span` |
 | `orma_preload` | `liborma_preload.so` |

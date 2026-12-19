@@ -101,20 +101,33 @@
 
 | 경고 | 한도 | 조치 |
 | --- | --- | --- |
-| `threads not traced (thread slots full)` | 프로세스당 스레드 256개 | 스레드 풀을 줄인다 |
+| `threads not traced (thread slots full)` | 프로세스당 스레드 256개 | 관측 대상을 `ORMA_THREADS=N`(칸 수)으로 실행해 칸을 늘린다. 공유 메모리 파일이 칸 수만큼 커진다. 또는 스레드 풀을 줄인다 |
 | `samples not aggregated (thread table full)` | 스레드당 콜백 63개, malloc attribution 활성화 시 31개 | `--malloc`을 비활성화하거나, 콜백을 executor 스레드 여럿에 나눈다 |
 | `callbacks not timed (nested deeper than 16)` | 콜백 중첩 16단 | 보통 재귀 호출이 원인이다 |
 
 ## `orma check` 항목
 
 - `probes <set>`: 수집 지점마다 부착된 수와 실제로 호출된 수. `not fired`는 검사 중에 그 호출이 없었다는 뜻이다. 검사 중에 노드를 새로 실행하면 init 지점이 호출된다.
-- `missing <point>`: 라이브러리가 그 함수를 export하지 않는다. Jazzy에서 uprobe의 `rclcpp_callback_register`(gate)는 항상 `unknown`이다.
+- `ormad`: orma-collectd가 ormad에 연결했는지. `unknown`(`absent`)이면 ormad의 항목(아래 `probes <set>`부터 `executor probes pid N`까지)은 나오지 않는다.
+- `lttng`: `lttng` 도구가 `PATH`에 있는지. `unknown`이면 `lttng` 방식을 쓸 수 없다.
+- `missing <point>`: uprobe를 부착하지 못한 수집 지점과 이유. 라이브러리가 그 함수를 export하지 않는 경우가 대부분이다. Jazzy와 Lyrical에서 uprobe의 `rclcpp_callback_register`(gate)는 항상 `unknown`이다. `--loss`를 켠 uprobe 방식의 Cyclone DDS 프로세스에는 `cyclone_writer_seq`가 나온다(uprobe는 Cyclone DDS의 writer 번호를 읽지 못한다).
+- `tracepoint layout`: `sched_switch`, `sched_wakeup`의 필드 위치가 ormad를 빌드한 값과 같은지. `fail`이면 sched probe가 부착되지 않는다.
+- `futex tracepoint layout`: `sys_enter_futex`, `sys_exit_futex`와 `futex_waitv` 쌍의 필드 위치. `fail`이면 futex 대기를 수집하지 않는다. Linux 5.16 미만 커널은 `futex_waitv`가 없어 `fail`이다.
 - `distro pid N`
   - `fail`: publish ABI를 잘못 판정했다.
   - `unknown`(no publish after a publisher init): ormad가 그 프로세스보다 늦게 시작되어 비교할 init이 없다.
+- `dds write pid N`: `--dds`를 켠 동안 발행(`rmw_publish_ret`) 옆에 같은 스레드의 DDS write가 온 수. `fail`이면 DDS write를 발행과 짝짓지 못해 `orma topic delay --dds`의 열이 빈다.
+- `rmw calls pid N`: `--rmw`를 켠 동안 잰 rmw 호출 수와 발행, take 수. 둘이 1보다 넘게 다르면 `fail`이다.
+- `rmw topic_name offset 16`: 늦게 부착했을 때 rmw 핸들에서 읽는 토픽 이름이 init 이벤트의 이름과 같은지. `fail`이면 늦게 부착한 프로세스의 토픽 이름이 틀린다.
+- `rmw_take source_timestamp inside a publish call`: take의 source timestamp가 다른 프로세스의 발행 호출 구간 안에 있는 수. 하나도 없으면 `fail`이고, 발행과 take를 짝짓지 못해 transport latency가 빈다. 검사 중에 take가 없으면 `unknown`이다.
+- `rmw_take source_timestamp after rmw_publish (rcl ABI)`: 지원하지 않는 Humble 프로세스가 있을 때만 나온다.
+- `header.stamp <topic>`: 발행 가운데 `header.stamp` clock 검사를 통과한 수. 값만 보인다.
+- `rclpy handle`: rclpy 프로세스에서 `orma_rclpy`가 넘긴 구독이 rcl 구독과 이어지는지. `fail`이면 Python 노드의 콜백이 구독에 연결되지 않는다.
+- `rclcpp symbols pid N`: 콜백 그룹에 연결된 구독 수와 rclcpp C++ 함수 이벤트 수. 연결된 구독이 없으면 `fail`이고, 소속(executor, 콜백 그룹)이 빈다.
+- `gpu symbols <library>`: `libcuda.so`가 export하는 driver 함수 수. `--gpu`의 프로그램 중 부착할 함수가 없는 것이 있으면 `fail`이다.
 - `cyclone serdata_rmw::m_size offset`: `unknown`이면 Cyclone dbgsym 패키지가 없다. Cyclone bandwidth만 제외된다.
 - `flux contract <library>`: `fail`이면 라이브러리의 trace contract 버전이 맞지 않아 orma가 그 라이브러리에 부착하지 않는다. 같은 커밋의 flux로 다시 빌드한다.
-- `container pid N`: 컨테이너 안 pid와 호스트 pid의 대응을 검사한다. `fail`이면 orma가 그 컨테이너의 스레드를 다른 프로세스로 셌다.
+- `container pid N (uprobe)`, `container pid N (preload)`: 컨테이너 안 pid와 호스트 pid의 대응을 검사한다. `fail`이면 orma가 그 컨테이너의 스레드를 다른 프로세스로 셌다.
 - `bpf load`: 항상 `pass`. 로드한 program 수와 verifier가 처리한 instruction 수를 보인다. 부착 결과는 `probes <set>` 항목에 있다.
 - `lockdown`: `fail`(`confidentiality`)이면 tracefs가 닫혀 sched probe가 부착되지 않는다.
 - `bpf_jit_enable`, `bpf_jit_harden`: `fail`이면 interpreter(0)나 constant blinding(2)이 활성화되어 있어 측정한 비용이 맞지 않는다.

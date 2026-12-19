@@ -13,9 +13,8 @@ class OrmaTrace(Action):
     """Gives the launch's later processes the `orma env` variables of `method`.
 
     With `record`, starts a recording when the action runs; orma-collectd owns it, and it is
-    stopped at launch shutdown if `stop_on_shutdown`. The other keywords are the `orma record`
-    options under their record_start field names; `node`, `topic` and `exclude` raise OrmaError
-    until orma-collectd applies them.
+    stopped at launch shutdown if `stop_on_shutdown`. `node`, `topic` and `exclude` are the
+    targets, and the other keywords the `orma record` options under their record_start names.
     """
 
     def __init__(
