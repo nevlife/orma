@@ -761,6 +761,11 @@ def percent(ratio):
     return "-" if ratio is None else f"{ratio * 100:.1f}"
 
 
+# Of a subscription with --loss: all the messages it did not get, and that count split where the
+# DDS can (design 20.16.4).
+LOSSES = ("seq_lost", "transport_lost", "history_evicted")
+
+
 def print_topic_loss(w, topics, totals):
     """Per subscription: publishes of the observed publishers and takes in this window, and the
     takes over the publishes since the start, accumulated in `totals` (orma_client.view.Ratio)."""
@@ -772,25 +777,26 @@ def print_topic_loss(w, topics, totals):
             continue
         published, taken, usable = view.counts(w, t, s)
         total = totals.setdefault(s["id"], view.Ratio())
-        dds = totals.setdefault(("dds", s["id"]), [0, 0])
+        losses = totals.setdefault(("losses", s["id"]), [0] * len(LOSSES))
         counted = total.windows
         total.add(published, taken, usable)
         # Over the same windows as the ratio.
         if total.windows > counted:
-            for i, k in enumerate(("transport_lost", "history_evicted")):
-                dds[i] += s.get(k) or 0
+            for i, k in enumerate(LOSSES):
+                losses[i] += s.get(k) or 0
         now = view.ratio(published, taken) if usable else None
         rows.append(
             [t["name"], view.owner_label(w, s["node"]), view.pid_of(s["node"])]
             + [num(published, "{:.0f}"), num(taken, "{:.0f}"), percent(now)]
             + [num(s["lost"], "{}")]
             + [f"{percent(total.value())} ({total.received:.0f}/{total.published:.0f})"]
-            + [num(s.get(k), "{}") for k in ("transport_lost", "history_evicted")]
-            + [f"{dds[0]}/{dds[1]}" if s.get("transport_lost") is not None else "-"]
+            + [num(s.get(k), "{}") for k in LOSSES]
+            + ["/".join("-" if s.get(k) is None else str(n) for k, n in zip(LOSSES, losses))]
             + [view.publisher_qos(t), view.qos_text(s.get("qos"))]
         )
     heads = ["topic", "node", "pid", "published", "taken", "taken %", "lost", "since start %"]
-    heads += ["dds lost", "evicted", "since start dds/evicted", "publisher qos", "qos"]
+    heads += ["seq lost", "dds lost", "evicted", "since start seq/dds/evicted"]
+    heads += ["publisher qos", "qos"]
     table("subscriptions", heads, rows)
 
 

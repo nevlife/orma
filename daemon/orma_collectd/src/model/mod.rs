@@ -8,6 +8,7 @@
 mod calls;
 pub mod chain;
 mod decode;
+mod gaps;
 mod handle;
 pub mod lat;
 mod pair;
@@ -380,6 +381,8 @@ struct SubWin {
     rmw_take: LatAcc,
     transport_lost: u64,
     history_evicted: u64,
+    seq_takes: u64,
+    seq_lost: u64,
 }
 
 #[derive(Default)]
@@ -575,6 +578,13 @@ pub struct Model {
     cyclone_subs: HashSet<SubKey>,
     /// Cyclone proxy writers by process and defragmenter.
     cyclone_writers: HashMap<(u32, u64), calls::CycloneWriter>,
+    /// The publication numbers taken, by process, rmw subscription and publisher gid.
+    taken: HashMap<(u32, u64, [u64; 2]), calls::Taken>,
+    /// The subscriptions whose rmw gave a publication number.
+    numbered: HashSet<SubKey>,
+    /// Processes whose records do not all reach this window: their loss records were just turned
+    /// on, or some were dropped. A number missing then says nothing.
+    broken: Sel,
     rmw_topics: HashMap<(u32, u64), TopicIx>,
     rclcpp_subs: HashMap<(u32, u64), u64>,
     sub_groups: HashMap<(u32, u64), u64>,
@@ -649,6 +659,9 @@ impl Model {
             cyclone_readers: HashMap::new(),
             cyclone_subs: HashSet::new(),
             cyclone_writers: HashMap::new(),
+            taken: HashMap::new(),
+            numbered: HashSet::new(),
+            broken: Sel::None,
             rmw_topics: HashMap::new(),
             rclcpp_subs: HashMap::new(),
             sub_groups: HashMap::new(),
@@ -710,6 +723,10 @@ impl Model {
 
     pub fn set_loss(&mut self, on: bool) {
         self.loss = on;
+    }
+
+    pub fn add_broken(&mut self, pids: Sel) {
+        self.broken.add(pids);
     }
 
     pub fn set_probes(&mut self, gpu: bool, futex: Sel) {
@@ -955,6 +972,7 @@ impl Ingest for Model {
         }
         self.retry_pending();
         self.evict(t_mono_ns);
+        self.expire_taken(t_mono_ns);
         if self.live {
             self.sample_proc(t_mono_ns);
         }
@@ -962,6 +980,7 @@ impl Ingest for Model {
         w.agent.collect_ns = started.elapsed().as_nanos() as u64;
         self.finish_deliveries();
         self.end_window();
+        self.broken = Sel::None;
         w
     }
 }

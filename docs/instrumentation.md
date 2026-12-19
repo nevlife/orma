@@ -736,6 +736,14 @@ librcl이 발행자와 구독을 만들며 부르는 `rmw_publisher_get_actual_q
 | rmw_cyclonedds(Cyclone DDS 11) | `-`(셀 함수를 export하지 않는다) | `-` |
 | rmw_zenoh | `-` | `-` |
 
+`seq_lost`는 두 단계를 나누지 않고 받지 못한 메시지를 모두 센다. `rmw_take_with_info`가 돌려주는 발행 번호(`publication_sequence_number`)와 발행자 gid를 기록하고(`rmw_take_seq`, `--loss`를 켰을 때만), 구독과 발행자마다 건너뛴 번호를 orma-collectd가 센다.
+
+- rmw_fastrtps와 rmw_zenoh에서 나온다. rmw_cyclonedds는 번호를 주지 않아 `-`다.
+- 발행자를 관측하지 않아도 된다. 값이 있으면 `lost`와 `loss %`도 이 값이다.
+- 첫 take 앞과 마지막 take 뒤의 손실은 세지 않는다. 순서가 바뀐 번호는 100 ms 기다린 뒤 센다. 다시 시작한 발행자는 새로 센다.
+- content filter가 거른 메시지도 건너뛴 번호로 센다. serialized take(rosbag2)와 loan take는 세지 않는다.
+- 이벤트 기록이 빠진 window(ring이 넘침, 막 켠 직후)는 `-`다.
+
 #### 5.6.1 Fast DDS
 
 Fast DDS 2.x와 3.x 구독을 센다.

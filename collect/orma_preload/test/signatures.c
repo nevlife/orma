@@ -37,6 +37,9 @@ AT(rmw_qos_profile_t, history, 0);
 AT(rmw_qos_profile_t, depth, 8);
 AT(rmw_qos_profile_t, reliability, 16);
 AT(rmw_qos_profile_t, durability, 20);
+AT(rmw_message_info_t, publication_sequence_number, 16);
+AT(rmw_message_info_t, publisher_gid.data, 40);
+_Static_assert(RMW_MESSAGE_INFO_SEQUENCE_NUMBER_UNSUPPORTED == UINT64_MAX, "unsupported");
 
 #ifdef ORMA_CYCLONE_MAJOR
 #include <dds/dds.h>

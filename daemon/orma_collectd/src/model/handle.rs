@@ -166,6 +166,11 @@ impl Model {
                 kind,
                 topic,
             } => self.dds_endpoint(pid, tid, object, kind, topic),
+            E::RmwTakeSeq {
+                rmw,
+                seq,
+                publisher,
+            } => self.take_seq(pid, t, rmw, seq, publisher),
             E::RmwQos { rmw, qos } => {
                 self.rmw_qos.insert((pid, rmw), qos);
             }

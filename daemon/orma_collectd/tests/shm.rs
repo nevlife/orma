@@ -10,6 +10,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use collectd::*;
+use orma_collectd::sources::ormad::Sel;
 use orma_common::events::*;
 use orma_common::shm::*;
 use orma_proto::fake::shm::{FakeShm, Geometry};
@@ -402,6 +403,40 @@ fn ring_drops_count_as_lost() {
     assert_eq!(counts.events, pushed);
     assert_eq!(counts.lost, 2000 - pushed);
     assert_eq!(meta(&rec).drops.shm_ring, 2000 - pushed);
+    assert!(
+        server
+            .seen
+            .0
+            .lock()
+            .unwrap()
+            .broken
+            .contains(std::process::id())
+    );
+}
+
+/// Each time a process begins to write loss records, a number missing before says nothing.
+#[test]
+fn a_process_that_begins_to_write_losses_is_broken_for_a_window() {
+    let dir = scratch("losses");
+    let _shm = writer(&dir);
+    let server = Server::start(&dir, config(&dir));
+    let mut c = server.client("orma");
+    let mut with = |loss: bool| {
+        server.seen.0.lock().unwrap().broken = Sel::None;
+        let mut o = pid_only(&dir, RecordMethod::Preload);
+        o.loss = Some(loss);
+        let (id, _) = c.start(o);
+        std::thread::sleep(Duration::from_millis(300));
+        c.stop(&id);
+        server
+            .seen
+            .0
+            .lock()
+            .unwrap()
+            .broken
+            .contains(std::process::id())
+    };
+    assert_eq!([with(false), with(true), with(true)], [false, true, true]);
 }
 
 #[test]

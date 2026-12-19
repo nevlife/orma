@@ -596,8 +596,16 @@ impl Model {
             let connected = self.pair.connected.values().any(|c| c.contains_key(s));
             let fastdds = self.loss && measured && self.dds_subs.contains(s);
             let cyclone = self.loss && measured && self.cyclone_subs.contains(s);
+            let pid = self.owner_pid(s.owner);
+            let numbered =
+                self.loss && measured && self.numbered.contains(s) && !self.broken.contains(pid);
+            let seq_lost = numbered.then_some(sw.seq_lost);
+            // rmw_fastrtps 9 takes some types without its rmw_take tracepoint (design 20.16.2).
+            let takes = sw.takes.max(sw.seq_takes);
             let lost = if topic.transport == Transport::Flux {
                 sw.flux_lost
+            } else if seq_lost.is_some() {
+                seq_lost
             } else if topic.rcl_abi {
                 let pubs: u64 = self
                     .win
@@ -616,12 +624,10 @@ impl Model {
             subscriptions.push(Subscription {
                 topic: self.topic_id(s.topic),
                 node: self.owner_id(s.owner),
-                recv_hz: measured.then(|| {
-                    hz(sw.takes, window_ns) * self.scale(self.owner_pid(s.owner), window_ns)
-                }),
+                recv_hz: measured.then(|| hz(takes, window_ns) * self.scale(pid, window_ns)),
                 loss_pct: lost
-                    .filter(|l| sw.takes + l > 0)
-                    .map(|l| l as f64 * 100.0 / (sw.takes + l) as f64),
+                    .filter(|l| takes + l > 0)
+                    .map(|l| l as f64 * 100.0 / (takes + l) as f64),
                 lost,
                 intra_pct: (sw.callbacks > 0)
                     .then(|| sw.intra as f64 * 100.0 / sw.callbacks as f64),
@@ -639,6 +645,7 @@ impl Model {
                 rmw_take: sw.rmw_take.lat(),
                 transport_lost: (fastdds || cyclone).then_some(sw.transport_lost),
                 history_evicted: fastdds.then_some(sw.history_evicted),
+                seq_lost,
                 qos: subscription_qos.remove(s).unwrap_or_default(),
                 id,
             });
@@ -817,6 +824,7 @@ impl Model {
         self.cyclone_made.retain(|k, _| k.0 != pid);
         self.cyclone_readers.retain(|k, _| k.0 != pid);
         self.cyclone_writers.retain(|k, _| keep2(k));
+        self.taken.retain(|k, _| k.0 != pid);
         self.rmw_topics.retain(|k, _| keep2(k));
         self.rclcpp_subs.retain(|k, _| keep2(k));
         self.sub_groups.retain(|k, _| keep2(k));

@@ -244,6 +244,11 @@ pub enum E {
         kind: u32,
         topic: String,
     },
+    RmwTakeSeq {
+        rmw: u64,
+        seq: u64,
+        publisher: [u64; 2],
+    },
     RmwQos {
         rmw: u64,
         qos: Qos,
@@ -636,6 +641,14 @@ pub fn decode(r: &Record<'_>) -> Option<E> {
                 object: d.object,
                 kind: d.kind,
                 topic: next(),
+            }
+        }
+        ORMA_EV_RMW_TAKE_SEQ => {
+            let s = r.payload::<orma_ev_rmw_take_seq>();
+            E::RmwTakeSeq {
+                rmw: s.rmw_subscription,
+                seq: s.seq,
+                publisher: [s.publisher_0, s.publisher_1],
             }
         }
         ORMA_EV_RMW_QOS => {

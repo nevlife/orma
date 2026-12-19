@@ -108,6 +108,8 @@ pub trait Model: Ingest + Send {
     fn set_pss(&mut self, on: bool);
     /// Whether Fast DDS reader losses are counted (design 20.15).
     fn set_loss(&mut self, on: bool);
+    /// Processes whose records do not all reach the coming window (design 20.16.4).
+    fn add_broken(&mut self, pids: Sel);
     /// `configure.expected_hz`, by entity id.
     fn set_expected_hz(&mut self, by_id: BTreeMap<String, f64>);
     /// The time the `LTTng` chunks of the coming window cover.
@@ -132,6 +134,9 @@ impl Model for crate::model::Model {
     }
     fn set_loss(&mut self, on: bool) {
         crate::model::Model::set_loss(self, on);
+    }
+    fn add_broken(&mut self, pids: Sel) {
+        crate::model::Model::add_broken(self, pids);
     }
     fn set_expected_hz(&mut self, by_id: BTreeMap<String, f64>) {
         crate::model::Model::set_expected_hz(self, by_id);

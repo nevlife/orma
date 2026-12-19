@@ -121,6 +121,10 @@ pub struct RmwPending {
 #[map]
 pub static RMW_CALLS: LruHashMap<u32, RmwPending> = LruHashMap::with_max_entries(MAX_THREADS, 0);
 
+/// A take this thread began: the subscription, its `bool * taken` and its `rmw_message_info_t *`.
+#[map]
+pub static TAKE_CALLS: LruHashMap<u32, [u64; 3]> = LruHashMap::with_max_entries(MAX_THREADS, 0);
+
 /// An actual `QoS` query this thread began: the rmw endpoint and the `rmw_qos_profile_t *` it fills.
 #[map]
 pub static QOS_CALLS: LruHashMap<u32, [u64; 2]> = LruHashMap::with_max_entries(MAX_THREADS, 0);

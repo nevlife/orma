@@ -66,6 +66,7 @@
   X1(dds_endpoint, orma_ev_dds_endpoint, topic)                                  \
   X0(dds_sample, orma_ev_dds_sample)                                             \
   X0(rmw_qos, orma_ev_rmw_qos)                                                   \
+  X0(rmw_take_seq, orma_ev_rmw_take_seq)                                         \
   X1(span_begin, orma_ev_span, name)                                             \
   X0(span_end, orma_ev_span)
 

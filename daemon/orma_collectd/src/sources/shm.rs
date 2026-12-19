@@ -324,9 +324,12 @@ impl ShmFile {
         self.backend == ORMA_BACKEND_SHM
     }
 
-    fn set_armed(&mut self, armed: bool, options: u32) {
+    /// Whether it now writes loss records and did not before.
+    fn set_armed(&mut self, armed: bool, options: u32) -> bool {
+        let losses = |armed, options| armed && options & ORMA_OPTION_LOSS != 0;
+        let began = losses(armed, options) && !losses(self.armed, self.options);
         if (armed, options) == (self.armed, self.options) {
-            return;
+            return false;
         }
         if armed && !self.armed {
             self.u32_at(offset_of!(orma_shm_header, reader_gen))
@@ -336,6 +339,7 @@ impl ShmFile {
         self.store_header(offset_of!(orma_shm_header, armed), u32::from(armed));
         self.armed = armed;
         self.options = options;
+        began
     }
 
     /// Appends the slot's unread records, positioned, to `out`; their count, or why the ring
@@ -708,12 +712,17 @@ impl Shm {
     }
 
     /// Sets `armed` and `options` per file from `want`, which takes the pid and whether the file
-    /// is `liborma_preload.so`'s (`None` lowers it).
-    pub fn arm(&mut self, want: &dyn Fn(u32, bool) -> Option<u32>) {
+    /// is `liborma_preload.so`'s (`None` lowers it), and gives the processes that now begin to
+    /// write loss records.
+    pub fn arm(&mut self, want: &dyn Fn(u32, bool) -> Option<u32>) -> Vec<u32> {
+        let mut began = Vec::new();
         for f in self.files.values_mut() {
             let w = want(f.pid, f.preload()).filter(|_| f.corrupt.is_none());
-            f.set_armed(w.is_some(), w.unwrap_or(0));
+            if f.set_armed(w.is_some(), w.unwrap_or(0)) {
+                began.push(f.pid);
+            }
         }
+        began
     }
 
     pub fn armed_paths(&self) -> Vec<PathBuf> {

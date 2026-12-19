@@ -114,6 +114,8 @@ HEAD_TIPS = {
     "not connected or when it took more than they sent. Transport loss and queue overflow "
     "together",
     "msg size": "Bytes per message: bandwidth over pub Hz (bandwidth)",
+    "seq lost": "Publication sequence numbers skipped between takes in the last window: lost on "
+    "the way or dropped by the history, not told apart (loss; not with Cyclone DDS)",
     "DDS lost": "Samples lost on the way to this reader in the last window, Fast DDS and Cyclone "
     "DDS (loss)",
     "evicted": "Samples the reader's history dropped before they were taken: depth or lifespan "
@@ -121,7 +123,7 @@ HEAD_TIPS = {
     "publisher QoS": "The different QoS of the publishers orma saw made",
     "QoS": "The QoS the rmw gave it: reliability, durability, history and depth. - when orma did "
     "not see it made (an uprobe attached to a running process)",
-    "lost": "Messages published but not taken by this subscription",
+    "lost": "Messages published but not taken by this subscription: seq lost where there is one",
     "intra %": "Messages taken through rclcpp intra-process, not DDS",
     "wake": "Publish to the subscriber thread's wake (rcl_wait return)",
     "busy %": "Wall time the executor spent in callbacks",

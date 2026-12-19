@@ -90,6 +90,8 @@ pub struct Core {
     dds: bool,
     rmw: bool,
     loss: bool,
+    /// The last plan's `loss`.
+    loss_probes: Sel,
     futex: bool,
     chains: Vec<ChainSpec>,
     latest_nodes: Vec<String>,
@@ -231,6 +233,7 @@ impl Core {
             dds: false,
             rmw: false,
             loss: false,
+            loss_probes: Sel::None,
             futex: false,
             chains: Vec::new(),
             latest_nodes: Vec::new(),
@@ -507,7 +510,8 @@ impl Core {
             }
             Some(options)
         };
-        shm.arm(&want);
+        let began = shm.arm(&want);
+        self.ingest.add_broken(Sel::pids(began));
 
         let mut plan = Plan::default();
         if monitor || !self.active.is_empty() {
@@ -634,6 +638,8 @@ impl Core {
         self.ingest.set_pss(pss);
         let loss = self.loss || self.active.iter().any(|r| r.options().loss == Some(true));
         self.ingest.set_loss(loss);
+        self.ingest.add_broken(plan.loss.beyond(&self.loss_probes));
+        self.loss_probes = plan.loss.clone();
         let (chains, latest) = self.flows();
         self.ingest.set_flows(chains, latest);
         self.send_plan(plan);
@@ -939,6 +945,7 @@ impl Core {
         let mut drops = 0;
         for (pid, entity, n) in lost {
             drops += n;
+            self.ingest.add_broken(Sel::pids([pid]));
             for r in &mut self.active {
                 if r.takes(pid, Method::Preload) {
                     r.add_lost(&entity, n, Method::Preload);
@@ -1206,7 +1213,7 @@ impl Core {
     /// Ends what orma-collectd owns, so the guard has nothing left to do.
     pub(super) fn shutdown(&mut self) {
         self.lttng_close();
-        self.shm.arm(&|_, _| None);
+        let _ = self.shm.arm(&|_, _| None);
         if let Some(s) = self.ormad_stream.take() {
             let _ = s.shutdown(Shutdown::Both);
         }
@@ -1763,6 +1770,9 @@ impl Core {
                 // The other kinds lose aggregate rows or attribution, not records. A program run
                 // the kernel skipped as recursive may have been a record.
                 let lost = w.lost["ring"] + w.lost.get("recursion").copied().unwrap_or(0);
+                if lost > 0 {
+                    self.ingest.add_broken(Sel::All);
+                }
                 for r in &mut self.active {
                     if r.methods().contains(&Method::Uprobe) {
                         if lost > 0 {

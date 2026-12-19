@@ -178,6 +178,9 @@
 // 20.16.3), before the `rcl_publisher_init` or `rcl_subscription_init` with the same rmw handle.
 #define ORMA_EV_RMW_QOS 102
 
+// A message taken and its publication sequence number (design 20.16.4).
+#define ORMA_EV_RMW_TAKE_SEQ 103
+
 #define ORMA_EV_SPAN_BEGIN 104
 
 #define ORMA_EV_SPAN_END 105
@@ -796,6 +799,14 @@ typedef struct orma_ev_rmw_qos {
   uint32_t durability;
   uint32_t pad;
 } orma_ev_rmw_qos;
+
+// `publisher_0` and `publisher_1` are the first 16 bytes of the publisher's `rmw_gid_t.data`.
+typedef struct orma_ev_rmw_take_seq {
+  uint64_t rmw_subscription;
+  uint64_t seq;
+  uint64_t publisher_0;
+  uint64_t publisher_1;
+} orma_ev_rmw_take_seq;
 
 // `bytes` is the copy size of a memcpy and the size of an alloc or registration, else 0.
 // `result` is the `CUresult`. `dst` and `src` are a copy's addresses; `dst` is also the address

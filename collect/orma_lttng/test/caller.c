@@ -129,6 +129,7 @@ static void collect(const char * cuda_stub, const char * dds_stub)
   int32_t (*get_qos)(const void *, uint64_t *) =
     (int32_t(*)(const void *, uint64_t *))dlsym(RTLD_DEFAULT, "rmw_subscription_get_actual_qos");
   uint64_t qos[11] = {0};
+  uint64_t info[8] = {0};
   static const char topic[] = "rt/big";
   const uintptr_t plist[5] = {0, 0, 0, 0, (uintptr_t)topic};
   const int64_t seq = 7;
@@ -149,7 +150,7 @@ static void collect(const char * cuda_stub, const char * dds_stub)
     dds_write(0x1234, buf);
     fastdds(0xBEEF, 0, 0);
     rmw_publish((const void *)(uintptr_t)0x5150, buf, NULL);
-    rmw_take((const void *)(uintptr_t)0x5250, buf, &taken, NULL, NULL);
+    rmw_take((const void *)(uintptr_t)0x5250, buf, &taken, info, NULL);
     get_qos((const void *)(uintptr_t)0x5250, qos);
     history(0xA100, 0, 0, 0);
     update_lost(0xA000, 2);
@@ -285,6 +286,7 @@ int main(int argc, char ** argv)
     expect("orma:dds_endpoint", 1);
     expect("orma:dds_sample", 1);
     expect("orma:rmw_qos", 1);
+    expect("orma:rmw_take_seq", 1);
   }
 #if ORMA_FLUX
   const char * flux[] = {

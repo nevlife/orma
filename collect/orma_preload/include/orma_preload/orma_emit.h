@@ -97,6 +97,7 @@ void orma_emit_dds_loss(const orma_ev_dds_loss * ev);
 void orma_emit_dds_endpoint(const orma_ev_dds_endpoint * ev, const char * topic);
 void orma_emit_dds_sample(const orma_ev_dds_sample * ev);
 void orma_emit_rmw_qos(const orma_ev_rmw_qos * ev);
+void orma_emit_rmw_take_seq(const orma_ev_rmw_take_seq * ev);
 void orma_emit_span_begin(const orma_ev_span * ev, const char * name);
 void orma_emit_span_end(const orma_ev_span * ev);
 
@@ -109,7 +110,7 @@ void orma_backend_alloc(size_t bytes);
 void orma_backend_free(size_t bytes);
 
 // Whether CUDA driver calls (design 20.1), DDS write calls (20.2) and rmw publish and take calls
-// (20.13) are timed, and DDS reader losses (20.15) counted.
+// (20.13) are timed, and DDS reader losses (20.15) and sequence numbers (20.16.4) recorded.
 bool orma_backend_gpu_on(void);
 bool orma_backend_dds_on(void);
 bool orma_backend_rmw_on(void);

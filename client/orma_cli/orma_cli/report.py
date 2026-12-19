@@ -102,6 +102,7 @@ class Recording:
             if s.get("qos"):
                 self.subscription_qos[key] = view.qos_text(s["qos"])
             self.put(f"recv:{key}", s["recv_hz"])
+            self.put(f"seqlost:{key}", s.get("seq_lost"))
             self.put(f"tlost:{key}", s.get("transport_lost"))
             self.put(f"evict:{key}", s.get("history_evicted"))
             self.counts.setdefault(key, {})[len(self.t) - 1] = view.counts(
@@ -306,6 +307,7 @@ def subscriber(rec, tid, node, index, rates, usual):
         "recv": recv,
         "ratio": ratio,
         "total": total,
+        "seq_lost": rec.get(f"seqlost:{key}"),
         "transport_lost": rec.get(f"tlost:{key}"),
         "history_evicted": rec.get(f"evict:{key}"),
         "lost": lost,

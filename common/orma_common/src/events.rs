@@ -125,6 +125,9 @@ pub const ORMA_EV_DDS_SAMPLE: u16 = 101;
 /// 20.16.3), before the `rcl_publisher_init` or `rcl_subscription_init` with the same rmw handle.
 pub const ORMA_EV_RMW_QOS: u16 = 102;
 
+/// A message taken and its publication sequence number (design 20.16.4).
+pub const ORMA_EV_RMW_TAKE_SEQ: u16 = 103;
+
 // liborma_span.so, the opt-in markers inside callbacks (design 20.5).
 pub const ORMA_EV_SPAN_BEGIN: u16 = 104;
 pub const ORMA_EV_SPAN_END: u16 = 105;
@@ -794,6 +797,16 @@ pub struct orma_ev_rmw_qos {
     pub reliability: u32,
     pub durability: u32,
     pub pad: u32,
+}
+
+/// `publisher_0` and `publisher_1` are the first 16 bytes of the publisher's `rmw_gid_t.data`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct orma_ev_rmw_take_seq {
+    pub rmw_subscription: u64,
+    pub seq: u64,
+    pub publisher_0: u64,
+    pub publisher_1: u64,
 }
 
 /// `bytes` is the copy size of a memcpy and the size of an alloc or registration, else 0.

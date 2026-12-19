@@ -1859,6 +1859,105 @@ fn fast_dds_losses_reach_the_subscription_whose_reader_was_made_on_its_thread() 
     assert_eq!(sub(&w, CHATTER, 200).history_evicted, None);
 }
 
+/// A take whose rmw gave `seq` of the publisher `gid`.
+fn numbered(h: &mut H, pid: u32, t: u64, rmw: u64, gid: u64, seq: u64) {
+    let p = orma_ev_rmw_take_seq {
+        rmw_subscription: rmw,
+        seq,
+        publisher_0: gid,
+        publisher_1: 0,
+    };
+    h.ev(pid, pid, t, ORMA_EV_RMW_TAKE_SEQ, p, &[]);
+}
+
+#[test]
+fn skipped_publication_numbers_are_lost_messages() {
+    let mut h = H::offline();
+    h.m.set_loss(true);
+    h.node(200, 0xc0, "listener", "/");
+    h.subscription(200, 0xd0, 0xc0, "/chatter");
+    h.node(300, 0xc0, "cyclone", "/");
+    h.subscription(300, 0xd0, 0xc0, "/chatter");
+    // Publishers orma does not observe. A: 7, 8, 10 (9 lost). B, begun late: 100, then 101 and 102
+    // recorded in the other order, and 102 again. C is A restarted, under a new gid.
+    for (i, (gid, seq)) in [
+        (0xa, 7),
+        (0xa, 8),
+        (0xb, 100),
+        (0xa, 10),
+        (0xb, 102),
+        (0xb, 101),
+        (0xb, 102),
+        (0xc, 1),
+        (0xc, 4),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        numbered(&mut h, 200, T0 + i as u64 * MS, 0xd1, gid, seq);
+    }
+    // Skipped just before the window's end: it waits for the next.
+    numbered(&mut h, 200, T0 + W - MS, 0xd1, 0xa, 12);
+    let w = h.window(T0 + W);
+    let s = sub(&w, CHATTER, 200);
+    assert_eq!((s.seq_lost, s.lost), (Some(3), Some(3)));
+    // No rmw_take tracepoint here: the numbers count the takes.
+    assert_eq!((s.recv_hz, s.loss_pct), (Some(10.0), Some(300.0 / 13.0)));
+    let other = sub(&w, CHATTER, 300);
+    assert_eq!((other.seq_lost, other.lost), (None, None), "no number");
+    let w = h.window(T0 + 2 * W);
+    assert_eq!(sub(&w, CHATTER, 200).seq_lost, Some(1));
+
+    // Dropped records leave a gap that no message fell into.
+    h.m.add_broken(Sel::pids([200]));
+    numbered(&mut h, 200, T0 + 2 * W + MS, 0xd1, 0xa, 50);
+    let w = h.window(T0 + 3 * W);
+    assert_eq!(sub(&w, CHATTER, 200).seq_lost, None);
+    numbered(&mut h, 200, T0 + 3 * W + MS, 0xd1, 0xa, 52);
+    let w = h.window(T0 + 4 * W);
+    assert_eq!(sub(&w, CHATTER, 200).seq_lost, Some(1));
+    h.m.set_loss(false);
+    let w = h.window(T0 + 5 * W);
+    assert_eq!(sub(&w, CHATTER, 200).seq_lost, None);
+}
+
+/// Humble's `lost` is the window's publishes less its takes, so a message taken in the next window
+/// reads as lost; the publication number does not.
+#[test]
+fn a_message_across_the_window_border_is_lost_by_count_and_not_by_number() {
+    for (loss, want) in [(false, 1), (true, 0)] {
+        let mut h = H::offline();
+        h.m.set_loss(loss);
+        h.node(800, 0xa0, "talker", "/");
+        h.publisher(800, 0x81, 0xa0, 0x82, "/h");
+        h.node(900, 0xc0, "listener", "/");
+        h.subscription(900, 0x90, 0xc0, "/h");
+        for i in 1..=10u64 {
+            let t = T0 + i * 100 * MS - 10 * US;
+            let p = orma_ev_publish {
+                publisher: 0x81,
+                message: 1,
+                stamp: 0,
+            };
+            h.ev(800, 800, t, ORMA_EV_RCL_PUBLISH, p, &[]);
+            let p = orma_ev_rmw_publish_rcl {
+                message: 1,
+                stamp: 0,
+            };
+            h.ev(800, 800, t + 1, ORMA_EV_RMW_PUBLISH_RCL, p, &[]);
+            h.take(900, 900, t + 20 * US, 0x91, (t + REAL) as i64, 0);
+            if loss {
+                numbered(&mut h, 900, t + 21 * US, 0x91, 0xa, i);
+            }
+        }
+        let lost: u64 = [T0 + W, T0 + 2 * W]
+            .map(|end| sub(&h.window(end), "topic:ros:/h", 900).lost.unwrap())
+            .iter()
+            .sum();
+        assert_eq!(lost, want, "none of 10 messages is lost");
+    }
+}
+
 #[test]
 fn the_actual_qos_reaches_the_publishers_and_subscriptions_made_with_it() {
     let mut h = H::offline();

@@ -171,6 +171,7 @@ impl Core {
         }
         if discarded > 0 {
             self.lt.discarded += discarded;
+            self.ingest.add_broken(crate::sources::ormad::Sel::All);
             for r in self.active.iter_mut().filter(|r| lttng_recording(r)) {
                 r.add_lost("lttng", discarded, Method::Lttng);
             }
@@ -335,6 +336,7 @@ mod tests {
         fn set_hot(&mut self, _: Sel) {}
         fn set_pss(&mut self, _: bool) {}
         fn set_loss(&mut self, _: bool) {}
+        fn add_broken(&mut self, _: Sel) {}
         fn set_expected_hz(&mut self, _: BTreeMap<String, f64>) {}
         fn set_lttng_span(&mut self, _: u64) {}
         fn unowned(&self) -> BTreeSet<u32> {

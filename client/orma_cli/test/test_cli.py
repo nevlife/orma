@@ -763,10 +763,10 @@ def test_topic_bw_and_delay(fake, env):
 
 def test_topic_loss(fake, env):
     rows = topic_lines("loss", "/scan")
-    head = "topic node pid published taken taken % lost since start % dds lost evicted since start"
-    assert (head + " dds/evicted publisher qos qos").split() in rows
+    head = "topic node pid published taken taken % lost since start % seq lost dds lost evicted"
+    assert (head + " since start seq/dds/evicted publisher qos qos").split() in rows
     row = ["/scan", "/camera/driver", "4021", "10", "10", "100.0", "0", "-", "(0/0)", "-", "-", "-"]
-    row += ["-", "-"]
+    row += ["-/-/-", "-", "-"]
     assert row in rows
 
 
@@ -782,17 +782,17 @@ def test_topic_loss_since_the_start(capsys):
     for taken_hz in (0.0, 9.0, 8.0):
         w["subscriptions"][0]["recv_hz"] = taken_hz
         w["subscriptions"][0]["lost"] = None if taken_hz == 0 else 1
-        w["subscriptions"][0].update(transport_lost=1, history_evicted=0)
+        w["subscriptions"][0].update(seq_lost=1, transport_lost=1, history_evicted=None)
         qos = {"history": "keep_last", "depth": 1, "reliability": "reliable",
                "durability": "volatile"}  # fmt: skip
         w["subscriptions"][0]["qos"] = [qos, dict(qos, history="keep_all")]
         w["topics"][0]["publisher_qos"] = [{"publisher": "n:1", "qos": qos}] * 2
         cli.print_topic_loss(w, ["/scan"], totals)
     out = capsys.readouterr().out.splitlines()
-    cells = out[-1].split(maxsplit=12)
-    assert cells[3:12] == ["10", "8", "80.0", "1", "80.0", "(8/10)", "1", "0", "1/0"]
+    cells = out[-1].split(maxsplit=13)
+    assert cells[3:13] == ["10", "8", "80.0", "1", "80.0", "(8/10)", "1", "1", "-", "1/1/-"]
     one = "reliable volatile keep_last 1"
-    assert " ".join(cells[12].split()) == f"{one} {one}, reliable volatile keep_all"
+    assert " ".join(cells[13].split()) == f"{one} {one}, reliable volatile keep_all"
 
 
 def test_path_names_what_it_did_not_find(fake, env, capsys):

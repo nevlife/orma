@@ -11,6 +11,7 @@ use orma_common::events::{
 };
 use orma_proto::msg::CopyKind;
 
+use super::gaps::Gaps;
 use super::*;
 
 /// Open spans per thread: a begin whose end never comes (a C caller returning early) would
@@ -24,16 +25,21 @@ const RANGES_MAX: usize = 65536;
 /// it counts as lost (design 20.15.4).
 const RETRANSMIT_WAIT_NS: u64 = 1_000_000_000;
 
-/// The skipped samples of one reliable writer waited for at most.
-const MISSING_MAX: u64 = 65536;
+/// How long a skipped publication number may still come from another thread of the subscription's
+/// executor: the takes are in order, their records need not be (design 20.16.4).
+const REORDER_WAIT_NS: u64 = 100_000_000;
 
 /// A Cyclone proxy writer as one process receives it (design 20.15.4).
 pub(super) struct CycloneWriter {
     topic: String,
     reliable: bool,
-    last: Option<u64>,
-    /// Skipped sequence numbers of a reliable writer, to the time they were skipped.
-    missing: BTreeMap<u64, u64>,
+    gaps: Gaps,
+}
+
+/// What one subscription took from one publisher.
+pub(super) struct Taken {
+    sub: SubKey,
+    gaps: Gaps,
 }
 
 /// The pinned and device ranges a process's memory calls made, start to length, to tell the
@@ -288,8 +294,7 @@ impl Model {
         let w = CycloneWriter {
             topic,
             reliable: kind == ORMA_DDS_CYCLONE_RELIABLE,
-            last: None,
-            missing: BTreeMap::new(),
+            gaps: Gaps::default(),
         };
         self.cyclone_writers.insert((pid, object), w);
     }
@@ -304,30 +309,13 @@ impl Model {
         let Some(w) = self.cyclone_writers.get_mut(&(pid, object)) else {
             return;
         };
-        let mut lost = 0;
-        match w.last {
-            Some(last) if seq > last + 1 && !w.reliable => lost = seq - last - 1,
-            Some(last) if seq > last + 1 => {
-                let from = (last + 1).max(seq.saturating_sub(MISSING_MAX));
-                lost = from - last - 1;
-                for s in from..seq {
-                    w.missing.insert(s, t);
-                }
-            }
-            _ => {
-                w.missing.remove(&seq);
-            }
-        }
-        w.last = w.last.max(Some(seq));
-        while let Some((&s, &skipped)) = w.missing.first_key_value() {
-            if t.saturating_sub(skipped) < RETRANSMIT_WAIT_NS
-                && w.missing.len() as u64 <= MISSING_MAX
-            {
-                break;
-            }
-            w.missing.remove(&s);
-            lost += 1;
-        }
+        let wait = if w.reliable { RETRANSMIT_WAIT_NS } else { 0 };
+        let lost = if self.broken.contains(pid) {
+            w.gaps.restart(seq);
+            0
+        } else {
+            w.gaps.next(t, seq, wait)
+        };
         if lost == 0 {
             return;
         }
@@ -335,6 +323,53 @@ impl Model {
         for sub in self.cyclone_readers.get(&key).into_iter().flatten() {
             self.win.subs.entry(*sub).or_default().transport_lost += lost;
         }
+    }
+
+    /// A take and its publication number, by the subscription and the publisher's gid: a restarted
+    /// publisher has another gid and begins without a gap (design 20.16.4).
+    pub(super) fn take_seq(&mut self, pid: u32, t: u64, rmw: u64, seq: u64, publisher: [u64; 2]) {
+        let Some((topic, node)) = self.rmw_subscription(pid, rmw) else {
+            return;
+        };
+        let owner = self.owner(pid, node);
+        let sub = SubKey { topic, owner };
+        self.known_subs.insert(sub);
+        let taken = self
+            .taken
+            .entry((pid, rmw, publisher))
+            .or_insert_with(|| Taken {
+                sub,
+                gaps: Gaps::default(),
+            });
+        taken.sub = sub;
+        let lost = if self.broken.contains(pid) {
+            taken.gaps.restart(seq);
+            0
+        } else {
+            taken.gaps.next(t, seq, REORDER_WAIT_NS)
+        };
+        let w = self.win.subs.entry(sub).or_default();
+        w.seq_takes += 1;
+        w.seq_lost += lost;
+        self.numbered.insert(sub);
+    }
+
+    /// Counts the skipped numbers no take brought in time, without waiting for the next take.
+    pub(super) fn expire_taken(&mut self, now: u64) {
+        for taken in self.taken.values_mut() {
+            let lost = taken.gaps.expire(now, REORDER_WAIT_NS);
+            if lost > 0 {
+                self.win.subs.entry(taken.sub).or_default().seq_lost += lost;
+            }
+        }
+    }
+
+    fn rmw_subscription(&self, pid: u32, rmw: u64) -> Option<(TopicIx, Option<u64>)> {
+        self.rmw_subs
+            .get(&(pid, rmw))
+            .and_then(|rcl| self.subs.get(&(pid, *rcl)))
+            .map(|ep| (ep.topic, Some(ep.node)))
+            .or_else(|| self.rmw_topics.get(&(pid, rmw)).map(|&tp| (tp, None)))
     }
 
     /// Attached by the handle the call took, so a call whose point inside went unseen still

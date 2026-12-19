@@ -98,6 +98,8 @@ def main():
     # handle, depth, then history and reliability in one word, durability and pad in one word.
     if stubs and words("rmw_qos") != [[0x5250, 5, 2 << 32 | 1, 1]] * 3:
         failed.append(f"rmw_qos {words('rmw_qos')}")
+    if stubs and words("rmw_take_seq") != [[0x5250, n, 0x61, 0x62] for n in (1, 2, 3)]:
+        failed.append(f"rmw_take_seq {words('rmw_take_seq')}")
     if any(f.get("vpid") is None or f.get("vtid") is None for _, f in got):
         failed.append("an event without the vpid and vtid contexts")
     print(dict(kinds))

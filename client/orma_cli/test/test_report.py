@@ -134,7 +134,7 @@ def test_receive_ratio_counts_connected_windows_and_refuses_unseen_publishers(tm
         snap["subscriptions"] = [
             {"topic": "topic:ros:/cmd", "node": "n:52:9:cc", "recv_hz": 0.0 if late else 8.0,
              "lost": None if late else 2, "hop": None, "deliver": None,
-             "transport_lost": None if late else 1, "history_evicted": None if late else 1, "qos": [qos]},
+             "seq_lost": None if late else 2, "transport_lost": None if late else 1, "history_evicted": None if late else 1, "qos": [qos]},
         ]  # fmt: skip
         snap["processes"][0]["pss_bytes"] = (2 << 20) if i >= 2 else None
         snap["host"]["net"] = [
@@ -154,6 +154,7 @@ def test_receive_ratio_counts_connected_windows_and_refuses_unseen_publishers(tm
     # Windows 1 to 5 are shown; 3 to 5 connected, counted from 4.
     assert sub["ratio"] == [None, None, 80.0, 80.0, 80.0]
     assert sub["total"] == {"pct": 80.0, "published": 20, "received": 16, "windows": 2}
+    assert sub["seq_lost"] == [None, None, 2.0, 2.0, 2.0]
     assert sub["transport_lost"] == [None, None, 1.0, 1.0, 1.0] == sub["history_evicted"]
     assert sub["qos"] == "best_effort volatile keep_last 1"
     assert cmd["publishers"][0]["qos"] is None, "an old recording, or not seen made"

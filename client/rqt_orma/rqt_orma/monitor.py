@@ -58,7 +58,7 @@ TOPIC_HEADS += ["ambiguous"] + lat_heads("hop ") + ["age\np99", "pub to DDS\np99
 TOPIC_HEADS += ["rmw publish\np99", "publisher QoS"]
 SUB_HEADS = ["topic", "node", "recv Hz", "recv/pub\n%", "loss %", "lost", "intra %"]
 SUB_HEADS += lat_heads("hop ")
-SUB_HEADS += lat_heads("wake ") + ["rmw take\np99", "DDS lost", "evicted", "QoS"]
+SUB_HEADS += lat_heads("wake ") + ["rmw take\np99", "seq lost", "DDS lost", "evicted", "QoS"]
 EXECUTOR_HEADS = ["process", "kind", "nodes", "callbacks", "busy %", "on-CPU %"]
 EXECUTOR_HEADS += lat_heads("wait ") + lat_heads("dispatch ")
 THREAD_HEADS = ["tid", "process", "name", "policy", "CPU %", "in cb\n%"] + lat_heads("sched ")
@@ -458,7 +458,7 @@ class MonitorView(QTabWidget):
                     + [warn_if(s["lost"]), num(s["intra_pct"])]
                     + self.since.lat(s["id"], "hop", s["hop"])
                     + self.since.lat(s["id"], "wake", s["wake"])
-                    + [p99(s.get("rmw_take"))]
+                    + [p99(s.get("rmw_take")), warn_if(s.get("seq_lost"))]
                     + [warn_if(s.get("transport_lost")), warn_if(s.get("history_evicted"))]
                     + [view.qos_text(s.get("qos"))],
                 )
@@ -466,7 +466,7 @@ class MonitorView(QTabWidget):
             ],
         )
         n = len(SUB_HEADS)
-        hide_empty(self.subscriptions, range(n - 4, n))
+        hide_empty(self.subscriptions, range(n - 5, n))
 
     def _fill_executors(self, w):
         comms = {p["pid"]: f"{p['comm']} ({p['pid']})" for p in w["processes"]}

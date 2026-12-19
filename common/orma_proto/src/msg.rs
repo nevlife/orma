@@ -782,6 +782,13 @@ types! {
         pub transport_lost: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub history_evicted: Option<u64>,
+        /// Publication sequence numbers skipped between takes, over the window and all publishers:
+        /// what was lost on the way and what the history dropped, together. When it is not null
+        /// `lost` is the same count. Null without `loss`, with an rmw that gives no number
+        /// (Cyclone DDS), before the first take, and for a window some of whose records were
+        /// dropped. Proto 1.20 (design 20.16.4).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub seq_lost: Option<u64>,
         /// The different `QoS` of the node's subscriptions of the topic, one as a rule; empty when
         /// orma did not see them made. Proto 1.20 (design 20.16.3).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

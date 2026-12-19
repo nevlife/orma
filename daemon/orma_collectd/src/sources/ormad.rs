@@ -56,6 +56,16 @@ impl Sel {
         }
     }
 
+    /// What it holds that `other` does not; all of it where either is `All`.
+    #[must_use]
+    pub fn beyond(&self, other: &Sel) -> Sel {
+        match (self, other) {
+            (a, b) if a == b => Sel::None,
+            (Sel::Pids(a), Sel::Pids(b)) => Sel::pids(a.difference(b).copied()),
+            (a, _) => a.clone(),
+        }
+    }
+
     fn list(&self) -> Vec<u32> {
         match self {
             Sel::Pids(p) => p.iter().copied().collect(),

@@ -61,12 +61,21 @@ STUB int32_t rmw_publish(const void * publisher, const void * ros_message, void 
   return 0;
 }
 
+static uint64_t take_seq;
+
 STUB int32_t rmw_take_with_info(
   const void * subscription, void * ros_message, bool * taken, void * message_info,
   void * allocation)
 {
-  (void)subscription, (void)ros_message, (void)message_info, (void)allocation;
+  (void)subscription, (void)ros_message, (void)allocation;
   *taken = true;
+  // rmw_message_info_t: the publication sequence number third, the gid's bytes sixth and seventh.
+  if (message_info != NULL) {
+    uint64_t * info = message_info;
+    info[2] = ++take_seq;
+    info[5] = 0x61;
+    info[6] = 0x62;
+  }
   last = "rmw_take_with_info";
   return 0;
 }

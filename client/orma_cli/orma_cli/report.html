@@ -389,7 +389,7 @@ function panelRows(t) {
   });
   rows.push({ head: "3. 받은 뒤 제때 처리했나" },
     { how: [["lost 1개 이상인 1 s 구간이 2개 이상 연속", "큐가 넘쳐 메시지가 버려짐"],
-      ["lost 1개 이상인 1 s 구간이 하나뿐", "window 경계 오차일 가능성 (판정에 넣지 않음)"],
+      ["lost 1개 이상인 1 s 구간이 하나뿐", "Humble에서 --loss 없이 기록했으면 window 경계 오차일 가능성 (판정에 넣지 않음)"],
       ["수신 → callback 시작 max 대기 ↑", "수신한 메시지의 변환(Python 메시지 변환 등)이 오래 걸림"],
       ["구독 callback max duration ↑", "callback 1회 실행이 길어 다음 메시지 수신이 늦어짐"],
       ["DDS 전송 중 손실 ↑ (--loss)", "DDS가 받기 전에 잃음: SHM segment나 port가 넘쳤거나 UDP에서 빠짐"],
@@ -397,6 +397,7 @@ function panelRows(t) {
   t.subscribers.forEach(u => {
     rows.push({ who: `구독 ${tag("node", nodeName(u.node))}` + (u.proc != null ? ` ${tag("process", D.processes[u.proc].name)}` : "") });
     rows.push({ name: "lost (1 s 구간)", unit: "개", series: [{ values: u.lost }] });
+    if (u.seq_lost.some(v => v != null)) rows.push({ name: "건너뛴 발행 번호 (1 s 구간, 전송 중 손실과 history 넘침의 합)", unit: "개", series: [{ values: u.seq_lost }] });
     if (u.transport_lost.some(v => v != null)) {
       rows.push({ name: "DDS 전송 중 손실 (1 s 구간)", unit: "개", series: [{ values: u.transport_lost }] });
       rows.push({ name: "DDS history에서 take 전에 밀려남 (1 s 구간, Fast DDS만)", unit: "개", series: [{ values: u.history_evicted }] });

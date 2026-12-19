@@ -60,6 +60,8 @@ pub struct Seen {
     pub gpu: bool,
     pub pss: bool,
     pub loss: bool,
+    /// Every process given to `add_broken`.
+    pub broken: Sel,
     pub futex: Sel,
     pub chains: Vec<ChainSpec>,
     pub latest_nodes: Vec<String>,
@@ -103,6 +105,9 @@ impl Model for Counting {
     }
     fn set_loss(&mut self, on: bool) {
         self.0.lock().unwrap().loss = on;
+    }
+    fn add_broken(&mut self, pids: Sel) {
+        self.0.lock().unwrap().broken.add(pids);
     }
     fn unowned(&self) -> std::collections::BTreeSet<u32> {
         self.0.lock().unwrap().unowned.clone()

@@ -325,6 +325,12 @@ fn layouts() -> Vec<Layout> {
         }),
         layout!(orma_ev_dds_endpoint { object, kind, pad }),
         layout!(orma_ev_dds_sample { object, seq }),
+        layout!(orma_ev_rmw_take_seq {
+            rmw_subscription,
+            seq,
+            publisher_0,
+            publisher_1
+        }),
         layout!(orma_ev_rmw_qos {
             rmw_handle,
             depth,

@@ -747,6 +747,26 @@ pub const PROGS: &[Prog] = &[
             Sym::Name("rmw_take_with_info"),
         )
     },
+    // The publication sequence number of each message taken (design 20.16.4).
+    Prog {
+        point: "rmw_take_seq",
+        ..p(
+            "rmw_take_seq",
+            Lib::RmwImplementation,
+            Loss,
+            Sym::Name("rmw_take_with_info"),
+        )
+    },
+    Prog {
+        point: "rmw_take_seq",
+        ret: true,
+        ..p(
+            "rmw_take_seq_ret",
+            Lib::RmwImplementation,
+            Loss,
+            Sym::Name("rmw_take_with_info"),
+        )
+    },
     // The QoS the rmw gave each endpoint librcl makes (design 20.16.3).
     Prog {
         point: "rmw_qos",
@@ -1047,6 +1067,7 @@ mod tests {
         assert!(!naming(ORMA_EV_DDS_LOSS));
         assert!(naming(ORMA_EV_DDS_ENDPOINT));
         assert!(naming(ORMA_EV_RMW_QOS));
+        assert!(!naming(ORMA_EV_RMW_TAKE_SEQ));
         assert!(!naming(ORMA_EV_DDS_SAMPLE));
     }
 
