@@ -54,6 +54,7 @@ _Static_assert(RMW_MESSAGE_INFO_SEQUENCE_NUMBER_UNSUPPORTED == UINT64_MAX, "unsu
 
 #ifdef ORMA_CYCLONE_MAJOR
 #include <dds/dds.h>
+// Cyclone 0.10's ddsi_endpoint.h uses ddsi_entity.h's types without including it.
 #include <dds/ddsi/ddsi_endpoint.h>
 #include <dds/ddsi/ddsi_proxy_endpoint.h>
 
@@ -70,7 +71,7 @@ SAME(
   const struct ddsi_guid *, struct addrset *, const struct ddsi_plist *, struct nn_dqueue *,
   struct xeventq *, ddsrt_wctime_t, seqno_t);
 SAME(
-  ddsi_new_reader, dds_return_t, struct ddsi_reader **, const struct ddsi_guid *,
+  ddsi_new_reader, dds_return_t, struct ddsi_reader **, struct ddsi_guid *,
   const struct ddsi_guid *, struct ddsi_participant *, const char *, const struct ddsi_sertype *,
   const struct dds_qos *, struct ddsi_rhc *, ddsi_status_cb_t, void *);
 SAME(
