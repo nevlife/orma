@@ -214,12 +214,14 @@ const CYCLONE_WRITE: &[&str] = &[
 /// the latter), `(const void*)` and its siblings in Fast DDS 3.
 const FASTDDS_WRITE: Sym = Sym::Prefix("_ZN8eprosima7fastdds3dds10DataWriter5writeE", true);
 
-/// Fast DDS 2's one-argument `DataReaderHistory::remove_change_sub` (design 20.15); the take path
-/// calls the two-argument one.
-const FASTDDS_HISTORY_REMOVE: Sym = Sym::Name(
+/// The one-argument `DataReaderHistory::remove_change_sub` of Fast DDS 2 and 3 (design 20.15); the
+/// take path calls the two-argument one.
+const FASTDDS_HISTORY_REMOVE: Sym = Sym::Names(&[
     "_ZN8eprosima7fastdds3dds6detail17DataReaderHistory17remove_change_subEPNS_8fastrtps4rtps13\
      CacheChange_tE",
-);
+    "_ZN8eprosima7fastdds3dds6detail17DataReaderHistory17remove_change_subEPNS0_4rtps13\
+     CacheChange_tE",
+]);
 
 pub const PROGS: &[Prog] = &[
     // Discovery: init, registration and fini, every process (design 6.1).
@@ -1056,6 +1058,9 @@ mod tests {
         for p in progs {
             let offsets = match p.sym {
                 Sym::Name(n) => vec![file.symbols[n]],
+                Sym::Names(names) => (names.iter())
+                    .filter_map(|n| file.symbols.get(*n).copied())
+                    .collect(),
                 Sym::Prefix(prefix, all) => {
                     crate::libs::by_prefix(&file.symbols, prefix, all).unwrap()
                 }
@@ -1072,7 +1077,7 @@ mod tests {
             eprintln!("skipped: no ROS distro sourced");
             return;
         }
-        let path = distro_lib(Lib::Fastrtps).expect("the distro's libfastrtps");
+        let path = distro_lib(Lib::Fastrtps).expect("the distro's Fast DDS");
         find_one_each(Lib::Fastrtps, &path, &["dds_reader", "dds_loss"], 4);
     }
 

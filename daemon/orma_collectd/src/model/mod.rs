@@ -558,8 +558,8 @@ pub struct Model {
     rmw_pubs: HashMap<(u32, u64), u64>,
     subs: HashMap<(u32, u64), Ep>,
     rmw_subs: HashMap<(u32, u64), u64>,
-    /// A thread's Fast DDS reader and history made since its last reader, for the rcl
-    /// subscription it inits next (design 20.15).
+    /// A thread's Fast DDS readers and histories made since it last inited an rcl entity, for the
+    /// subscription it inits next (design 20.15, 20.16.2).
     dds_made: HashMap<(u32, u32), Vec<u64>>,
     /// The rcl subscription of each Fast DDS reader and history, by process.
     dds_objects: HashMap<(u32, u64), u64>,

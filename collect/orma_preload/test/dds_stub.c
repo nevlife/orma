@@ -1,6 +1,6 @@
 // Stands in for libddsc.so and libfastrtps.so / libfastdds.so: the write functions orma times,
 // each recording that it was reached and returning what the real one returns on success (Fast DDS
-// 2's DataWriter::write true, 3's RETCODE_OK), and Fast DDS 2's reader constructors and loss calls
+// 2's DataWriter::write true, 3's RETCODE_OK), and both's reader constructors and loss calls
 // (design 20.15), and Cyclone's reader, proxy writer and defragmenter calls (20.15.4). And for
 // librmw_implementation.so's publish and take where the caller links no rmw (orma_lttng's test).
 #include <stdbool.h>
@@ -82,6 +82,16 @@ STUB int32_t rmw_take_with_info(
 #define FASTDDS2_HISTORY                                                            \
   "_ZN8eprosima7fastdds3dds6detail17DataReaderHistoryC1ERKNS1_11TypeSupportERKNS1_" \
   "16TopicDescriptionERKNS1_13DataReaderQosE"
+#define FASTDDS3_READER                                                                        \
+  "_ZN8eprosima7fastdds3dds14DataReaderImplC1EPNS1_14SubscriberImplERKNS1_11TypeSupportEPNS1_" \
+  "16TopicDescriptionERKNS1_13DataReaderQosEPNS1_18DataReaderListenerESt10shared_ptrINS0_4"    \
+  "rtps12IPayloadPoolEE"
+#define FASTDDS3_HISTORY                                                                      \
+  "_ZN8eprosima7fastdds3dds6detail17DataReaderHistoryC1ERKNS1_11TypeSupportERKSt10shared_ptr" \
+  "INS1_13TopicDataType7ContextEERKNS1_16TopicDescriptionERKNS1_13DataReaderQosE"
+#define FASTDDS3_REMOVE_ONE                                                            \
+  "_ZN8eprosima7fastdds3dds6detail17DataReaderHistory17remove_change_subEPNS0_4rtps13" \
+  "CacheChange_tE"
 #define FASTDDS2_UPDATE_LOST "_ZN8eprosima7fastdds3dds14DataReaderImpl25update_sample_lost_statusEi"
 #define FASTDDS2_REMOVE_ONE                                                    \
   "_ZN8eprosima7fastdds3dds6detail17DataReaderHistory17remove_change_subEPNS_" \
@@ -89,16 +99,20 @@ STUB int32_t rmw_take_with_info(
   "Change_tE"
 
 // The seventh argument of the reader's constructor is on the stack on x86-64.
-STUB void fastdds2_reader(
-  uintptr_t self, uintptr_t s, uintptr_t type, uintptr_t topic, uintptr_t qos, uintptr_t listener,
-  uintptr_t pool) __asm__(FASTDDS2_READER);
-void fastdds2_reader(
-  uintptr_t self, uintptr_t s, uintptr_t type, uintptr_t topic, uintptr_t qos, uintptr_t listener,
-  uintptr_t pool)
-{
-  (void)self, (void)s, (void)type, (void)topic, (void)qos, (void)listener;
-  last = pool == 0x7007 ? FASTDDS2_READER : "fastdds2_reader: wrong pool";
-}
+#define FASTDDS_READER(id, symbol)                                               \
+  STUB void id(                                                                  \
+    uintptr_t self, uintptr_t s, uintptr_t type, uintptr_t topic, uintptr_t qos, \
+    uintptr_t listener, uintptr_t pool) __asm__(symbol);                         \
+  void id(                                                                       \
+    uintptr_t self, uintptr_t s, uintptr_t type, uintptr_t topic, uintptr_t qos, \
+    uintptr_t listener, uintptr_t pool)                                          \
+  {                                                                              \
+    (void)self, (void)s, (void)type, (void)topic, (void)qos, (void)listener;     \
+    last = pool == 0x7007 ? symbol : #id ": wrong pool";                         \
+  }
+
+FASTDDS_READER(fastdds2_reader, FASTDDS2_READER)
+FASTDDS_READER(fastdds3_reader, FASTDDS3_READER)
 
 STUB void fastdds26_reader(
   uintptr_t self, uintptr_t s, uintptr_t type, uintptr_t topic, uintptr_t qos,
@@ -118,6 +132,16 @@ void fastdds2_history(uintptr_t self, uintptr_t type, uintptr_t topic, uintptr_t
   last = FASTDDS2_HISTORY;
 }
 
+STUB void fastdds3_history(
+  uintptr_t self, uintptr_t type, uintptr_t context, uintptr_t topic,
+  uintptr_t qos) __asm__(FASTDDS3_HISTORY);
+void fastdds3_history(
+  uintptr_t self, uintptr_t type, uintptr_t context, uintptr_t topic, uintptr_t qos)
+{
+  (void)self, (void)type, (void)context, (void)topic;
+  last = qos == 4 ? FASTDDS3_HISTORY : "fastdds3_history: wrong qos";
+}
+
 STUB uintptr_t fastdds2_update_lost(uintptr_t self, int32_t lost) __asm__(FASTDDS2_UPDATE_LOST);
 uintptr_t fastdds2_update_lost(uintptr_t self, int32_t lost)
 {
@@ -125,13 +149,17 @@ uintptr_t fastdds2_update_lost(uintptr_t self, int32_t lost)
   return self + (uintptr_t)lost;
 }
 
-STUB uintptr_t fastdds2_remove_one(uintptr_t self, uintptr_t change) __asm__(FASTDDS2_REMOVE_ONE);
-uintptr_t fastdds2_remove_one(uintptr_t self, uintptr_t change)
-{
-  (void)self, (void)change;
-  last = FASTDDS2_REMOVE_ONE;
-  return 1;
-}
+#define FASTDDS_REMOVE_ONE(id, symbol)                                 \
+  STUB uintptr_t id(uintptr_t self, uintptr_t change) __asm__(symbol); \
+  uintptr_t id(uintptr_t self, uintptr_t change)                       \
+  {                                                                    \
+    (void)self, (void)change;                                          \
+    last = symbol;                                                     \
+    return 1;                                                          \
+  }
+
+FASTDDS_REMOVE_ONE(fastdds2_remove_one, FASTDDS2_REMOVE_ONE)
+FASTDDS_REMOVE_ONE(fastdds3_remove_one, FASTDDS3_REMOVE_ONE)
 
 // A proxy writer's defragmenter is made inside the call that makes the writer, as in Cyclone 0.10;
 // the call goes through the PLT, where orma takes it. The plist's topic name is its fifth word.

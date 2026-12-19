@@ -42,6 +42,7 @@ pub enum E {
         node: u64,
         name: String,
     },
+    ClientInit,
     TimerInit {
         timer: u64,
         period: i64,
@@ -231,7 +232,6 @@ pub enum E {
     /// A Fast DDS reader (`history` false) or its history was made (design 20.15).
     DdsReader {
         object: u64,
-        history: bool,
     },
     DdsLoss {
         object: u64,
@@ -328,6 +328,7 @@ pub fn decode(r: &Record<'_>) -> Option<E> {
                 name: next(),
             }
         }
+        ORMA_EV_RCL_CLIENT_INIT => E::ClientInit,
         ORMA_EV_RCL_TIMER_INIT => {
             let p: orma_ev_rcl_timer_init = r.payload();
             E::TimerInit {
@@ -615,10 +616,7 @@ pub fn decode(r: &Record<'_>) -> Option<E> {
         ORMA_EV_CUDA_CALL => E::CudaCall(r.payload()),
         ORMA_EV_DDS_READER => {
             let d = r.payload::<orma_ev_dds_reader>();
-            E::DdsReader {
-                object: d.object,
-                history: d.kind == ORMA_DDS_HISTORY,
-            }
+            E::DdsReader { object: d.object }
         }
         ORMA_EV_DDS_LOSS => {
             let d = r.payload::<orma_ev_dds_loss>();

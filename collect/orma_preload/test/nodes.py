@@ -185,7 +185,7 @@ def main():
         readers = {r[3] for r in d.get("dds_endpoint", "<QII", 1) if r[1] == 2}
         check("rt" + CHATTER in readers, f"dds_endpoint readers {readers}")
     else:
-        # Fast DDS 2.6 (Humble) and 2.14 (Jazzy) name the reader's constructor differently.
+        # Fast DDS 2.6 (Humble), 2.14 (Jazzy) and 3.6 (Lyrical) name the constructors differently.
         readers = Counter(r[1] for r in d.get("dds_reader", "<QI"))
         check(readers[0] > 0 and readers[0] == readers[1], f"dds_reader kinds {dict(readers)}")
 

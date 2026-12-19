@@ -777,9 +777,10 @@ typedef void (*reader_fn)(
   uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
 typedef void (*reader26_fn)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
 typedef void (*history_fn)(uintptr_t, uintptr_t, uintptr_t, uintptr_t);
+typedef void (*history3_fn)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
 
-// Fast DDS 2's reader constructors are recorded with the option off, as init events; its losses
-// only with it on. The stub is check_dds's, loaded global.
+// Fast DDS 2's and 3's reader constructors are recorded with the option off, as init events; its
+// losses only with it on. The stub is check_dds's, loaded global.
 static void check_loss(void)
 {
   const char * (*stub_last)(void) = (const char * (*)(void))dlsym(RTLD_DEFAULT, "stub_last");
@@ -803,6 +804,20 @@ static void check_loss(void)
     RTLD_DEFAULT,
     "_ZN8eprosima7fastdds3dds6detail17DataReaderHistory17remove_change_subEPNS_8fastrtps4rtps13"
     "CacheChange_tE");
+  reader_fn reader3 = (reader_fn)dlsym(
+    RTLD_DEFAULT,
+    "_ZN8eprosima7fastdds3dds14DataReaderImplC1EPNS1_14SubscriberImplERKNS1_11TypeSupportEPNS1_"
+    "16TopicDescriptionERKNS1_13DataReaderQosEPNS1_18DataReaderListenerESt10shared_ptrINS0_4"
+    "rtps12IPayloadPoolEE");
+  history3_fn history3 = (history3_fn)dlsym(
+    RTLD_DEFAULT,
+    "_ZN8eprosima7fastdds3dds6detail17DataReaderHistoryC1ERKNS1_11TypeSupportERKSt10shared_ptr"
+    "INS1_13TopicDataType7ContextEERKNS1_16TopicDescriptionERKNS1_13DataReaderQosE");
+  uintptr_t (*remove3)(uintptr_t, uintptr_t) = (uintptr_t(*)(uintptr_t, uintptr_t))dlsym(
+    RTLD_DEFAULT,
+    "_ZN8eprosima7fastdds3dds6detail17DataReaderHistory17remove_change_subEPNS0_4rtps13"
+    "CacheChange_tE");
+  CHECK(ours((void *)reader3, NULL) && ours((void *)history3, NULL) && ours((void *)remove3, NULL));
   CHECK(ours((void *)reader, NULL) && ours((void *)reader26, NULL) && ours((void *)history, NULL));
   CHECK(ours((void *)update, NULL) && ours((void *)remove, NULL));
   reader26(0xA200, 1, 2, 3, 4, 0x5005);
@@ -810,21 +825,27 @@ static void check_loss(void)
   reader(0xA000, 1, 2, 3, 4, 5, 0x7007);
   CHECK(strstr(stub_last(), "IPayloadPoolEE") != NULL);
   history(0xA100, 1, 2, 3);
-  CHECK(count_records(ORMA_EV_DDS_READER) == 3);
+  reader3(0xA300, 1, 2, 3, 4, 5, 0x7007);
+  CHECK(strstr(stub_last(), "INS0_4rtps12IPayloadPoolEE") != NULL);
+  history3(0xA400, 1, 2, 3, 4);
+  CHECK(strstr(stub_last(), "7ContextEE") != NULL);
+  CHECK(count_records(ORMA_EV_DDS_READER) == 5);
   for (int on = 0; on < 2; on++) {
     __atomic_store_n(&header->options, on ? ORMA_OPTION_LOSS : 0, __ATOMIC_RELAXED);
     CHECK(update(0xA000, 3) == 0xA003 && update(0xA000, 0) == 0xA000);
     CHECK(remove(0xA100, 0x1) == 1 && strstr(stub_last(), "remove_change_sub") != NULL);
-    CHECK(count_records(ORMA_EV_DDS_LOSS) == (on ? 2u : 0u));
+    CHECK(remove3(0xA400, 0x1) == 1 && strstr(stub_last(), "EPNS0_4rtps13Cache") != NULL);
+    CHECK(count_records(ORMA_EV_DDS_LOSS) == (on ? 3u : 0u));
   }
   __atomic_store_n(&header->options, 0, __ATOMIC_RELAXED);
   const orma_thread_slot * s = slot_of((uint32_t)gettid());
   CHECK(records(s, ORMA_EV_DDS_READER, 0xA000) == 1 && records(s, ORMA_EV_DDS_READER, 0xA100) == 1);
   CHECK(records(s, ORMA_EV_DDS_READER, 0xA200) == 1);
+  CHECK(records(s, ORMA_EV_DDS_READER, 0xA300) == 1 && records(s, ORMA_EV_DDS_READER, 0xA400) == 1);
   orma_ev_dds_loss l;
   memcpy(&l, last_record(s, ORMA_EV_DDS_LOSS) + 1, sizeof l);
-  CHECK(l.object == 0xA100 && l.kind == ORMA_DDS_HISTORY && l.count == 1);
-  CHECK(records(s, ORMA_EV_DDS_LOSS, 0xA000) == 1);
+  CHECK(l.object == 0xA400 && l.kind == ORMA_DDS_HISTORY && l.count == 1);
+  CHECK(records(s, ORMA_EV_DDS_LOSS, 0xA000) == 1 && records(s, ORMA_EV_DDS_LOSS, 0xA100) == 1);
 }
 
 typedef int (*proxy_writer_fn)(

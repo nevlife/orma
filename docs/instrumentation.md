@@ -725,25 +725,25 @@ DDS write 함수의 entry와 return을 수집한다. 호출 하나가 레코드 
 
 | rmw | `transport_lost` | `history_evicted` |
 | --- | --- | --- |
-| rmw_fastrtps(Fast DDS 2.x) | O | O |
+| rmw_fastrtps(Fast DDS 2.x, 3.x) | O | O |
 | rmw_cyclonedds(Cyclone DDS 0.10) | O | `-`(셀 함수가 없다) |
 | rmw_cyclonedds(Cyclone DDS 11) | `-`(셀 함수를 export하지 않는다) | `-` |
 | rmw_zenoh | `-` | `-` |
 
 #### 5.6.1 Fast DDS
 
-Fast DDS 2.x(`libfastrtps.so`) 구독을 센다.
+Fast DDS 2.x와 3.x 구독을 센다.
 
 | 수집 | 함수 | 뜻 |
 | --- | --- | --- |
 | `transport_lost` | `DataReaderImpl::update_sample_lost_status(int32_t)` | Fast DDS의 sample lost status가 오른 수. best-effort 구독에서는 writer의 sequence number가 건너뛴 수다. SHM segment가 넘쳐 덮어쓰인 샘플, port queue가 넘쳐 버려진 샘플, UDP에서 빠진 샘플, 조각 일부를 잃은 큰 샘플이 여기에 들어간다. 조각을 잃은 샘플은 다음 온전한 샘플이 올 때 센다. reliable 구독에서는 writer의 history가 이미 버려 다시 보낼 수 없던 샘플만 들어간다 |
 | `history_evicted` | `DataReaderHistory::remove_change_sub(CacheChange_t *)`(인자 하나인 overload) | 구독의 history가 take 전에 지운 샘플. KEEP_LAST history가 depth만큼 차 있을 때 새 샘플이 오면 가장 오래된 샘플을 지운다. lifespan이 지난 샘플과 instance가 받지 못한 샘플도 이 함수로 지운다. take는 인자 둘인 overload를 부르므로 세지 않는다 |
 
-- 샘플을 어느 구독의 것으로 셀지는 생성자로 정한다. `DataReaderImpl`과 `DataReaderHistory`의 생성자에서 그 주소를 기록하고(`dds_reader`), 같은 스레드에서 다음에 오는 `rcl_subscription_init`의 구독에 붙인다. rmw_fastrtps는 `rmw_create_subscription` 안에서 DataReader를 만든 뒤 같은 스레드에서 돌아온다. rmw가 스스로 만드는 reader(`ros_discovery_info`, 서비스)는 뒤에 구독 init이 없으므로, 그 스레드에서 다음 reader가 만들어질 때 버린다.
+- 샘플을 어느 구독의 것으로 셀지는 생성자로 정한다. `DataReaderImpl`과 `DataReaderHistory`의 생성자에서 그 주소를 기록하고(`dds_reader`), 같은 스레드에서 다음에 오는 `rcl_subscription_init`의 구독에 붙인다. rmw_fastrtps는 `rmw_create_subscription` 안에서 DataReader를 만든 뒤 같은 스레드에서 돌아온다. 구독의 것이 아닌 reader(`ros_discovery_info`, 서비스, 클라이언트)는 노드, 서비스, 클라이언트의 init에서 버린다.
 - 생성자 기록은 옵션과 관계없이 남긴다. reader마다 한 번이다. 손실 기록은 `--loss`를 켰을 때만 남긴다.
 - orma가 생성을 보지 못한 reader의 손실은 버린다. `uprobe` 방식에서는 ormad가 init 이벤트를 받기 전에 만들어진 구독이 그렇다. 이런 구독은 값이 `-`다.
 - SHM segment에서 버퍼를 되찾는 함수(`SharedMemManager::Segment::recover_buffers`)는 header 안의 inline 함수라 심볼이 없다. 덮어쓰기 자체는 잡지 못하고, best-effort 구독에서는 그 결과가 `transport_lost`에 들어간다.
-- Fast DDS 3.x(`libfastdds.so`): `uprobe` 방식에서 생성자와 `update_sample_lost_status`는 이름 앞부분으로 붙는다. 인자 하나인 `remove_change_sub`의 3.x 이름은 넣지 않았으므로 `probes_missing`에 남는다. `preload`와 `lttng` 방식은 2.x 이름만 가로챈다. 3.x에서는 확인하지 않았다.
+- Fast DDS 2.6, 2.14(`libfastrtps.so`)와 3.6(`libfastdds.so`)의 이름을 모두 안다. Lyrical의 rmw_fastrtps_cpp는 `uint8[]`가 든 타입의 구독에 reader를 둘 만든다. 두 reader의 손실을 그 구독에 더한다.
 - 비용: 손실이 없으면 두 함수가 불리지 않는다. depth 1인 구독이 느리게 take하면 밀려나는 샘플마다 `remove_change_sub`가 한 번 불린다. 비용은 재지 않았다.
 
 #### 5.6.2 Cyclone DDS

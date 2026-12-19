@@ -104,7 +104,10 @@ impl Model {
         }
         let iv = self.records_intervals(method);
         match e {
-            E::NodeInit { node, name, ns } => self.node_init(pid, node, name, ns),
+            E::NodeInit { node, name, ns } => {
+                self.dds_made.remove(&(pid, tid));
+                self.node_init(pid, node, name, ns);
+            }
             E::PublisherInit {
                 handle,
                 node,
@@ -144,14 +147,11 @@ impl Model {
                     self.cyclone_subs.insert(sub);
                 }
             }
-            E::DdsReader { object, history } => {
-                let made = self.dds_made.entry((pid, tid)).or_default();
-                // A reader the rmw made for itself (ros_discovery_info) or for a service inits
-                // no subscription; the next reader of the thread starts over.
-                if !history {
-                    made.clear();
-                }
-                made.push(object);
+            // A subscription may own several: rmw_fastrtps 9 (Lyrical) adds a reader of its buffer
+            // channel to the base one. Those of a node (ros_discovery_info), service or client go
+            // at its init.
+            E::DdsReader { object } => {
+                self.dds_made.entry((pid, tid)).or_default().push(object);
             }
             E::DdsLoss {
                 object,
@@ -173,7 +173,11 @@ impl Model {
                 self.rclcpp_subs.insert((pid, rclcpp), rcl);
             }
             E::ServiceInit { handle, node, name } => {
+                self.dds_made.remove(&(pid, tid));
                 self.services.insert((pid, handle), (node, name));
+            }
+            E::ClientInit => {
+                self.dds_made.remove(&(pid, tid));
             }
             E::TimerInit { timer, period } => {
                 self.timers.entry((pid, timer)).or_default().period = Some(period);

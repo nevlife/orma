@@ -1808,15 +1808,25 @@ fn fast_dds_losses_reach_the_subscription_whose_reader_was_made_on_its_thread() 
         };
         h.ev(200, 200, t, ORMA_EV_DDS_READER, p, &[]);
     };
-    // ros_discovery_info's reader, made at the context's init with no subscription after it.
+    // ros_discovery_info's reader, made before the first node's init, and a service's.
     made(&mut h, INIT - 20, 0x900, ORMA_DDS_READER);
     made(&mut h, INIT - 19, 0x910, ORMA_DDS_HISTORY);
-    made(&mut h, INIT - 10, 0x1000, ORMA_DDS_READER);
-    made(&mut h, INIT - 9, 0x1010, ORMA_DDS_HISTORY);
-    for pid in [200, 300] {
-        h.node(pid, 0xc0, "listener", "/");
-        h.subscription(pid, 0xd0, 0xc0, "/chatter");
-    }
+    h.node(200, 0xc0, "listener", "/");
+    made(&mut h, INIT + 1, 0xa00, ORMA_DDS_READER);
+    let p = orma_ev_rcl_service_init {
+        handle: 0xe0,
+        node: 0xc0,
+        rmw_handle: 0xe1,
+    };
+    h.ev(200, 200, INIT + 1, ORMA_EV_RCL_SERVICE_INIT, p, &[b"/srv"]);
+    // rmw_fastrtps 9 gives a subscription a base reader and one of its buffer channel.
+    made(&mut h, INIT + 1, 0x1000, ORMA_DDS_READER);
+    made(&mut h, INIT + 1, 0x1010, ORMA_DDS_HISTORY);
+    made(&mut h, INIT + 1, 0x2000, ORMA_DDS_READER);
+    made(&mut h, INIT + 1, 0x2010, ORMA_DDS_HISTORY);
+    h.subscription(200, 0xd0, 0xc0, "/chatter");
+    h.node(300, 0xc0, "listener", "/");
+    h.subscription(300, 0xd0, 0xc0, "/chatter");
     let lost = |h: &mut H, t: u64, object: u64, kind: u32, count: u32| {
         let p = orma_ev_dds_loss {
             object,
@@ -1827,9 +1837,11 @@ fn fast_dds_losses_reach_the_subscription_whose_reader_was_made_on_its_thread() 
     };
     lost(&mut h, T0 + MS, 0x1000, ORMA_DDS_READER, 3);
     for i in 0..4 {
-        lost(&mut h, T0 + (2 + i) * MS, 0x1010, ORMA_DDS_HISTORY, 1);
+        lost(&mut h, T0 + (2 + i) * MS, 0x2010, ORMA_DDS_HISTORY, 1);
     }
-    lost(&mut h, T0 + 8 * MS, 0x900, ORMA_DDS_READER, 7);
+    for object in [0x900, 0xa00] {
+        lost(&mut h, T0 + 8 * MS, object, ORMA_DDS_READER, 7);
+    }
     lost(&mut h, T0 + 9 * MS, 0x5555, ORMA_DDS_HISTORY, 1);
     let w = h.window(T0 + W);
     let s = sub(&w, CHATTER, 200);
