@@ -1,14 +1,34 @@
 import sys
 
+from rclpy.signals import (
+    SignalHandlerOptions,
+    get_current_signal_handlers_options,
+    install_signal_handlers,
+    uninstall_signal_handlers,
+)
 from rqt_gui.main import Main
 from rqt_gui_py.plugin import Plugin
 
 from .widget import OrmaWidget
 
 
+def leave_sigint_to_qt_gui():
+    """qt_gui's SIGINT handler closes rqt, and closing the plugin says bye.
+
+    rclpy's own handler (rclpy 10.0.11) wakes rqt_gui_py's spinner before it shuts the context,
+    so the spinner's next wait set can fail, and an exception out of a QThread aborts rqt.
+    """
+    options = get_current_signal_handlers_options()
+    if options in (SignalHandlerOptions.ALL, SignalHandlerOptions.SIGINT):
+        uninstall_signal_handlers()
+        if options == SignalHandlerOptions.ALL:
+            install_signal_handlers(SignalHandlerOptions.SIGTERM)
+
+
 class Orma(Plugin):
     def __init__(self, context):
         super().__init__(context)
+        leave_sigint_to_qt_gui()
         self.setObjectName("Orma")
         self._widget = OrmaWidget()
         if context.serial_number() > 1:

@@ -377,13 +377,8 @@ def test_rqt_loads_plugin(app, fake, tmp_path):
     code = rqt.wait(30)
     log.seek(0)
     text = log.read()
-    # rqt_gui_py's own spinner thread (Lyrical) can still be in spin_once when SIGINT shuts the
-    # context; its RCLError aborts rqt before the plugin closes, so no bye is sent and the server
-    # sees the connection end. 1 to 4 runs in 10 in a container; never seen on the host.
-    upstream = code == -signal.SIGABRT and "rclpy_spinner.py" in text and "RCLError" in text
-    assert code == 0 or upstream, text[-2000:]
-    bye = [] if upstream else ["bye"]
-    assert fake.ops() == ["hello", "subscribe", *bye]
+    assert code == 0 and "RCLError" not in text, text[-2000:]
+    assert fake.ops() == ["hello", "subscribe", "bye"]
     assert fake.requests()[0]["client"] == "rqt_orma"
 
 
