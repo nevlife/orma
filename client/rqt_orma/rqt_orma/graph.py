@@ -70,7 +70,9 @@ class GraphView(QWidget):
         self.scene = QGraphicsScene(self)
         self.view = InteractiveGraphicsView()
         self.view.setScene(self.scene)
-        self.view.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
+        self.view.setRenderHints(
+            QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing
+        )
         self.dot_to_qt = DotToQtGenerator()
         self.factory = PydotFactory()
         self.infra = QCheckBox("/clock, /tf and internal topics")
@@ -101,7 +103,7 @@ class GraphView(QWidget):
         bottom_layout.addLayout(controls)
         bottom_layout.addWidget(self.hops)
         bottom_layout.addWidget(self.e2e)
-        split = QSplitter(Qt.Vertical)
+        split = QSplitter(Qt.Orientation.Vertical)
         split.addWidget(self.view)
         split.addWidget(bottom)
         split.setStretchFactor(0, 3)
@@ -196,7 +198,7 @@ class GraphView(QWidget):
                 item.setText(labels[key])
             return
         self.drawn = layout
-        highlight = self.palette().color(QPalette.Highlight).name()
+        highlight = self.palette().color(QPalette.ColorRole.Highlight).name()
         on_path = {n for _, n in self.path} | {t for t, _ in self.path if t}
         f = self.factory
         graph = f.get_graph(rankdir="LR", simplify=False)
@@ -236,7 +238,7 @@ class GraphView(QWidget):
             self.fit()
 
     def fit(self):
-        self.view.fitInView(self.scene.itemsBoundingRect(), Qt.KeepAspectRatio)
+        self.view.fitInView(self.scene.itemsBoundingRect(), Qt.AspectRatioMode.KeepAspectRatio)
 
     def _fill_walk(self):
         names = self.names()

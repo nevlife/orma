@@ -4,7 +4,7 @@ changes or goes missing, and a percentage shows as a bar."""
 from python_qt_binding.QtCore import Qt
 from python_qt_binding.QtWidgets import QGridLayout, QGroupBox, QLabel, QProgressBar
 
-RIGHT = Qt.AlignRight | Qt.AlignVCenter
+RIGHT = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
 
 
 class Readout(QGroupBox):
@@ -20,7 +20,7 @@ class Readout(QGroupBox):
             if head:
                 label = QLabel(head)
                 label.setEnabled(False)
-                label.setAlignment(Qt.AlignLeft if c == 0 else RIGHT)
+                label.setAlignment(Qt.AlignmentFlag.AlignLeft if c == 0 else RIGHT)
                 self.grid.addWidget(label, 0, c)
         self.grid.setColumnStretch(len(columns), 1)
         # Rows stay at the top when a box beside this one is taller.
@@ -36,7 +36,9 @@ class Readout(QGroupBox):
         else:
             widget = QLabel()
             widget.setMinimumWidth(width)
-            widget.setAlignment(Qt.AlignLeft | Qt.AlignVCenter if c == 0 else RIGHT)
+            widget.setAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter if c == 0 else RIGHT
+            )
         return widget
 
     def set_rows(self, rows):

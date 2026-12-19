@@ -9,7 +9,9 @@ import time
 import orma_client
 import pytest
 from conftest import HERE, ORMA, PACKAGE, Fake, golden, wait_for, without_id
-from python_qt_binding.QtCore import Qt
+from python_qt_binding.QtCore import QPoint, QPointF, Qt
+from python_qt_binding.QtGui import QWheelEvent
+from rqt_orma.dotgraph import InteractiveGraphicsView
 from rqt_orma.graph import hops
 from rqt_orma.monitor import MonitorView
 
@@ -87,7 +89,10 @@ def test_initial_state(gui, fake):
     ]  # fmt: skip
 
     selection = gui.selection.table
-    assert [selection.item(r, 0).checkState() for r in range(2)] == [Qt.Checked, Qt.Unchecked]
+    assert [selection.item(r, 0).checkState() for r in range(2)] == [
+        Qt.CheckState.Checked,
+        Qt.CheckState.Unchecked,
+    ]
     assert selection.cellWidget(0, 4).currentData() == "preload"
     assert not gui.selection.all.isChecked()
 
@@ -120,7 +125,11 @@ def fill(form, values):
             form.all.setChecked(False)
             for i in range(form.pids.count()):
                 item = form.pids.item(i)
-                item.setCheckState(Qt.Checked if item.data(Qt.UserRole) in value else Qt.Unchecked)
+                item.setCheckState(
+                    Qt.CheckState.Checked
+                    if item.data(Qt.ItemDataRole.UserRole) in value
+                    else Qt.CheckState.Unchecked
+                )
         elif key in form.limits:
             form.limits[key].set_value(int(value))
         elif key in ("node", "topic", "exclude", "dir", "name"):
@@ -254,9 +263,9 @@ def test_threads_sort_by_value_and_search_by_name(app):
     monitor.show_window(w)
     threads = monitor.threads
     assert column(threads, 0) == ["11", "12", "13"]
-    threads.sortItems(4, Qt.DescendingOrder)
+    threads.sortItems(4, Qt.SortOrder.DescendingOrder)
     assert column(threads, 0) == ["13", "11", "12"]
-    threads.sortItems(8, Qt.DescendingOrder)
+    threads.sortItems(8, Qt.SortOrder.DescendingOrder)
     assert column(threads, 0)[0] == "12"
     monitor.show_window(w)
     assert column(threads, 0)[0] == "12"
@@ -266,6 +275,15 @@ def test_threads_sort_by_value_and_search_by_name(app):
     threads.selectRow(0)
     monitor.clear_selection()
     assert not threads.selectionModel().selectedRows()
+
+
+def test_the_wheel_zooms_the_graph(gui):
+    view = InteractiveGraphicsView()
+    at = QPointF(50, 50)
+    button, key, phase = Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase
+    turn = QPoint(0, 120)
+    view.wheelEvent(QWheelEvent(at, at, QPoint(), turn, button, key, phase.NoScrollPhase, False))
+    assert view.transform().m11() == pytest.approx(1.2)
 
 
 def test_graph_walk(gui):
@@ -532,8 +550,8 @@ def test_select_picked_nodes_and_topics(gui, fake):
     selection = gui.selection
     nodes, topics = selection.names["node"], selection.names["topic"]
     wait_for(lambda: nodes.names() and topics.names())
-    nodes.list.item(0).setCheckState(Qt.Checked)
-    topics.list.item(0).setCheckState(Qt.Checked)
+    nodes.list.item(0).setCheckState(Qt.CheckState.Checked)
+    topics.list.item(0).setCheckState(Qt.CheckState.Checked)
     assert selection.edited
     selection.apply_button.click()
     wait_for(lambda: "select" in fake.ops())
@@ -557,7 +575,7 @@ def test_columns_grow_but_do_not_shrink_and_the_tree_sorts_by_value(app):
     tree.setSortingEnabled(True)
     for name, hz in (("a", "9.0"), ("b", "10.0"), ("c", "-")):
         tree.addTopLevelItem(SortTreeItem([name, hz]))
-    tree.sortByColumn(1, Qt.DescendingOrder)
+    tree.sortByColumn(1, Qt.SortOrder.DescendingOrder)
     assert [tree.topLevelItem(i).text(0) for i in range(3)] == ["b", "a", "c"]
 
 
@@ -602,7 +620,7 @@ def test_rows_keep_their_order_and_selection_across_windows(app):
 
     table = make_table(["topic", "node"])
     make_sortable(table)
-    table.sortItems(0, Qt.AscendingOrder)
+    table.sortItems(0, Qt.SortOrder.AscendingOrder)
     a, b = ("s:1", ["/clock", "/x"]), ("s:2", ["/clock", "/y"])
     set_rows(table, [a, b])
     table.selectRow(1)

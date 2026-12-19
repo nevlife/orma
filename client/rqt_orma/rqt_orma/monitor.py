@@ -14,7 +14,6 @@ from python_qt_binding.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
-    QShortcut,
     QSplitter,
     QTableWidget,
     QTabWidget,
@@ -22,6 +21,11 @@ from python_qt_binding.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+try:
+    from python_qt_binding.QtGui import QShortcut  # Qt 6
+except ImportError:
+    from python_qt_binding.QtWidgets import QShortcut  # Qt 5
 
 from .common import (
     HEAD_TIPS,
@@ -289,12 +293,12 @@ class MonitorView(QTabWidget):
         self.tree.setHeaderLabels(TREE_HEADS)
         for c, head in enumerate(TREE_HEADS):
             self.tree.headerItem().setToolTip(c, HEAD_TIPS.get(head, ""))
-        self.tree.header().setSectionResizeMode(QHeaderView.Interactive)
+        self.tree.header().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         # Callback names run to hundreds of characters of C++ type; the full name is the tooltip.
         self.tree.header().setStretchLastSection(False)
-        self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.tree.header().setMinimumSectionSize(40)
-        self.tree.header().setSortIndicator(-1, Qt.AscendingOrder)
+        self.tree.header().setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
         self.tree.setSortingEnabled(True)
         self.tree.itemDoubleClicked.connect(
             lambda item, _: self.detail_requested.emit(item.data(0, KEY))
@@ -317,7 +321,7 @@ class MonitorView(QTabWidget):
         )
         self.cuda = make_table(cli.CUDA_HEADS, stretch=(1,))
         self.copies = make_table(cli.COPY_HEADS, stretch=(1,))
-        tables = QSplitter(Qt.Vertical)
+        tables = QSplitter(Qt.Orientation.Vertical)
         tables.addWidget(self.cuda)
         tables.addWidget(self.copies)
         gpu_tab = QWidget()
@@ -377,7 +381,7 @@ class MonitorView(QTabWidget):
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda _: self._last and self.show_window(self._last))
         # Esc, or a click on a header, lets go of the selected row.
-        QShortcut(QKeySequence(Qt.Key_Escape), self, self.clear_selection)
+        QShortcut(QKeySequence(Qt.Key.Key_Escape), self, self.clear_selection)
         self.tree.header().sectionClicked.connect(lambda _: self.clear_selection())
         self.selection = None
         self.collapsed = set()
@@ -631,4 +635,4 @@ class DetailDialog(QDialog):
         set_rows(self.table, rows)
         layout.addWidget(self.table)
         self.resize(480, 360)
-        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)

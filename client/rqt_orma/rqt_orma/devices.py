@@ -83,7 +83,7 @@ class DeviceList(QWidget):
         self.devices = {}  # address -> Device
         self.dialog = None
         self.table = make_table(HEADS, stretch=())
-        self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeaderItem(5).setToolTip(CPU_TIP)
         self.table.itemChanged.connect(self._check)
         self.table.itemSelectionChanged.connect(self._selected)
@@ -164,7 +164,7 @@ class DeviceList(QWidget):
 
     def _check(self, item):
         if item.column() == 0:
-            self.devices[item.data(KEY)].checked = item.checkState() == Qt.Checked
+            self.devices[item.data(KEY)].checked = item.checkState() == Qt.CheckState.Checked
 
     def _selected(self):
         rows = self.table.selectionModel().selectedRows()
@@ -187,11 +187,13 @@ class DeviceList(QWidget):
                     item.setData(KEY, device.address)
                     table.setItem(row, col, item)
                 box = table.item(row, 0)
-                box.setFlags(box.flags() | Qt.ItemIsUserCheckable)
+                box.setFlags(box.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 if device.address == current:
                     table.selectRow(row)
         for row, device in enumerate(devices):
-            table.item(row, 0).setCheckState(Qt.Checked if device.checked else Qt.Unchecked)
+            table.item(row, 0).setCheckState(
+                Qt.CheckState.Checked if device.checked else Qt.CheckState.Unchecked
+            )
             recording = ", ".join(
                 f"{record_name(r)} {duration(r['elapsed_s'])}" for r in running(device.state)
             )
@@ -287,13 +289,13 @@ class Window(QSplitter):
     `window`, which arms the sources on that host (design 23.4)."""
 
     def __init__(self, parent=None):
-        super().__init__(Qt.Horizontal, parent)
+        super().__init__(Qt.Orientation.Horizontal, parent)
         self.setWindowTitle("orma")
         self.devices = DeviceList()
         self.views = {}  # address -> OrmaWidget
         self.stack = QStackedWidget()
         self.empty = QLabel("Select a host in the list to see it here.")
-        self.empty.setAlignment(Qt.AlignCenter)
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.stack.addWidget(self.empty)
         self.addWidget(self.devices)
         self.addWidget(self.stack)

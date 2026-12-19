@@ -8,8 +8,7 @@ import types
 
 
 def qt_binding():
-    """Where ROS's python_qt_binding is missing, PySide6 under its name. Qt 6 moved QShortcut and
-    QAction from QtWidgets to QtGui; the views import them from QtWidgets as Qt 5 has them."""
+    """Where ROS's python_qt_binding is missing, PySide6 under its name."""
     try:
         import python_qt_binding  # noqa: F401
     except ImportError:
@@ -18,18 +17,14 @@ def qt_binding():
         return
     from PySide6 import QtCore, QtGui, QtWidgets
 
-    # PySide6 loads its classes on first access, so the module forwards lookups (PEP 562).
-    widgets = types.ModuleType("python_qt_binding.QtWidgets")
-    widgets.__getattr__ = lambda name: getattr(QtWidgets, name)
-    widgets.QShortcut, widgets.QAction = QtGui.QShortcut, QtGui.QAction
     package = types.ModuleType("python_qt_binding")
-    package.QtCore, package.QtGui, package.QtWidgets = QtCore, QtGui, widgets
+    package.QtCore, package.QtGui, package.QtWidgets = QtCore, QtGui, QtWidgets
     sys.modules.update(
         {
             "python_qt_binding": package,
             "python_qt_binding.QtCore": QtCore,
             "python_qt_binding.QtGui": QtGui,
-            "python_qt_binding.QtWidgets": widgets,
+            "python_qt_binding.QtWidgets": QtWidgets,
         }
     )
 

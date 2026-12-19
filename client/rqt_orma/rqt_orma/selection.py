@@ -73,7 +73,7 @@ class NameList(QWidget):
 
     def checked(self):
         items = (self.list.item(i) for i in range(self.list.count()))
-        return [i.text() for i in items if i.checkState() == Qt.Checked]
+        return [i.text() for i in items if i.checkState() == Qt.CheckState.Checked]
 
     def set_names(self, names, checked):
         """The names in order with `checked` ticked; checked names not in `names` are kept."""
@@ -81,8 +81,10 @@ class NameList(QWidget):
         self.list.clear()
         for name in sorted(set(names) | set(checked)):
             item = QListWidgetItem(name)
-            item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Checked if name in checked else Qt.Unchecked)
+            item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(
+                Qt.CheckState.Checked if name in checked else Qt.CheckState.Unchecked
+            )
             self.list.addItem(item)
         self.list.blockSignals(False)
         self._filter(self.search.text())
@@ -295,9 +297,15 @@ class SelectionView(QWidget):
         for row, pid in enumerate(pids):
             p = self.processes.get(pid)
             check = QTableWidgetItem(str(pid))
-            check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
-            check.setCheckState(Qt.Checked if pid in selected else Qt.Unchecked)
-            check.setData(Qt.UserRole, pid)
+            check.setFlags(
+                Qt.ItemFlag.ItemIsEnabled
+                | Qt.ItemFlag.ItemIsSelectable
+                | Qt.ItemFlag.ItemIsUserCheckable
+            )
+            check.setCheckState(
+                Qt.CheckState.Checked if pid in selected else Qt.CheckState.Unchecked
+            )
+            check.setData(Qt.ItemDataRole.UserRole, pid)
             self.table.setItem(row, 0, check)
             cells = ["-", "-", "-"]
             if p is not None:
@@ -330,8 +338,8 @@ class SelectionView(QWidget):
         if not self.all.isChecked() and not names:
             for row in range(self.table.rowCount()):
                 item = self.table.item(row, 0)
-                if item.checkState() == Qt.Checked:
-                    pid = item.data(Qt.UserRole)
+                if item.checkState() == Qt.CheckState.Checked:
+                    pid = item.data(Qt.ItemDataRole.UserRole)
                     pids.append(pid)
                     method = self.table.cellWidget(row, 4).currentData()
                     if method is not None:

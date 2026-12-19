@@ -119,9 +119,9 @@ class RecordForm(QWidget):
         self.pids = QListWidget()
         for p in processes:
             item = QListWidgetItem(f"{p['pid']} {p['comm']}")
-            item.setData(Qt.UserRole, p["pid"])
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Unchecked)
+            item.setData(Qt.ItemDataRole.UserRole, p["pid"])
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked)
             self.pids.addItem(item)
         self.all.toggled.connect(lambda on: self.pids.setEnabled(not on))
         self.node = QLineEdit()
@@ -188,7 +188,11 @@ class RecordForm(QWidget):
 
     def checked_pids(self):
         items = (self.pids.item(i) for i in range(self.pids.count()))
-        return [i.data(Qt.UserRole) for i in items if i.checkState() == Qt.Checked]
+        return [
+            i.data(Qt.ItemDataRole.UserRole)
+            for i in items
+            if i.checkState() == Qt.CheckState.Checked
+        ]
 
     def fields(self):
         """The record_start fields, built the way `orma record` builds them."""
@@ -215,8 +219,10 @@ class RecordDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("New recording")
         self.form = RecordForm(processes, remote, pick_targets)
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Ok).setText("Start recording")
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Start recording")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)

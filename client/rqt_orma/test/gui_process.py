@@ -21,4 +21,4 @@ def started(message):
 
 gui.conn.message.connect(started)
 gui.conn.connected.connect(lambda _: gui.recordings.start({}))
-sys.exit(app.exec_())
+sys.exit(app.exec())

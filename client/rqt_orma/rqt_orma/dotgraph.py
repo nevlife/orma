@@ -92,7 +92,7 @@ class GraphItem(QGraphicsItemGroup):
     _COLOR_RED = QColor(255, 0, 0)
     _COLOR_TEAL = QColor(0, 170, 170)
 
-    _LABEL_FONT = QFont("sans", weight=QFont.Light)
+    _LABEL_FONT = QFont("sans", weight=QFont.Weight.Light)
 
     def __init__(self, highlight_level, parent=None):
         super(GraphItem, self).__init__(parent)
@@ -173,7 +173,7 @@ class NodeItem(GraphItem):
         self._brush = QBrush(self._default_color)
         self._label_pen = QPen()
         self._label_pen.setColor(self._default_color)
-        self._label_pen.setJoinStyle(Qt.RoundJoin)
+        self._label_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         self._ellipse_pen = QPen(self._label_pen)
         self._ellipse_pen.setWidth(1)
 
@@ -294,9 +294,9 @@ class NodeItem(GraphItem):
 
 class EdgeItem(GraphItem):
     _qt_pen_styles = {
-        "dashed": Qt.DashLine,
-        "dotted": Qt.DotLine,
-        "solid": Qt.SolidLine,
+        "dashed": Qt.PenStyle.DashLine,
+        "dotted": Qt.PenStyle.DotLine,
+        "solid": Qt.PenStyle.SolidLine,
     }
 
     def __init__(
@@ -332,11 +332,11 @@ class EdgeItem(GraphItem):
             self._shape_brush = QBrush(Qt.transparent)
         self._label_pen = QPen()
         self._label_pen.setColor(self._default_text_color)
-        self._label_pen.setJoinStyle(Qt.RoundJoin)
+        self._label_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         self._edge_pen = QPen(self._label_pen)
         self._edge_pen.setWidth(penwidth)
         self._edge_pen.setColor(self._default_edge_color)
-        self._edge_pen.setStyle(self._qt_pen_styles.get(style, Qt.SolidLine))
+        self._edge_pen.setStyle(self._qt_pen_styles.get(style, Qt.PenStyle.SolidLine))
 
         self._sibling_edges = set()
 
@@ -934,10 +934,10 @@ class InteractiveGraphicsView(QGraphicsView):
     def mousePressEvent(self, mouse_event):
         self._last_pan_point = mouse_event.pos()
         self._last_scene_center = self._map_to_scene_f(QRectF(self.frameRect()).center())
-        self.setCursor(Qt.ClosedHandCursor)
+        self.setCursor(Qt.CursorShape.ClosedHandCursor)
 
     def mouseReleaseEvent(self, mouse_event):
-        self.setCursor(Qt.OpenHandCursor)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
         self._last_pan_point = None
 
     def mouseMoveEvent(self, mouse_event):
@@ -950,19 +950,19 @@ class InteractiveGraphicsView(QGraphicsView):
         QGraphicsView.mouseMoveEvent(self, mouse_event)
 
     def wheelEvent(self, wheel_event):
-        if wheel_event.modifiers() == Qt.NoModifier:
+        if wheel_event.modifiers() == Qt.KeyboardModifier.NoModifier:
             try:
                 delta = wheel_event.angleDelta().y()
             except AttributeError:
                 delta = wheel_event.delta()
             delta = max(min(delta, 480), -480)
-            mouse_before_scale_in_scene = self.mapToScene(wheel_event.pos())
+            mouse_before_scale_in_scene = self.mapToScene(wheel_event.position().toPoint())
 
             scale_factor = 1 + (0.2 * (delta / 120.0))
             scaling = QTransform(scale_factor, 0, 0, scale_factor, 0, 0)
             self.setTransform(self.transform() * scaling)
 
-            mouse_after_scale_in_scene = self.mapToScene(wheel_event.pos())
+            mouse_after_scale_in_scene = self.mapToScene(wheel_event.position().toPoint())
             center_in_scene = self.mapToScene(self.frameRect().center())
             self.centerOn(
                 center_in_scene + mouse_before_scale_in_scene - mouse_after_scale_in_scene

@@ -16,21 +16,21 @@ from python_qt_binding.QtWidgets import (
     QTreeWidgetItem,
 )
 
-KEY = Qt.UserRole
-SORT = Qt.UserRole + 1
+KEY = Qt.ItemDataRole.UserRole
+SORT = Qt.ItemDataRole.UserRole + 1
 UNITS = {"": 1, "ns": 1, "us": 1e3, "ms": 1e6, "s": 1e9, "B": 1}
 UNITS.update({"KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30})
 NUMBER = re.compile(r"(-?\d+(?:\.\d+)?)([A-Za-z]*)(?:/s)?")
 # The order of orma_cli.cli.lat.
 LAT_HEADS = ["p50", "p90", "p99", "max"]
 # Numbers align right, so a value growing a digit does not move the others.
-RIGHT = int(Qt.AlignRight | Qt.AlignVCenter)
+RIGHT = int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 STATUS_ICONS = {
-    "ok": QStyle.SP_DialogApplyButton,
-    "info": QStyle.SP_MessageBoxInformation,
-    "warn": QStyle.SP_MessageBoxWarning,
-    "error": QStyle.SP_MessageBoxCritical,
-    "run": QStyle.SP_MediaPlay,
+    "ok": QStyle.StandardPixmap.SP_DialogApplyButton,
+    "info": QStyle.StandardPixmap.SP_MessageBoxInformation,
+    "warn": QStyle.StandardPixmap.SP_MessageBoxWarning,
+    "error": QStyle.StandardPixmap.SP_MessageBoxCritical,
+    "run": QStyle.StandardPixmap.SP_MediaPlay,
 }
 
 
@@ -90,7 +90,7 @@ def grow_columns(header, hint, columns):
 
 def make_sortable(table):
     """Unsorted until a header is clicked; the order then holds across `set_rows`."""
-    table.horizontalHeader().setSortIndicator(-1, Qt.AscendingOrder)
+    table.horizontalHeader().setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
     table.setSortingEnabled(True)
 
 
@@ -154,12 +154,12 @@ def make_table(headers, stretch=(0,)):
         tip = HEAD_TIPS.get(first) or HEAD_TIPS.get(first.split(" ")[0])
         if tip:
             table.horizontalHeaderItem(c).setToolTip(tip)
-    table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-    table.setSelectionBehavior(QAbstractItemView.SelectRows)
-    table.setSelectionMode(QAbstractItemView.SingleSelection)
+    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
     table.verticalHeader().setVisible(False)
     header = table.horizontalHeader()
-    header.setSectionResizeMode(QHeaderView.Interactive)
+    header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
     header.setStretchLastSection(False)
     header.sectionClicked.connect(lambda _: table.clearSelection())
     table.stretch = stretch
@@ -168,7 +168,7 @@ def make_table(headers, stretch=(0,)):
     return table
 
 
-STATUS = Qt.UserRole + 2
+STATUS = Qt.ItemDataRole.UserRole + 2
 
 
 def _fill(item, key, text, status):
@@ -178,7 +178,11 @@ def _fill(item, key, text, status):
     item.setData(STATUS, status)
     item.setIcon(icon(status) if status is not None else QIcon())
     item.setToolTip(text)
-    item.setTextAlignment(RIGHT if sort_key(text)[0] < 2 else int(Qt.AlignLeft | Qt.AlignVCenter))
+    item.setTextAlignment(
+        RIGHT
+        if sort_key(text)[0] < 2
+        else int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    )
 
 
 def set_rows(table, rows):

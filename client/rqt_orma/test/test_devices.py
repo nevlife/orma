@@ -114,7 +114,7 @@ def select(devices, address):
 def check(devices, address):
     for r in range(devices.table.rowCount()):
         if devices.table.item(r, 2).text() == address:
-            devices.table.item(r, 0).setCheckState(Qt.Checked)
+            devices.table.item(r, 0).setCheckState(Qt.CheckState.Checked)
 
 
 def test_hosts_come_from_mdns_only_with_their_usage(window, hosts):
