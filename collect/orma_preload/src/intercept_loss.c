@@ -6,7 +6,8 @@
 // Cyclone DDS 0.10 (20.15.4): each sample a proxy writer's defragmenter completes, by sequence
 // number; the model counts the numbers skipped. The defragmenter is named with its writer's topic
 // and reliability when made, a reader with its topic, both always. libddsc calls all four through
-// its PLT.
+// its PLT. Cyclone DDS 11 (20.16.1) hides all but ddsi_new_proxy_writer and gives that another
+// signature: its call passes through unread.
 #include "orma_preload/intercept.h"
 #include "orma_preload/orma_emit.h"
 
@@ -146,21 +147,45 @@ int32_t ddsi_new_reader NEW_READER_ARGS
   return next(rd_out, guid, group, pp, topic, type, qos, rhc, status_cb, arg);
 }
 
-// The timestamp is a one-word struct, passed as the word.
-#define NEW_PROXY_WRITER_ARGS                                                                  \
-  (uintptr_t gv, uintptr_t pp, uintptr_t guid, uintptr_t as, const char * plist, uintptr_t dq, \
-   uintptr_t evq, int64_t timestamp, seqno_t seq)
-
-ORMA_EXPORT int ddsi_new_proxy_writer NEW_PROXY_WRITER_ARGS;
-int ddsi_new_proxy_writer NEW_PROXY_WRITER_ARGS
+// Cyclone DDS 11 renamed nn_defrag_* and hides them.
+static bool cyclone_010(void)
 {
-  int(*next) NEW_PROXY_WRITER_ARGS = ORMA_NEXT(ddsi_new_proxy_writer, NULL, ORMA_EV_DDS_ENDPOINT);
+  enum { NOT_ASKED, YES, NO };
+  static int known;
+  int k = __atomic_load_n(&known, __ATOMIC_RELAXED);
+  if (k == NOT_ASKED) {
+    k = orma_loaded("nn_defrag_new") ? YES : NO;
+    __atomic_store_n(&known, k, __ATOMIC_RELAXED);
+    if (k == NO) {
+      orma_backend_missing(ORMA_EV_DDS_ENDPOINT);
+      orma_backend_missing(ORMA_EV_DDS_SAMPLE);
+    }
+  }
+  return k == YES;
+}
+
+// 0.10: (gv, ppguid, guid, as, plist, dqueue, evq, timestamp, seq). 11 puts an out parameter in
+// front. Each is one integer word; the timestamp is a one-word struct, passed as the word. 0.10 is
+// called with a tenth word too, which a callee of nine does not look at.
+#define P10                                                                           \
+  uintptr_t a0, uintptr_t a1, uintptr_t a2, uintptr_t a3, uintptr_t a4, uintptr_t a5, \
+    uintptr_t a6, uintptr_t a7, uintptr_t a8, uintptr_t a9
+
+ORMA_EXPORT int32_t ddsi_new_proxy_writer(P10);
+int32_t ddsi_new_proxy_writer(P10)
+{
+  int32_t (*next)(P10) = ORMA_NEXT(ddsi_new_proxy_writer, NULL, ORMA_EV_DDS_ENDPOINT);
   if (next == NULL) {
     return -1;
   }
-  memcpy(&proxy_topic, plist + PLIST_TOPIC_NAME, sizeof proxy_topic);
-  int r = next(gv, pp, guid, as, plist, dq, evq, timestamp, seq);
-  proxy_topic = NULL;
+  const bool read = cyclone_010();
+  if (read) {
+    memcpy((void *)&proxy_topic, (const char *)a4 + PLIST_TOPIC_NAME, sizeof proxy_topic);
+  }
+  int32_t r = next(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
+  if (read) {
+    proxy_topic = NULL;
+  }
   return r;
 }
 

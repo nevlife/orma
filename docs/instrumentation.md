@@ -727,6 +727,7 @@ DDS write 함수의 entry와 return을 수집한다. 호출 하나가 레코드 
 | --- | --- | --- |
 | rmw_fastrtps(Fast DDS 2.x) | O | O |
 | rmw_cyclonedds(Cyclone DDS 0.10) | O | `-`(셀 함수가 없다) |
+| rmw_cyclonedds(Cyclone DDS 11) | `-`(셀 함수를 export하지 않는다) | `-` |
 | rmw_zenoh | `-` | `-` |
 
 #### 5.6.1 Fast DDS
@@ -760,7 +761,7 @@ Cyclone DDS 0.10(`libddsc.so`)은 `transport_lost`만 센다. libddsc 안의 아
 - reliable writer: 빠진 샘플은 다시 보내져 채워질 수 있다. 건너뛴 번호를 1초 기다리고, 그 사이 채워지지 않으면 센다. 그래서 writer가 다시 보낼 수 없다고 알린 샘플과 best-effort 구독만 있어 다시 요청하지 않은 샘플이 1초 늦게 들어간다. 1초 넘게 걸린 재전송은 손실로 세고, 기록 끝에 기다리던 번호는 세지 않는다.
 - 첫 샘플 앞의 손실은 세지 않는다. 같은 프로세스 안의 writer는 조각 모음을 지나지 않으므로 손실이 없다.
 - `history_evicted`는 `-`다. KEEP_LAST history가 차서 가장 오래된 샘플을 덮어쓰는 곳(`dds_rhc_default.c`의 `add_sample`)이 static 함수이고 function pointer로 불린다. 발행 수 - take 수 - `transport_lost`가 그 값에 가깝다.
-- Cyclone DDS 0.11 이후는 함수 이름이 `ddsi_defrag_*`로 바뀌었다. 넣지 않았고 확인하지 않았다.
+- Cyclone DDS 11(Lyrical)은 조각 모음의 함수를 `ddsi_defrag_*`로 바꾸고 export하지 않는다. 이 방법으로 셀 수 없어 두 값 모두 `-`이고, `probes_missing`에 `dds_endpoint`와 `dds_sample`이 남는다.
 
 #### 5.6.3 rmw_zenoh
 

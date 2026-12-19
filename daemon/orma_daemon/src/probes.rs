@@ -803,7 +803,7 @@ impl Kernel {
     }
 
     /// Whether `prog` belongs on `file` at all: the ABI and rclcpp major it was written for.
-    fn applies(prog: &Prog, file: &LibFile) -> bool {
+    pub(crate) fn applies(prog: &Prog, file: &LibFile) -> bool {
         let rcl_abi =
             procs::rcl_abi_distro(&libs::distro_of_path(&file.mapped).unwrap_or_default());
         match prog.cond {
@@ -814,6 +814,7 @@ impl Kernel {
             Cond::Rclcpp28 => file.rclcpp_major.is_some_and(|m| m >= 28),
             Cond::RclIpc => file.symbols.contains_key(orma_common::RCL_IPC_CONTRACT),
             Cond::RclpyAnchors => file.symbols.contains_key(orma_common::RCLPY_CONTRACT),
+            Cond::Cyclone010 => file.symbols.contains_key("nn_defrag_new"),
         }
     }
 

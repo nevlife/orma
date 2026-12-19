@@ -91,6 +91,11 @@ void * orma_find(const char * name)
   return f != NULL ? f : search_loaded(name);
 }
 
+bool orma_loaded(const char * name)
+{
+  return search_loaded(name) != NULL;
+}
+
 void * orma_resolve(void ** cache, const char * name, const char * lib, uint16_t event)
 {
   void * f = lib != NULL ? dlsym(RTLD_NEXT, name) : orma_find(name);

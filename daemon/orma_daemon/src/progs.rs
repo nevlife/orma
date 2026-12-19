@@ -47,6 +47,9 @@ pub enum Cond {
     RclIpc,
     /// An rclpy module with the conversion anchors of the overhaul (`RCLPY_CONTRACT`).
     RclpyAnchors,
+    /// Cyclone DDS 0.10: 11 renamed `nn_defrag_*`, hides them, and moved the arguments of
+    /// `ddsi_new_proxy_writer` (design 20.16.1).
+    Cyclone010,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -791,6 +794,7 @@ pub const PROGS: &[Prog] = &[
     },
     Prog {
         point: "dds_endpoint",
+        cond: Cond::Cyclone010,
         ..p(
             "cyclone_proxy_writer_new",
             Lib::Ddsc,
@@ -800,6 +804,7 @@ pub const PROGS: &[Prog] = &[
     },
     Prog {
         point: "dds_endpoint",
+        cond: Cond::Cyclone010,
         ret: true,
         ..p(
             "cyclone_proxy_writer_new_ret",
@@ -1078,6 +1083,18 @@ mod tests {
             eprintln!("skipped: no Cyclone DDS in the sourced distro");
             return;
         };
-        find_one_each(Lib::Ddsc, &path, &["dds_endpoint", "dds_sample"], 7);
+        let points = ["dds_endpoint", "dds_sample"];
+        let (_, file) = crate::libs::read(Lib::Ddsc, std::path::Path::new("/"), &path).unwrap();
+        if file.symbols.contains_key("dds_psmx_init_generic") {
+            // 11: no program attaches, the names without a condition are reported missing.
+            for p in PROGS.iter().filter(|p| points.contains(&p.point)) {
+                let Sym::Name(n) = p.sym else { unreachable!() };
+                let applies = crate::probes::Kernel::applies(p, &file);
+                assert!(!applies || !file.symbols.contains_key(n), "{}", p.name);
+                assert_eq!(applies, p.cond == Cond::Always, "{}", p.name);
+            }
+            return;
+        }
+        find_one_each(Lib::Ddsc, &path, &points, 7);
     }
 }

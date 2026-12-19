@@ -2,6 +2,7 @@
 #ifndef ORMA_PRELOAD_INTERCEPT_H
 #define ORMA_PRELOAD_INTERCEPT_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 #include <time.h>
@@ -14,6 +15,8 @@
 // `cache`; ORMA_MISSING after marking `event` missing.
 void * orma_resolve(void ** cache, const char * name, const char * lib, uint16_t event);
 void * orma_find(const char * name);
+// Whether a loaded library other than an orma shim defines `name`.
+bool orma_loaded(const char * name);
 
 #define ORMA_MISSING ((void *)-1)
 

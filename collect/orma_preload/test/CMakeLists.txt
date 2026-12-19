@@ -40,6 +40,21 @@ ament_add_test(preload_collect
   ENV ${preload} ORMA_THREADS=8
   GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 60)
 
+add_library(cyclone11_stub SHARED cyclone11_stub.c)
+ament_add_test(preload_cyclone11
+  COMMAND $<TARGET_FILE:orma_preload_caller> cyclone11 $<TARGET_FILE:cyclone11_stub>
+  ENV ${preload} ORMA_THREADS=8
+  GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 60)
+
+# Fails the build, not a test, when a caught function's type differs from this distro's headers.
+find_package(CycloneDDS QUIET)
+add_library(signatures OBJECT signatures.c)
+target_link_libraries(signatures PRIVATE rcl::rcl)
+if(CycloneDDS_FOUND)
+  target_link_libraries(signatures PRIVATE CycloneDDS::ddsc)
+  target_compile_definitions(signatures PRIVATE ORMA_CYCLONE_MAJOR=${CycloneDDS_VERSION_MAJOR})
+endif()
+
 foreach(mode global local none)
   if(mode STREQUAL "none")
     set(stub $<TARGET_FILE:flux_stub_none>)
@@ -72,7 +87,8 @@ ament_add_test(preload_node_py COMMAND ${nodes} py ${CMAKE_CURRENT_SOURCE_DIR}/n
 find_package(rmw_cyclonedds_cpp QUIET)
 if(rmw_cyclonedds_cpp_FOUND)
   ament_add_test(preload_node_cpp_cyclone COMMAND ${nodes} cpp $<TARGET_FILE:orma_preload_node>
-    ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 120)
+    ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp ORMA_CYCLONE_MAJOR=${CycloneDDS_VERSION_MAJOR}
+    GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 120)
 endif()
 ament_add_test(preload_node_py_bare
   COMMAND ${nodes} py ${CMAKE_CURRENT_SOURCE_DIR}/node.py --without-orma-rclpy

@@ -454,6 +454,12 @@ fn exited_slots_are_freed_and_dead_files_removed() {
         .unwrap();
     assert_eq!(intercept.status, CheckStatus::Fail);
     assert!(intercept.detail.contains("rcl_wait_enter"));
+    // A point that first resolves after the file was opened.
+    shm.set_missing(ORMA_EV_DDS_SAMPLE);
+    c.until(|m| {
+        matches!(m, ServerMessage::Window(w)
+            if w.agent.probes_missing.iter().any(|p| p.point == "dds_sample"))
+    });
 
     let slots: Vec<usize> = (0..4).map(|tid| shm.claim(tid).unwrap()).collect();
     assert!(shm.claim(9).is_none());

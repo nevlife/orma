@@ -810,9 +810,7 @@ impl Core {
                         .map(|f| f.missing.clone())
                         .unwrap_or_default();
                     for event in missing {
-                        let name = catalog::info(event).map_or("unknown", |i| i.name);
-                        let text = format!("{name}: the preload shim found no original function");
-                        self.event_line(Level::Warn, "probe_missing", text, vec![id.clone()]);
+                        self.missing_line(event, id.clone());
                     }
                 }
                 Change::Closed { pid, starttime } => {
@@ -913,6 +911,12 @@ impl Core {
         self.broadcast_state();
     }
 
+    fn missing_line(&mut self, event: u16, id: String) {
+        let name = catalog::info(event).map_or("unknown", |i| i.name);
+        let text = format!("{name}: the preload shim found no original function");
+        self.event_line(Level::Warn, "probe_missing", text, vec![id]);
+    }
+
     fn window(&mut self, now: u64) {
         let t0 = sys::mono_ns();
         let window_ns = now - self.window_start;
@@ -920,7 +924,9 @@ impl Core {
         let real = sys::real_ns();
         let mut rows = Vec::new();
         let mut lost = Vec::new();
+        let mut new_missing = Vec::new();
         for f in self.shm.files.values_mut() {
+            new_missing.extend(f.read_missing().into_iter().map(|e| (e, f.entity())));
             let mut n = 0;
             f.tables(&mut rows, &mut |_, d| n += d);
             if n > 0 {
@@ -940,6 +946,9 @@ impl Core {
             }
             let text = format!("process {pid} dropped {n} records: ring full");
             self.event_line(Level::Warn, "loss", text, vec![entity]);
+        }
+        for (event, id) in new_missing {
+            self.missing_line(event, id);
         }
         let missing: Vec<ProbeMissing> = self
             .shm

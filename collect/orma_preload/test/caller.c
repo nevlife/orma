@@ -8,6 +8,7 @@
 //     caller flux-global STUB     flux events of a stub loaded RTLD_GLOBAL
 //     caller flux-local STUB      the same loaded RTLD_LOCAL, as Python loads libflux_ffi
 //     caller flux-none STUB       a stub without flux_trace_contract_3: no events
+//     caller cyclone11 STUB       the arguments of Cyclone DDS 11, which the shim does not read
 //     caller collect CUDA DDS DELIVERY  spans, stub CUDA and DDS calls with their options off and
 //                                  on, and the delivery points: stub anchors, librcl's loan calls
 //                                  and librmw_implementation's publish and take
@@ -897,6 +898,25 @@ static void check_cyclone_loss(void)
   CHECK(d.object == 0xD000 && d.seq == 7);
 }
 
+// A Cyclone 11 proxy writer keeps its arguments in their places and records nothing; the points
+// orma cannot count at are marked missing (design 20.16.1).
+static void check_cyclone11(const char * stub)
+{
+  CHECK(dlopen(stub, RTLD_NOW | RTLD_GLOBAL) != NULL);
+  typedef int32_t (*new_fn)(
+    uintptr_t *, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t,
+    int64_t, uint64_t);
+  new_fn writer = (new_fn)dlsym(RTLD_DEFAULT, "ddsi_new_proxy_writer");
+  CHECK(ours((void *)writer, NULL));
+  uintptr_t out = 0;
+  CHECK(writer(&out, 1, 2, 3, 4, 5, 6, 7, 8, 9) == 0 && out == 0xD000);
+  CHECK(count_records(ORMA_EV_DDS_ENDPOINT) == 0);
+  const uint64_t want = (uint64_t)1 << (ORMA_EV_DDS_ENDPOINT % 64) | (uint64_t)1
+                                                                       << (ORMA_EV_DDS_SAMPLE % 64);
+  CHECK(header->missing[ORMA_EV_DDS_ENDPOINT / 64] == want);
+  header->missing[ORMA_EV_DDS_ENDPOINT / 64] = 0;
+}
+
 // Spans need no option; the key of an end is the address its begin named.
 static void check_spans(void)
 {
@@ -1009,6 +1029,8 @@ int main(int argc, char ** argv)
   __atomic_store_n(&header->armed, 1, __ATOMIC_RELAXED);
   if (argc == 5 && strcmp(argv[1], "collect") == 0) {
     check_collect(argv[2], argv[3], argv[4]);
+  } else if (argc == 3 && strcmp(argv[1], "cyclone11") == 0) {
+    check_cyclone11(argv[2]);
   } else if (argc == 3) {
     check_flux(argv[1], argv[2]);
   } else {

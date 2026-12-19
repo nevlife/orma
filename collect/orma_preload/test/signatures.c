@@ -1,0 +1,69 @@
+// The C functions the shim catches still have, in the headers this distro installs, the types it
+// was written for: one that changed would be passed on with the wrong arguments (design 20.16.1).
+// The ros_trace_* functions need no line here, since intercept_ros.c includes their header, and a
+// C++ function's name holds its arguments' types.
+#include <rcl/rcl.h>
+#include <rmw/rmw.h>
+
+#define SAME(f, ret, ...)                                               \
+  _Static_assert(                                                       \
+    __builtin_types_compatible_p(__typeof__(&f), ret (*)(__VA_ARGS__)), \
+    #f " changed its type: see where orma_preload catches it")
+
+SAME(rcl_wait, rcl_ret_t, rcl_wait_set_t *, int64_t);
+SAME(rcl_timer_fini, rcl_ret_t, rcl_timer_t *);
+SAME(
+  rcl_borrow_loaned_message, rcl_ret_t, const rcl_publisher_t *,
+  const rosidl_message_type_support_t *, void **);
+SAME(
+  rcl_publish_loaned_message, rcl_ret_t, const rcl_publisher_t *, void *,
+  rmw_publisher_allocation_t *);
+SAME(
+  rcl_take_loaned_message, rcl_ret_t, const rcl_subscription_t *, void **, rmw_message_info_t *,
+  rmw_subscription_allocation_t *);
+SAME(rmw_return_loaned_message_from_publisher, rmw_ret_t, const rmw_publisher_t *, void *);
+SAME(rmw_return_loaned_message_from_subscription, rmw_ret_t, const rmw_subscription_t *, void *);
+SAME(rmw_publish, rmw_ret_t, const rmw_publisher_t *, const void *, rmw_publisher_allocation_t *);
+SAME(
+  rmw_take_with_info, rmw_ret_t, const rmw_subscription_t *, void *, bool *, rmw_message_info_t *,
+  rmw_subscription_allocation_t *);
+
+#ifdef ORMA_CYCLONE_MAJOR
+#include <dds/dds.h>
+#include <dds/ddsi/ddsi_endpoint.h>
+#include <dds/ddsi/ddsi_proxy_endpoint.h>
+
+SAME(dds_write, dds_return_t, dds_entity_t, const void *);
+SAME(dds_write_ts, dds_return_t, dds_entity_t, const void *, dds_time_t);
+SAME(dds_writecdr, dds_return_t, dds_entity_t, struct ddsi_serdata *);
+SAME(dds_forwardcdr, dds_return_t, dds_entity_t, struct ddsi_serdata *);
+#if ORMA_CYCLONE_MAJOR < 11
+#include <dds/ddsi/ddsi_plist.h>
+#include <dds/ddsi/q_radmin.h>
+
+SAME(
+  ddsi_new_proxy_writer, int, struct ddsi_domaingv *, const struct ddsi_guid *,
+  const struct ddsi_guid *, struct addrset *, const struct ddsi_plist *, struct nn_dqueue *,
+  struct xeventq *, ddsrt_wctime_t, seqno_t);
+SAME(
+  ddsi_new_reader, dds_return_t, struct ddsi_reader **, const struct ddsi_guid *,
+  const struct ddsi_guid *, struct ddsi_participant *, const char *, const struct ddsi_sertype *,
+  const struct dds_qos *, struct ddsi_rhc *, ddsi_status_cb_t, void *);
+SAME(
+  nn_defrag_new, struct nn_defrag *, const struct ddsrt_log_cfg *, enum nn_defrag_drop_mode,
+  uint32_t);
+SAME(
+  nn_defrag_rsample, struct nn_rsample *, struct nn_defrag *, struct nn_rdata *,
+  const struct nn_rsample_info *);
+_Static_assert(offsetof(struct nn_rsample_info, seq) == 0, "nn_rsample_info");
+_Static_assert(
+  offsetof(ddsi_plist_t, qos) + offsetof(dds_qos_t, topic_name) == 4 * sizeof(uint64_t),
+  "the topic name in ddsi_plist_t");
+#else
+SAME(
+  ddsi_new_proxy_writer, dds_return_t, struct ddsi_proxy_writer **, struct ddsi_domaingv *,
+  const struct ddsi_guid *, const struct ddsi_guid *, struct ddsi_addrset *,
+  const struct ddsi_plist *, struct ddsi_dqueue *, struct ddsi_xeventq *, ddsrt_wctime_t,
+  ddsi_seqno_t);
+#endif
+#endif

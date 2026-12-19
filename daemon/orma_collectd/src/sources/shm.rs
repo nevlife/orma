@@ -204,10 +204,6 @@ impl ShmFile {
         if map == libc::MAP_FAILED {
             return Err(io::Error::last_os_error());
         }
-        let missing = (0..ORMA_MISSING_WORDS * 64)
-            .filter(|bit| h.missing[bit / 64] & (1 << (bit % 64)) != 0)
-            .map(|bit| bit as u16)
-            .collect();
         let mut f = ShmFile {
             path: path.to_path_buf(),
             pid: host_pid(pid, starttime).unwrap_or(pid),
@@ -215,7 +211,7 @@ impl ShmFile {
             host_tids: BTreeMap::new(),
             starttime,
             backend,
-            missing,
+            missing: Vec::new(),
             armed: false,
             init: Vec::new(),
             init_n: 0,
@@ -236,6 +232,7 @@ impl ShmFile {
         };
         f.store_header(offset_of!(orma_shm_header, armed), 0);
         f.store_header(offset_of!(orma_shm_header, options), 0);
+        f.read_missing();
         // Counts from before this reader are not this reader's windows.
         f.tables(&mut Vec::new(), &mut |_, _| {});
         Ok(Open::File(Box::new(f)))
@@ -531,6 +528,21 @@ impl ShmFile {
     }
 
     /// What the shim could not take since it made the file, as of the last `tables`.
+    /// Takes the header's `missing` again and gives the events new in it: a point is resolved at its
+    /// first call, which may come after the file was opened.
+    pub fn read_missing(&mut self) -> Vec<u16> {
+        let new: Vec<u16> = (0..ORMA_MISSING_WORDS * 64)
+            .filter(|bit| {
+                let word = offset_of!(orma_shm_header, missing) + bit / 64 * 8;
+                self.u64_at(word).load(Ordering::Relaxed) & (1 << (bit % 64)) != 0
+            })
+            .map(|bit| bit as u16)
+            .filter(|e| !self.missing.contains(e))
+            .collect();
+        self.missing.extend(&new);
+        new
+    }
+
     pub fn overflow(&self) -> Overflow {
         let sum = |i: usize| {
             self.overflow_retired[i] + self.overflow_seen.iter().map(|s| s[i]).sum::<u64>()

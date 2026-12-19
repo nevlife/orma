@@ -31,6 +31,14 @@ def event_numbers(header):
     return {m[1].lower(): int(m[2]) for m in re.finditer(r"#define ORMA_EV_(\w+) (\d+)", text)}
 
 
+# Another participant, whose writers Cyclone makes proxies of.
+PEER = """import rclpy
+rclpy.init()
+node = rclpy.create_node("peer")
+print("up", flush=True)
+rclpy.spin(node)"""
+
+
 def run(reader, preload, cmd, env):
     env = dict(env, LD_PRELOAD=preload)
     node = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
@@ -96,8 +104,24 @@ def main():
             env["PYTHONPATH"] = f"{auto}:{env.get('PYTHONPATH', '')}"
     else:
         cmd = [node]
-    counts, text = run(reader, preload, cmd, env)
+    # Cyclone DDS 11 hides what the loss points catch (design 20.16.1): they are marked missing.
+    cyclone11 = int(env.get("ORMA_CYCLONE_MAJOR", "0")) >= 11
+    peer = None
+    if cyclone11:
+        peer = subprocess.Popen(
+            [sys.executable, "-c", PEER], env=env, stdout=subprocess.PIPE, text=True
+        )
+        peer.stdout.readline()
+    try:
+        counts, text = run(reader, preload, cmd, env)
+    finally:
+        if peer:
+            peer.kill()
+            peer.wait()
     d = Dump(text, event_numbers(events_h))
+    missing = [0] * len(d.missing)
+    for event in ("dds_endpoint", "dds_sample") if cyclone11 else ():
+        missing[d.ev[event] // 64] |= 1 << d.ev[event] % 64
     failed = []
 
     def check(ok, what):
@@ -106,7 +130,8 @@ def main():
 
     check(counts == WANT[kind], f"node counts {counts}")
     check(
-        d.threads_overflow == 0 and not any(d.missing), f"header {d.threads_overflow} {d.missing}"
+        d.threads_overflow == 0 and d.missing == missing,
+        f"header {d.threads_overflow} {d.missing}, not {missing}",
     )
     check(not +d.overflow, f"overflow {dict(d.overflow)}")
 
@@ -154,7 +179,9 @@ def main():
     rmw_sub = [r[2] for r in d.get("rcl_subscription_init", "<QQQQ", 1) if r[4] == CHATTER]
     taken = {r[3] for r in d.get("rmw_take", "<QQqQII") if r[0] == rmw_sub[0] and r[4]}
     check(taken == STAMPS, f"rmw_take stamps {len(taken)}")
-    if os.environ.get("RMW_IMPLEMENTATION") == "rmw_cyclonedds_cpp":
+    if cyclone11:
+        check(not d.records[d.ev["dds_endpoint"]], "dds_endpoint on Cyclone DDS 11")
+    elif os.environ.get("RMW_IMPLEMENTATION") == "rmw_cyclonedds_cpp":
         readers = {r[3] for r in d.get("dds_endpoint", "<QII", 1) if r[1] == 2}
         check("rt" + CHATTER in readers, f"dds_endpoint readers {readers}")
     else:
