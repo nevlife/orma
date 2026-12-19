@@ -562,6 +562,15 @@ def test_new_tabs(app):
     rows = readout_texts(monitor.host.others)
     assert rows[1:] == [["chrome (900)", "100.0%, 1.0GiB"], ["rest (3)", "-, 1.0MiB"]]
     assert rows[0][0] == "CPU by process" and "rest (3) -" in rows[0][1]
+    # The named processes change from window to window: one that left, and the rest's old
+    # count, are not kept as rows of "-".
+    w["other_processes"] = dict(w["other_processes"], rest_count=4, named=[
+        {"pid": 901, "comm": "gzip", "cpu_pct": 50.0, "rss_bytes": 1 << 20}])  # fmt: skip
+    monitor.show_window(w)
+    assert readout_texts(monitor.host.others)[1:] == [
+        ["gzip (901)", "50.0%, 1.0MiB"],
+        ["rest (4)", "-, 1.0MiB"],
+    ]
     assert table_texts(monitor.spans)[0][:4] == ["preprocess", "-", "sub(/scan)", "/camera/driver"]
     assert table_texts(monitor.chains) == [
         ["perception", "lineage", "10", "20.0ms", "20.0ms", "31.0ms", "31.0ms", "/tracks:31.0ms", "0"]

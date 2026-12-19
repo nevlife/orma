@@ -9,11 +9,13 @@ RIGHT = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
 
 class Readout(QGroupBox):
     """Rows under a title. `columns` are (head, sample): the sample text sets the column's width.
-    A cell is text, or (percent or None, text) for a bar."""
+    A cell is text, or (percent or None, text) for a bar. Without `keep`, rows are the last
+    `set_rows` call's only: a list whose members change, as the other processes do."""
 
-    def __init__(self, title, columns, parent=None):
+    def __init__(self, title, columns, parent=None, keep=True):
         super().__init__(title, parent)
         self.columns = columns
+        self.keep = keep
         self.grid = QGridLayout(self)
         self.grid.setHorizontalSpacing(12)
         for c, (head, _) in enumerate(columns):
@@ -45,6 +47,11 @@ class Readout(QGroupBox):
         """`rows` are (key, cells). A row once shown keeps its place, with `-` while its key is
         missing, so a value that comes and goes does not move the others."""
         given = dict(rows)
+        if not self.keep:
+            for key in [k for k in self.rows if k not in given]:
+                for widget in self.rows.pop(key):
+                    self.grid.removeWidget(widget)
+                    widget.deleteLater()
         order = list(self.rows) + [key for key, _ in rows if key not in self.rows]
         rows = [(key, given.get(key) or self._missing(key)) for key in order]
         for r, (key, cells) in enumerate(rows, 1):

@@ -290,7 +290,9 @@ class HostView(QWidget):
         heads += [("rx pps", "00000.0"), ("tx pps", "00000.0"), ("drops+errors", "000000")]
         self.net = Readout("Network", heads)
         self.others = Readout(
-            "Other processes", [("process", "gnome-shell (12345)"), ("", "000.0%, 000.0MiB")]
+            "Other processes",
+            [("process", "gnome-shell (12345)"), ("", "000.0%, 000.0MiB")],
+            keep=False,
         )
         self.idle = QLabel()
         self.idle.setWordWrap(True)
