@@ -252,6 +252,7 @@ class OrmaWidget(QWidget):
         self.recordings.show_state(s)
         self.selection.show_state(s)
         self.monitor.selection = selection
+        self.monitor.state = s
 
     def show_window(self, w):
         self.window_msg = w

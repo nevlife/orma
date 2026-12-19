@@ -140,7 +140,8 @@ def test_node_commands_print_their_table(fake, env, argv, title):
 def test_node_cpu_shows_rss_and_warns_of_overflow(fake, env):
     lines = lines_of("node", "cpu")
     assert any(
-        line.split()[:1] == ["/camera/driver"] and line.endswith("100.0MiB\n") for line in lines
+        line.split()[:1] == ["/camera/driver"] and line.endswith("100.0MiB  1x, 30 s ago\n")
+        for line in lines
     )
     assert [line for line in lines if line.startswith("warning:")] == [
         "warning: pid 4021 (camera_node): 3 samples not aggregated (thread table full)\n",
@@ -163,6 +164,7 @@ def test_node_list_and_info(fake, env, capsys):
     assert capsys.readouterr().out.splitlines() == [
         "/camera/driver",
         "  pid 4021 (camera_node), rss 100.0MiB",
+        "  restarted 1x, 30 s ago",
         "  publishers: 0",
         "  subscriptions: 2",
         "    /image",
@@ -178,7 +180,8 @@ def test_span_says_none_without_spans(fake, env):
 
 
 def test_top_is_the_host(fake, env):
-    assert "  none\n" in lines_of("top")
+    # The golden window has no host; the golden state's lives make camera_node a restart.
+    assert "camera_node (4021) /camera/driver restarted 1x, 30 s ago\n" in lines_of("top")
     requests = [without_id(r) for r in fake.requests()]
     assert requests[1:] == [{"op": "subscribe", "streams": ["window", "event_line"]}, {"op": "bye"}]
 

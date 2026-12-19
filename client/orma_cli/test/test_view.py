@@ -219,3 +219,49 @@ def test_a_long_way_is_found_past_a_large_dead_end(monkeypatch):
     paths, complete = view.find_paths(w, "/cam", "/ctl", max_nodes=64)
     assert complete
     assert len(paths) == 2
+
+
+def lives_window(t, procs):
+    """A window at `t` s of `procs`: (pid, start, comm, node name or None, exited)."""
+    return {
+        "t_mono_ns": int(t * 1e9),
+        "processes": [{"id": f"p:{pid}:{s}", "pid": pid, "comm": comm, "exited": exited}
+                      for pid, s, comm, _, exited in procs],
+        "nodes": [{"id": f"n:{pid}:{s}:1", "pid": pid, "fqn": fqn}
+                  for pid, s, _, fqn, _ in procs if fqn],
+    }  # fmt: skip
+
+
+def life(pid, start, comm, nodes, first, last, ended=True):
+    return {"id": f"p:{pid}:{start}", "comm": comm, "nodes": nodes, "ended": ended,
+            "first_t_mono_ns": int(first * 1e9), "last_t_mono_ns": int(last * 1e9)}  # fmt: skip
+
+
+def test_a_live_process_that_follows_ended_ones_of_its_program_is_marked():
+    state = {
+        "lives": [
+            life(10, 1, "cam", ["/cam"], 1, 5),
+            life(11, 2, "cam", ["/cam"], 7, 9),
+            life(20, 3, "worker", ["/w"], 1, 4),  # lived with pid 21: twins, not a restart
+            life(21, 4, "worker", ["/w"], 2, 30, ended=False),
+            life(40, 5, "tool", [], 1, 3),  # pid 40 used again by another program
+            life(12, 6, "cam", ["/cam"], 12, 30, ended=False),
+        ],
+        "lives_dropped": 0,
+    }
+    w = lives_window(30, [(12, 6, "cam", "/cam", False), (21, 4, "worker", "/w", False),
+                          (22, 8, "worker", "/w", False), (40, 7, "other", None, False)])  # fmt: skip
+    marks = view.restart_marks(state, w)
+    assert marks == {12: (2, 18.0, False)}
+    assert view.restart_text(marks[12]) == "restarted 2x, 18 s ago"
+    assert view.restart_text((1, 3.4, True)) == "restarted 1+x, 3 s ago"
+
+
+def test_a_process_whose_life_the_state_does_not_hold_yet_is_judged_from_the_window():
+    state = {"lives": [life(10, 1, "cam", ["/cam"], 1, 5)]}
+    assert view.restart_marks(state, lives_window(8, [(11, 2, "cam", "/cam", False)])) == {
+        11: (1, 0.0, False)
+    }
+    # Without its node yet, it is not the same program.
+    assert view.restart_marks(state, lives_window(8, [(11, 2, "cam", None, False)])) == {}
+    assert view.restart_marks(None, lives_window(8, [(11, 2, "cam", None, False)])) == {}

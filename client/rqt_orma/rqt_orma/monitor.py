@@ -73,12 +73,14 @@ def process_of(entity_id):
     return "p:" + ":".join(entity_id.split(":")[1:3])
 
 
-def process_cells(p):
+def process_cells(p, mark=None):
     comm = (
         f"{p['comm']} ({p['pid']})"
         if "ns_pid" not in p
         else f"{p['comm']} ({p['pid']}/{p['ns_pid']})"
     )
+    if mark:
+        comm += f", {view.restart_text(mark)}"
     flags = [f for f in ("exited", "cold") if p[f]]
     kind = ", ".join(([p["method"]] if p["method"] else []) + flags) or "-"
     rss = size(p["rss_bytes"]) if p["pss_bytes"] is None else f"{size(p['pss_bytes'])} PSS"
@@ -420,6 +422,8 @@ class MonitorView(QTabWidget):
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self, self.clear_selection)
         self.tree.header().sectionClicked.connect(lambda _: self.clear_selection())
         self.selection = None
+        self.state = None  # the last `state`: its lives mark restarted processes
+        self.marks = {}
         self.collapsed = set()
         self._items = {}
         self._last = None
@@ -447,6 +451,7 @@ class MonitorView(QTabWidget):
         if raw is not self._last:
             self.since.add(raw)
         self._last = raw
+        self.marks = view.restart_marks(self.state, raw)
         w = view.visible(raw, self.selection, self.infra.isChecked())
         current = self.currentWidget()
         for tab, fill in self._fills.items():
@@ -634,7 +639,8 @@ class MonitorView(QTabWidget):
             return item
 
         for p in w["processes"]:
-            add(p["id"], None, process_cells(p), "info" if p["exited"] else None)
+            mark = self.marks.get(p["pid"])
+            add(p["id"], None, process_cells(p, mark), "info" if p["exited"] or mark else None)
         for n in w["nodes"]:
             add(n["id"], process_of(n["id"]), node_cells(n))
         labels = view.callback_labels(w)

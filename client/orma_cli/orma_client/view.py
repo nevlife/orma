@@ -20,6 +20,93 @@ def pid_of(entity_id):
     return int(entity_id.split(":")[1])
 
 
+def process_key(process_id):
+    """`(pid, start)` of `p:<pid>:<start>`: a pid used again is another process."""
+    _, pid, start = process_id.split(":")[:3]
+    return int(pid), int(start)
+
+
+class Lineages:
+    """Which processes are one program restarted (design 20.17.5, 20.17.11): the one rule of the
+    report and the live views. Processes of one `comm` and the same node names, or of one `comm`
+    and no node, are one program when their lives follow one another; if two of them ever live
+    at once, none of that group is merged. Times are any one clock: window indices in the
+    report, `t_mono_ns` in the live views."""
+
+    def __init__(self):
+        self.instances = {}  # (pid, start) -> [comm, node names, first, last alive]
+        self.key = {}  # (pid, start) -> the key its entities go under
+        self.members = {}  # merged key -> [(first, last, (pid, start))] in order
+
+    def add(self, k, comm, nodes, first, last=None):
+        """Process `k` seen at `first` with these node names, alive at `last` if given."""
+        row = self.instances.setdefault(k, [comm, set(), first, first])
+        row[1] |= set(nodes)
+        if last is not None:
+            row[3] = max(row[3], last)
+
+    def add_window(self, t, w):
+        """The processes of window `w` at time `t`."""
+        names = {}
+        for n in w["nodes"]:
+            names.setdefault(n["pid"], set()).add(n["fqn"])
+        for p in w["processes"]:
+            alive = None if p.get("exited") else t
+            self.add(process_key(p["id"]), p["comm"], names.get(p["pid"], ()), t, alive)
+
+    def settle(self):
+        groups = {}
+        for k, (comm, nodes, first, last) in self.instances.items():
+            groups.setdefault((comm, frozenset(nodes)), []).append((first, last, k))
+        for n, members in enumerate(groups.values()):
+            members.sort()
+            alone = all(a[1] < b[0] for a, b in zip(members, members[1:]))
+            merged = alone and len(members) > 1
+            if merged:
+                self.members[f"L{n}"] = members
+            for _, _, k in members:
+                self.key[k] = f"L{n}" if merged else f"{k[0]}.{k[1]}"
+
+    def restarts(self):
+        """Per merged key, its processes in order: pid, first and last alive time."""
+        return {
+            key: [[k[0], first, last] for first, last, k in m] for key, m in self.members.items()
+        }
+
+
+def restart_marks(state, w):
+    """Per pid of `w`'s live processes that took the place of ended ones this session (design
+    20.17.11): how many it replaced, seconds since it first showed, and whether the state left out
+    ended lives so the count can be short."""
+    lineages = Lineages()
+    now = w["t_mono_ns"]
+    for life in (state or {}).get("lives", []):
+        last = life["last_t_mono_ns"] if life["ended"] else now
+        lineages.add(
+            process_key(life["id"]), life["comm"], life["nodes"], life["first_t_mono_ns"], last
+        )
+    lineages.add_window(now, w)
+    lineages.settle()
+    dropped = bool((state or {}).get("lives_dropped"))
+    marks = {}
+    for p in w["processes"]:
+        key = lineages.key.get(process_key(p["id"]))
+        members = lineages.members.get(key)
+        if p.get("exited") or not members:
+            continue
+        first = lineages.instances[process_key(p["id"])][2]
+        before = sum(1 for f, _, _ in members if f < first)
+        if before:
+            marks[p["pid"]] = (before, (now - first) / 1e9, dropped)
+    return marks
+
+
+def restart_text(mark):
+    """`restarted 2x, 14 s ago`; `+` when ended lives were dropped from the count."""
+    count, since, dropped = mark
+    return f"restarted {count}{'+' if dropped else ''}x, {since:.0f} s ago"
+
+
 def handle_of(callback_id):
     return callback_id.split(":")[4]
 

@@ -112,13 +112,27 @@ def node_rss(w, n):
     return size(p["rss_bytes"]) + (" (shared)" if len(p["nodes"]) > 1 else "")
 
 
-def print_nodes(w):
+def restarted_cell(marks, pid):
+    mark = marks.get(pid)
+    return view.restart_text(mark).removeprefix("restarted ") if mark else "-"
+
+
+def print_restarts(w, marks):
+    """The observed processes that took the place of ended ones (design 20.17.11)."""
+    for p in w["processes"]:
+        if p["pid"] in marks:
+            nodes = " ".join(n["fqn"] for n in w["nodes"] if n["pid"] == p["pid"])
+            print(f"{p['comm']} ({p['pid']}) {nodes} {view.restart_text(marks[p['pid']])}")
+
+
+def print_nodes(w, marks=None):
+    marks = marks or {}
     table(
         "nodes",
-        ["node", "pid", "cpu%", "source", "busy%", "cb Hz", "rss"],
+        ["node", "pid", "cpu%", "source", "busy%", "cb Hz", "rss", "restarted"],
         [
             [n["fqn"], n["pid"], num(n["cpu_pct"]), n["cpu_source"], num(n["busy_pct"])]
-            + [num(n["cb_hz"]), node_rss(w, n)]
+            + [num(n["cb_hz"]), node_rss(w, n), restarted_cell(marks, n["pid"])]
             for n in w["nodes"]
         ],
     )
@@ -634,7 +648,12 @@ def cmd_top(args):
                     print(json.dumps(next_window(c), separators=(",", ":")), flush=True)
             except KeyboardInterrupt:
                 return 0
-        return watch(c, print_host)
+
+        def show(w):
+            print_host(w)
+            print_restarts(w, view.restart_marks(c.state, w))
+
+        return watch(c, show)
 
 
 def cmd_node_list(args):
@@ -654,10 +673,13 @@ def cmd_node_info(args):
     if not shown["nodes"]:
         raise OrmaError(f"{args.node}: not an observed node")
     labels = view.callback_labels(w)
+    marks = view.restart_marks(c.state, w)
     for n in shown["nodes"]:
         p = next((p for p in w["processes"] if p["pid"] == n["pid"]), None)
         print(n["fqn"])
         print(f"  pid {n['pid']} ({p['comm'] if p else '-'}), rss {node_rss(w, n)}")
+        if n["pid"] in marks:
+            print(f"  {view.restart_text(marks[n['pid']])}")
         for kind, field in (("publishers", "publishers"), ("subscriptions", "subscribers")):
             topics = sorted(t["name"] for t in shown["topics"] if n["id"] in t[field])
             print(f"  {kind}: {len(topics)}")
@@ -675,10 +697,11 @@ def cmd_node_cpu(args):
         select(c, args, node=args.nodes and exact(args.nodes))
 
         def show(w):
+            marks = view.restart_marks(c.state, w)
             w = view.visible(w, None)
             if args.nodes:
                 w = dict(w, nodes=[n for n in w["nodes"] if n["fqn"] in args.nodes])
-            print_nodes(w)
+            print_nodes(w, marks)
 
         return watch(c, show)
 

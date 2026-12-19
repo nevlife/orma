@@ -64,8 +64,9 @@ def test_initial_state(gui, fake):
     lines = []
     for i in range(tree.topLevelItemCount()):
         lines += tree_texts(tree.topLevelItem(i))
+    # The golden state's lives: camera_node took the place of an ended one (design 20.17.11).
     assert lines == [
-        "camera_node (4021)",
+        "camera_node (4021), restarted 1x, 30 s ago",
         "  /camera/driver",
         "    sub(/scan)",
         "  unlinked",

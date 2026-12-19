@@ -23,49 +23,6 @@ BURST = 1.5  # a subscriber taking this many times the published rate takes a ba
 NONE, NORMAL, FEWER, BEHIND, BURSTING, DROPPED = -1, 0, 1, 2, 3, 4
 
 
-class Lineages:
-    """Which processes of a recording are one program restarted (design 20.17.5). A process is
-    `pid` and its start: a pid used again is another process. Processes of one `comm` and the
-    same node names, or of one `comm` and no node, are one program when their lives follow one
-    another; if two of them ever live at once, none of that group is merged."""
-
-    def __init__(self):
-        self.instances = {}  # (pid, start) -> [comm, node names, first window, last alive window]
-        self.key = {}  # (pid, start) -> the key its entities go under
-
-    def add(self, i, w):
-        names = {}
-        for n in w["nodes"]:
-            m = START.match(n["id"])
-            if m:
-                names.setdefault((int(m.group(2)), int(m.group(3))), set()).add(n["fqn"])
-        for p in w["processes"]:
-            k = (p["pid"], int(p["id"].split(":")[2]))
-            row = self.instances.setdefault(k, [p["comm"], set(), i, i])
-            row[1] |= names.get(k, set())
-            if not p.get("exited"):
-                row[3] = i
-
-    def settle(self):
-        groups = {}
-        for k, (comm, nodes, first, last) in self.instances.items():
-            groups.setdefault((comm, frozenset(nodes)), []).append((first, last, k))
-        for n, members in enumerate(groups.values()):
-            members.sort()
-            alone = all(a[1] < b[0] for a, b in zip(members, members[1:]))
-            for _, _, k in members:
-                self.key[k] = f"L{n}" if alone and len(members) > 1 else f"{k[0]}.{k[1]}"
-
-    def restarts(self):
-        """Per merged key, its processes in order: pid, first and last alive window."""
-        out = {}
-        for k, key in self.key.items():
-            if key.startswith("L"):
-                _, _, first, last = self.instances[k]
-                out.setdefault(key, []).append([k[0], first, last])
-        return {key: sorted(v, key=lambda x: x[1]) for key, v in out.items()}
-
-
 def key_of(entity):
     """The process key in an id `canon` made."""
     return entity.split(":")[1]
@@ -103,7 +60,7 @@ class Recording:
     """Per window, the values the page draws, and the names and links between entities."""
 
     def __init__(self, lineages=None):
-        self.lineages = lineages or Lineages()
+        self.lineages = lineages or view.Lineages()
         self.pids = {}  # process key -> its pids in order
         self.t0 = None
         self.t = []
@@ -407,11 +364,11 @@ def verdicts(published, received, lost, usual):
 
 def build(directory):
     path = os.path.join(directory, "windows.jsonl")
-    lineages = Lineages()
+    lineages = view.Lineages()
     lines = windows(path)
     next(lines, None)  # the first window holds what piled up before the recording
     for i, w in enumerate(lines):
-        lineages.add(i, w)
+        lineages.add_window(i, w)
     lineages.settle()
     rec = Recording(lineages)
     lines = windows(path)
