@@ -139,8 +139,11 @@ impl Session {
         let pid = head.pid;
         self.tids.entry(pid).or_default().insert(head.tid);
         // The bandwidth probe's size falls inside Fast DDS's write, and the rmw call ends after
-        // both.
-        if head.event != ORMA_EV_DDS_SERIALIZED_SIZE && head.event != ORMA_EV_RMW_CALL {
+        // both; a publisher's first publish names its topic just before its own record.
+        if !matches!(
+            head.event,
+            ORMA_EV_DDS_SERIALIZED_SIZE | ORMA_EV_RMW_CALL | ORMA_EV_RMW_PUBLISHER_TOPIC
+        ) {
             self.adjacent(pid, head.tid, head.event);
         }
         self.rmw_count(pid, head.event, &r);
@@ -1032,6 +1035,23 @@ mod tests {
         observe(&mut s, 20, ORMA_EV_DDS_WRITE, 5, &write);
         assert_eq!(s.dds[&10], (2, 1));
         assert_eq!(s.dds[&20], (2, 1));
+    }
+
+    #[test]
+    fn a_publishers_first_publish_pairs_across_its_topic_record() {
+        let mut s = session();
+        let topic = orma_ev_rmw_topic::default();
+        let write = orma_ev_dds_write::default();
+        observe(&mut s, 10, ORMA_EV_DDS_WRITE, 1, &write);
+        let head = Head {
+            pid: 10,
+            tid: 11,
+            event: ORMA_EV_RMW_PUBLISHER_TOPIC,
+        };
+        s.observe(head, &record(head.event, 2, &topic, "/t"));
+        let publish = orma_ev_rmw_publish_ret::default();
+        observe(&mut s, 10, ORMA_EV_RMW_PUBLISH_RET, 2, &publish);
+        assert_eq!(s.dds[&10], (1, 1));
     }
 
     #[test]
