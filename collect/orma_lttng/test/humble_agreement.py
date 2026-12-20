@@ -69,8 +69,10 @@ def main():
 
     run = json.loads((tmp / "t/run.json").read_text())
     pids, window = set(run["pids"]), tuple(run["window"])
-    a = session.preload_counts(Path(pre["dir"]), pids, window)
-    b = session.lttng_counts(tmp / "t/ctf", pids, window)
+    a = session.preload_events(Path(pre["dir"]), pids)
+    b = session.lttng_events(tmp / "t/ctf", pids)
+    window = session.quiet(window, a, b)
+    a, b = session.in_window(a, window), session.in_window(b, window)
     session.print_counts(a, b)
     ros2 = Counter()
     out = subprocess.run(

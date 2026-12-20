@@ -85,6 +85,10 @@ if(BUILD_TESTING)
       $<TARGET_FILE:lttng_caller>
     GENERATE_RESULT_FOR_RETURN_CODE_ZERO
     TIMEOUT 300)
+  ament_add_test(lttng_quiet_window
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/test/quiet_window.py
+    GENERATE_RESULT_FOR_RETURN_CODE_ZERO
+    TIMEOUT 30)
 
   # The real flux: a workspace with flux_ffi (trace contract 2).
   if(flux_ffi_FOUND)

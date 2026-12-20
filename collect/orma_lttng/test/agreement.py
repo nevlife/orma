@@ -44,8 +44,10 @@ def main():
     client.close()
     collectd.stop()
 
-    a = session.preload_counts(Path(pre["dir"]), pids, window)
-    b = session.lttng_counts(Path(ltt["dir"]) / "ctf", pids, window)
+    a = session.preload_events(Path(pre["dir"]), pids)
+    b = session.lttng_events(Path(ltt["dir"]) / "ctf", pids)
+    window = session.quiet(window, a, b)
+    a, b = session.in_window(a, window), session.in_window(b, window)
     session.print_counts(a, b)
     for name, table in shown.items():
         t = table["totals"]

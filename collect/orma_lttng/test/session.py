@@ -3,6 +3,7 @@ uses nor starts the user's daemon), babeltrace's events, the flux caller, and th
 workload with its counts. Homes sit under /tmp because the daemon's unix socket paths must fit in
 108 bytes."""
 
+import itertools
 import os
 import re
 import shutil
@@ -196,35 +197,52 @@ def names():
     return out
 
 
-def preload_counts(rec, pids, window):
-    """Events per LTTng name in a recording's event files, of `pids` and in `window`."""
-    by_id, counts = names(), Counter()
+def preload_events(rec, pids):
+    """(time, LTTng name) of each event of `pids` in a recording's event files."""
+    by_id, out = names(), []
     for f in sorted((rec / "events").glob("*.ormaev")):
         data = f.read_bytes()
         at = 16
         while at < len(data):
             pid, _, event, length, _, t = struct.unpack_from("<IIHHIQ", data, at)
-            if pid in pids and window[0] <= t < window[1]:
-                counts[by_id[event]] += 1
+            if pid in pids:
+                out.append((t, by_id[event]))
             at += 8 + length
-    return counts
+    return out
 
 
-def lttng_counts(ctf, pids, window):
-    """orma and flux events per name in CTF, of `pids` and in `window`."""
+def lttng_events(ctf, pids):
+    """(time, name) of each orma and flux event of `pids` in CTF."""
     run = subprocess.run(
         ["babeltrace", "--clock-cycles", "--no-delta", "-n", "payload,context", str(ctf)],
         capture_output=True,
         text=True,
         check=True,
     )
-    counts = Counter()
+    out = []
     for line in run.stdout.splitlines():
         m = re.match(r"\[(\d+)\] \S+ ((?:orma|flux):\w+): .*vpid = (\d+)", line)
-        if m and int(m[3]) in pids and window[0] <= int(m[1]) < window[1]:
-            if m[2] != "orma:missing":
-                counts[m[2]] += 1
-    return counts
+        if m and int(m[3]) in pids and m[2] != "orma:missing":
+            out.append((int(m[1]), m[2]))
+    return out
+
+
+def quiet(window, *methods, span=10_000_000):
+    """`window` with each edge moved to the middle of the widest gap between the events of all
+    `methods` within `span` ns of it. The methods stamp one call microseconds apart, so an edge at
+    an arbitrary instant can take it into one method's count and not another's."""
+
+    def edge(t):
+        near = sorted(e[0] for events in methods for e in events if abs(e[0] - t) < span)
+        a, b = max(itertools.pairwise([t - span, *near, t + span]), key=lambda g: g[1] - g[0])
+        return (a + b) // 2
+
+    return edge(window[0]), edge(window[1])
+
+
+def in_window(events, window):
+    """Events per name in `window`."""
+    return Counter(name for t, name in events if window[0] <= t < window[1])
 
 
 def print_counts(a, b):

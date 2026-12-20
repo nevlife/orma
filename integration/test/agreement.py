@@ -155,12 +155,14 @@ def main():
                     p.kill()
             collectd.stop()
 
-    pset, window = set(pids.values()), (t0, t1)
-    counts = {
-        "uprobe": session.preload_counts(Path(rec["uprobe"]["dir"]), pset, window),
-        "preload": session.preload_counts(Path(rec["preload"]["dir"]), pset, window),
-        "lttng": session.lttng_counts(Path(rec["lttng"]["dir"]) / "ctf", pset, window),
+    pset = set(pids.values())
+    events = {
+        "uprobe": session.preload_events(Path(rec["uprobe"]["dir"]), pset),
+        "preload": session.preload_events(Path(rec["preload"]["dir"]), pset),
+        "lttng": session.lttng_events(Path(rec["lttng"]["dir"]) / "ctf", pset),
     }
+    window = session.quiet((t0, t1), *events.values())
+    counts = {m: session.in_window(e, window) for m, e in events.items()}
     ros2 = ros2_counts(Path(rec["lttng"]["dir"]) / "ctf", pset, window)
     print("node said:", said)
     print(f"window {(t1 - t0) / 1e9:.1f} s")
