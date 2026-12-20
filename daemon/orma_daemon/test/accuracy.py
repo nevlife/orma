@@ -285,11 +285,11 @@ class Ormad:
         raise RuntimeError("ormad did not start: " + Path(log).read_text()[-2000:])
 
     def stop(self):
+        # sudo ends only once ormad has, which took 3 min after this test on an RT kernel. Killing
+        # sudo left ormad exiting, and meanwhile the next test's ormad took about 1 s an attach
+        # instead of 4 ms: its rmw and dds sets came after that test's window.
         subprocess.run(SUDO + ["kill", "-INT", str(self.p.pid)], check=False)
-        try:
-            self.p.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            subprocess.run(SUDO + ["kill", "-KILL", str(self.p.pid)], check=False)
+        self.p.wait(timeout=600)
 
 
 class Proc:
