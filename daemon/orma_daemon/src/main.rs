@@ -6,12 +6,14 @@ use std::{
     },
     path::{Path, PathBuf},
     process::ExitCode,
+    thread,
+    time::{Duration, Instant},
 };
 
 use ormad::{
     daemon::Daemon,
     probes::{Kernel, Result},
-    text,
+    procs, text,
 };
 
 // --socket and --group let tests serve beside an installed ormad, on hosts without the group.
@@ -101,8 +103,32 @@ fn listen(socket: &Path, group: &str) -> Result<UnixListener> {
     Ok(l)
 }
 
+/// Waits while another ormad exits: until it has detached its uprobes, each attach of this one
+/// took about 1 s instead of 4 ms on an RT kernel (2026-12-20), so the probes came after the
+/// windows that needed them. Past 10 min it starts anyway.
+fn wait_for_exiting_ormads() {
+    let deadline = Instant::now() + Duration::from_secs(600);
+    let mut said = false;
+    loop {
+        let others = procs::exiting_ormads(std::process::id());
+        if others.is_empty() {
+            return;
+        }
+        if Instant::now() >= deadline {
+            eprintln!("ormad: starting while ormad {others:?} still exits: probes attach slowly");
+            return;
+        }
+        if !said {
+            eprintln!("ormad: waiting for ormad {others:?} to exit");
+            said = true;
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
+}
+
 fn run() -> Result<bool> {
     let mode = parse()?;
+    wait_for_exiting_ormads();
     let k = Kernel::load()?;
     if let Err(why) = &k.sched_tp.layout {
         eprintln!("ormad: the scheduler probes stay off: {why}");

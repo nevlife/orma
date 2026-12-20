@@ -58,6 +58,29 @@ pub fn starttime(pid: u32) -> Option<u64> {
         .ok()
 }
 
+/// The other ormads still exiting: `PF_EXITING` in their `/proc/<pid>/stat` flags, and not a
+/// lone zombie, which has nothing left to detach.
+pub fn exiting_ormads(own: u32) -> Vec<u32> {
+    pids()
+        .into_iter()
+        .filter(|&p| p != own && comm(p) == "ormad")
+        .filter(|&p| {
+            fs::read_to_string(format!("/proc/{p}/stat"))
+                .is_ok_and(|stat| exiting(&stat, threads(p).len()))
+        })
+        .collect()
+}
+
+fn exiting(stat: &str, threads: usize) -> bool {
+    const PF_EXITING: u64 = 0x4;
+    let Some((_, rest)) = stat.rsplit_once(')') else {
+        return false;
+    };
+    let f: Vec<&str> = rest.split_whitespace().collect();
+    let flags: u64 = f.get(6).and_then(|v| v.parse().ok()).unwrap_or(0);
+    flags & PF_EXITING != 0 && !(f.first() == Some(&"Z") && threads <= 1)
+}
+
 pub fn threads(pid: u32) -> Vec<u32> {
     fs::read_dir(format!("/proc/{pid}/task"))
         .into_iter()
@@ -145,6 +168,17 @@ pub fn root(pid: u32) -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ormad_exits_until_only_its_zombie_leader_is_left() {
+        // Flags read on Thor: a sleeping process, and a leader that had exited with a thread left.
+        let stat = |state: &str, flags: u64| format!("7 (ormad) {state} 1 7 7 0 -1 {flags} 0 0");
+        assert!(!exiting(&stat("S", 0x40_0000), 5));
+        assert!(exiting(&stat("Z", 0x40_800c), 2));
+        assert!(exiting(&stat("D", 0x40_800c), 1));
+        assert!(!exiting(&stat("Z", 0x40_800c), 1));
+        assert!(!exiting("7 (ormad", 2));
+    }
 
     #[test]
     fn this_process_has_a_starttime_and_threads() {
