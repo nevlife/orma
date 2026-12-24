@@ -112,7 +112,7 @@
 - `lttng`: `lttng` 도구가 `PATH`에 있는지. `unknown`이면 `lttng` 방식을 쓸 수 없다.
 - `missing <point>`: uprobe를 부착하지 못한 수집 지점과 이유. 라이브러리가 그 함수를 export하지 않는 경우가 대부분이다. Jazzy와 Lyrical에서 uprobe의 `rclcpp_callback_register`(gate)는 항상 `unknown`이다. `--loss`를 켠 uprobe 방식의 Cyclone DDS 프로세스에는 `cyclone_writer_seq`가 나온다(uprobe는 Cyclone DDS의 writer 번호를 읽지 못한다).
 - `tracepoint layout`: `sched_switch`, `sched_wakeup`의 필드 위치가 ormad를 빌드한 값과 같은지. `fail`이면 sched probe가 부착되지 않는다.
-- `futex tracepoint layout`: `sys_enter_futex`, `sys_exit_futex`와 `futex_waitv` 쌍의 필드 위치. `fail`이면 futex 대기를 수집하지 않는다. Linux 5.16 미만 커널은 `futex_waitv`가 없어 `fail`이다.
+- `futex tracepoint layout`: `sys_enter_futex`, `sys_exit_futex`와 `futex_waitv` 쌍의 필드 위치. `fail`이면 futex 대기를 수집하지 않는다. Linux 5.16 미만 커널은 `futex_waitv`가 없어 `fail`이다. syscall tracepoint 없이(`CONFIG_FTRACE_SYSCALLS` 없음) 빌드한 커널도 `fail`이다.
 - `distro pid N`
   - `fail`: publish ABI를 잘못 판정했다.
   - `unknown`(no publish after a publisher init): ormad가 그 프로세스보다 늦게 시작되어 비교할 init이 없다.

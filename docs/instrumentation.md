@@ -703,10 +703,13 @@ DDS write 함수의 entry와 return을 수집한다. 호출 하나가 레코드 
 | DDS | 함수 |
 | --- | --- |
 | Cyclone DDS(`libddsc.so`) | `dds_write`, `dds_write_ts`, `dds_writecdr`, `dds_forwardcdr` |
-| Fast DDS(`libfastrtps.so` 2.x, `libfastdds.so` 3.x) | `DataWriter::write` overload |
+| Fast DDS(`libfastrtps.so` 2.x, `libfastdds.so` 3.x) | `DataWriter::write`, `DataWriter::write_w_timestamp` overload |
 
 수집하는 것(`dds_write`): writer, 호출 시간
 
+- Jazzy의 rmw_fastrtps(Fast DDS 2.14)는 토픽 발행(`rmw_publish`, `rmw_publish_serialized_message`, `rmw_publish_loaned_message`)에 `write_w_timestamp(void*, const InstanceHandle_t&, const fastrtps::Time_t&)`를 부른다. 서비스의 request와 response에는 `write(void*, WriteParams&)`를 부른다
+- `uprobe`는 두 함수의 mangled 이름 앞부분으로 2.x와 3.x의 overload에 모두 부착한다. `preload`와 `lttng`은 mangled 이름 전체로 가로챈다. `write`는 2.x의 `(void*)`, `(void*, WriteParams&)`와 3.x의 `(const void*)`, `(const void*, WriteParams&)`, `write_w_timestamp`는 2.x의 두 overload다
+- Fast DDS 3.x의 `write_w_timestamp`는 `preload`와 `lttng`이 가로채지 않는다. 그 심볼 이름을 확인하지 않았다. Lyrical의 rmw_fastrtps가 발행에 어느 함수를 부르는지도 확인하지 않았다
 - orma-collectd는 write를 같은 스레드에서 진행 중인 `rcl_publish`와 짝지어 토픽을 연결한다. 짝이 없는 write는 버린다
 - 구간 두 개를 산출한다(6절): 발행에서 DDS write 시작까지, DDS write 호출에 걸린 시간
 
@@ -717,6 +720,7 @@ DDS write 함수의 entry와 return을 수집한다. 호출 하나가 레코드 
 - 대상: 대기 command(`FUTEX_WAIT`, `FUTEX_WAIT_BITSET`, `FUTEX_LOCK_PI`, `FUTEX_LOCK_PI2`, `FUTEX_WAIT_REQUEUE_PI`)와 `futex_waitv`
 - 수집하는 것(`futex_wait`, return 시): 주소, 대기 시간, command, 반환값
 - 콜백 안 대기: 콜백 시작 전에 시작한 대기는 콜백 시작부터 센다
+- 커널이 `syscalls:sys_enter_futex`/`sys_exit_futex` tracepoint를 내야 한다(`CONFIG_FTRACE_SYSCALLS`). 이것 없이 빌드한 커널(Jetson의 6.8.12-rt-tegra 등)에서는 ormad가 futex 묶음을 부착하지 않고 `probes_missing`에 남기며, `orma check`의 `futex tracepoint layout`이 `fail`이다
 - `futex_waitv` tracepoint는 Linux 5.16부터 있다. 그보다 오래된 커널(Jetson L4T R36의 5.15 등)에서는 ormad가 futex 묶음 전체를 부착하지 않고 `probes_missing`에 남기며, `orma check`의 `futex tracepoint layout`이 `fail`이다. flux는 5.16 이상에서만 돈다. 그래서 그런 커널에서 빠지는 대기는 ROS 프로세스의 `futex` 대기다
 
 ### 5.5 rmw 호출
@@ -866,7 +870,7 @@ ROS 토픽과 flux 채널을 같은 구간으로 잰다.
 | flux 이벤트 | O | O | O |
 | span | O | O | O |
 | CUDA driver 호출(opt-in) | O | O | O |
-| DDS write(opt-in) | O | O | O |
+| DDS write(opt-in) | O | O(Fast DDS 3.x의 `write_w_timestamp` 제외, 5.3) | O(같음) |
 | rmw 호출(opt-in) | O | O | O |
 | DDS 수신 손실(opt-in, 5.6) | O(생성을 본 reader만. Cyclone DDS의 `seq_lost`는 없다) | O | O |
 | futex 대기(opt-in) | ormad | ormad | ormad |

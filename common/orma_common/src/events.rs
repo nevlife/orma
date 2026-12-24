@@ -63,7 +63,7 @@ pub const ORMA_EV_RCLCPP_EXECUTOR_ADD_GROUP: u16 = 81;
 /// processes ormad attached to after their entities were made (design 2.1.4).
 pub const ORMA_EV_RCLCPP_CALLBACK_OWNER: u16 = 82;
 /// The DDS write call under `rmw_publish`: Cyclone DDS `dds_write`, `dds_writecdr`, Fast DDS
-/// `DataWriter::write` (design 20.2). Written when the call returns.
+/// `DataWriter::write`, `write_w_timestamp` (design 20.2). Written when the call returns.
 pub const ORMA_EV_DDS_WRITE: u16 = 83;
 /// The `rcl_executor` core claimed a ready item (`rcl_executor_trace_item_claimed`, uprobe only;
 /// docs/instrumentation.md 2.12).

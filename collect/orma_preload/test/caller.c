@@ -706,6 +706,7 @@ static void check_cuda(const char * stub)
 
 typedef uintptr_t (*write1)(uintptr_t, uintptr_t);
 typedef uintptr_t (*write2)(uintptr_t, uintptr_t, uintptr_t);
+typedef uintptr_t (*write_ts_fn)(uintptr_t, uintptr_t, uintptr_t, uintptr_t);
 
 static void check_dds(const char * stub)
 {
@@ -728,6 +729,17 @@ static void check_dds(const char * stub)
     RTLD_DEFAULT, "_ZN8eprosima7fastdds3dds10DataWriter5writeEPKvRNS0_4rtps11WriteParamsE");
   CHECK(ours((void *)fast2, NULL) && ours((void *)fast2p, NULL));
   CHECK(ours((void *)fast3, NULL) && ours((void *)fast3p, NULL));
+  // Fast DDS 2's write_w_timestamp with fastrtps::Time_t (rmw_publish's) and rtps::Time_t.
+  const char * ts_names[2] = {
+    "_ZN8eprosima7fastdds3dds10DataWriter17write_w_timestampEPvRKNS_8fastrtps4rtps16"
+    "InstanceHandle_tERKNS4_6Time_tE",
+    "_ZN8eprosima7fastdds3dds10DataWriter17write_w_timestampEPvRKNS_8fastrtps4rtps16"
+    "InstanceHandle_tERKNS5_6Time_tE"};
+  write_ts_fn fast2ts[2];
+  for (int i = 0; i < 2; i++) {
+    fast2ts[i] = (write_ts_fn)dlsym(RTLD_DEFAULT, ts_names[i]);
+    CHECK(ours((void *)fast2ts[i], NULL));
+  }
 
   int32_t (*write_ts)(int32_t, const void *, int64_t) =
     (int32_t(*)(int32_t, const void *, int64_t))dlsym(RTLD_DEFAULT, "dds_write_ts");
@@ -742,12 +754,15 @@ static void check_dds(const char * stub)
     CHECK(fast2(0xBEEF, 0) == 1 && fast2p(0xBEEF, 0, 0) == 1);
     CHECK(fast3(0xBEEF, 0) == 0 && fast3p(0xBEEF, 0, 0) == 0);
     CHECK(strstr(stub_last(), "EPKvRNS0_4rtps11WriteParamsE") != NULL);
-    CHECK(count_records(ORMA_EV_DDS_WRITE) == (on ? 8u : 0u));
+    for (int i = 0; i < 2; i++) {
+      CHECK(fast2ts[i](0xBEEF, 0, 0, 0) == 0 && strcmp(stub_last(), ts_names[i]) == 0);
+    }
+    CHECK(count_records(ORMA_EV_DDS_WRITE) == (on ? 10u : 0u));
   }
   __atomic_store_n(&header->options, 0, __ATOMIC_RELAXED);
   const orma_thread_slot * s = slot_of((uint32_t)gettid());
   CHECK(records(s, ORMA_EV_DDS_WRITE, 0x1234) == 2 && records(s, ORMA_EV_DDS_WRITE, 0x1235) == 1);
-  CHECK(records(s, ORMA_EV_DDS_WRITE, 0xBEEF) == 4);
+  CHECK(records(s, ORMA_EV_DDS_WRITE, 0xBEEF) == 6);
 }
 
 // The rmw calls reach the real librmw_implementation.so (librcl's), which loads the rmw and

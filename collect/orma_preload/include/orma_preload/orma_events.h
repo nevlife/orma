@@ -108,7 +108,7 @@
 #define ORMA_EV_RCLCPP_CALLBACK_OWNER 82
 
 // The DDS write call under `rmw_publish`: Cyclone DDS `dds_write`, `dds_writecdr`, Fast DDS
-// `DataWriter::write` (design 20.2). Written when the call returns.
+// `DataWriter::write`, `write_w_timestamp` (design 20.2). Written when the call returns.
 #define ORMA_EV_DDS_WRITE 83
 
 // The `rcl_executor` core claimed a ready item (`rcl_executor_trace_item_claimed`, uprobe only;

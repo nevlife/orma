@@ -56,7 +56,7 @@ colcon build --symlink-install --packages-up-to orma_cli rqt_orma orma_daemon or
 | flux | `libflux_ffi.so`의 `flux_trace_*`(trace contract 3) | |
 | span | `liborma_span.so`의 `orma_span_begin`, `orma_span_end`(C, C++ `orma::Span`, Python `@span`) | |
 | CUDA | `libcuda.so`의 driver 함수: kernel과 graph launch, 동기와 비동기 copy, stream, context, event의 synchronize, 할당과 해제, pinned 메모리 할당과 등록. copy마다 메모리 종류(pageable, pinned, device). Jetson의 `nvidia/`, `tegra/` 아래 라이브러리 포함 | 선택 수집 |
-| DDS write | Cyclone DDS의 `dds_write`, `dds_write_ts`, `dds_writecdr`, `dds_forwardcdr`. Fast DDS의 `DataWriter::write`(`libfastrtps.so` 2.x, `libfastdds.so` 3.x) | 선택 수집 |
+| DDS write | Cyclone DDS의 `dds_write`, `dds_write_ts`, `dds_writecdr`, `dds_forwardcdr`. Fast DDS의 `DataWriter::write`, `DataWriter::write_w_timestamp`(`libfastrtps.so` 2.x, `libfastdds.so` 3.x) | 선택 수집. 3.x의 `write_w_timestamp`는 `uprobe` 방식만 |
 | QoS | `librmw_implementation.so`의 `rmw_publisher_get_actual_qos`, `rmw_subscription_get_actual_qos`. librcl이 endpoint를 만들 때 부른다 | 만드는 것을 본 endpoint |
 | rmw 호출 | `librmw_implementation.so`의 `rmw_publish`, `rmw_take_with_info`. rmw 종류와 관계없다 | 선택 수집 |
 | DDS 수신 손실 | Fast DDS 2.x(`libfastrtps.so`)와 3.x(`libfastdds.so`)의 `DataReaderImpl::update_sample_lost_status`, `DataReaderHistory::remove_change_sub`. reader와 history의 생성자로 구독에 붙인다. `libddsc.so` 0.10의 `nn_defrag_rsample`(proxy writer가 다 모은 샘플의 sequence number). `ddsi_new_reader`, `ddsi_new_proxy_writer`, `nn_defrag_new`로 토픽에 붙인다 | 선택 수집 |

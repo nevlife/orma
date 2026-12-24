@@ -208,9 +208,14 @@ const CYCLONE_WRITE: &[&str] = &[
     "dds_writecdr",
     "dds_forwardcdr",
 ];
-/// `DataWriter::write` overloads: `(void*)` and `(void*, WriteParams&)` in Fast DDS 2 (rmw calls
-/// the latter), `(const void*)` and its siblings in Fast DDS 3.
+/// `DataWriter::write` overloads: `(void*)` and `(void*, WriteParams&)` in Fast DDS 2 (rmw's
+/// requests and responses call the latter), `(const void*)` and its siblings in Fast DDS 3.
 const FASTDDS_WRITE: Sym = Sym::Prefix("_ZN8eprosima7fastdds3dds10DataWriter5writeE", true);
+/// `DataWriter::write_w_timestamp` overloads, which rmw's publish calls.
+const FASTDDS_WRITE_TS: Sym = Sym::Prefix(
+    "_ZN8eprosima7fastdds3dds10DataWriter17write_w_timestampE",
+    true,
+);
 
 /// The one-argument `DataReaderHistory::remove_change_sub` of Fast DDS 2 and 3 (design 20.15); the
 /// take path calls the two-argument one.
@@ -785,6 +790,15 @@ pub const PROGS: &[Prog] = &[
         point: "dds_write",
         ret: true,
         ..p("fastdds_write_ret", Lib::Fastrtps, Dds, FASTDDS_WRITE)
+    },
+    Prog {
+        point: "dds_write",
+        ..p("fastdds_write_ts", Lib::Fastrtps, Dds, FASTDDS_WRITE_TS)
+    },
+    Prog {
+        point: "dds_write",
+        ret: true,
+        ..p("fastdds_write_ts_ret", Lib::Fastrtps, Dds, FASTDDS_WRITE_TS)
     },
     // rmw publish and take calls, opt-in (design 20.13).
     Prog {

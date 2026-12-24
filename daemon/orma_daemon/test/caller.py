@@ -1,8 +1,9 @@
-"""Calls every ros_trace_* of a libtracetools.so (and librcl.so's rcl_wait, rcl_timer_fini) a
-known number of times with known arguments, for accuracy.py to count. Prints its pid, waits for
-"go", calls, prints the records it expects as JSON, and waits for a line before it exits.
+"""Calls every ros_trace_* of a libtracetools.so (and librcl.so's rcl_wait, rcl_timer_fini, and
+rmw_take_with_info of a stand-in librmw_implementation.so) a known number of times with known
+arguments, for accuracy.py to count. Prints its pid, waits for "go", calls, prints the records it
+expects as JSON, and waits for a line before it exits.
 
-    caller.py LIBTRACETOOLS LIBRCL
+    caller.py LIBTRACETOOLS LIBRCL LIBRMW_IMPLEMENTATION
 """
 
 import ctypes
@@ -14,6 +15,7 @@ import time
 
 lib = ctypes.CDLL(sys.argv[1])
 rcl = ctypes.CDLL(sys.argv[2])
+rmw = ctypes.CDLL(sys.argv[3])
 V = ctypes.c_void_p
 I64 = ctypes.c_int64
 B = ctypes.c_bool
@@ -79,8 +81,15 @@ call("rcl_subscription_init", V(0x40), V(0x20), V(SUB), S(b"/caller/sub"), SZ(10
 call("rclcpp_subscription_init", V(0x40), V(0x41))
 call("rclcpp_subscription_callback_added", V(0x41), V(0xA0))
 codes.add(0xA0)
-call("rmw_take", V(SUB), V(msg), I64(4242), B(True))
-call("rmw_take", V(SUB), V(msg), I64(0), B(False), n=3)
+# Every take is recorded at the return of rmw_take_with_info (design 20.16.6), not at
+# ros_trace_rmw_take. rmw_message_info_t opens with source_timestamp.
+info = (ctypes.c_int64 * 16)()
+for taken, source_timestamp, n in ((True, 4242, TIMES), (False, 0, 3)):
+    flag = B(taken)
+    info[0] = source_timestamp
+    for _ in range(n):
+        rmw.rmw_take_with_info(V(SUB), V(msg), ctypes.byref(flag), info, None)
+    expect["rmw_take"] = expect.get("rmw_take", 0) + n
 expect["rmw_subscription_topic"] = 1
 call("rcl_take", V(msg))
 call("rclcpp_take", V(msg))

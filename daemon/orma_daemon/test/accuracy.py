@@ -365,8 +365,10 @@ def private_tracetools(tmp):
 
 def ros_calls(sock, tmp, f):
     lib = private_tracetools(tmp)
+    rmw = Path(tempfile.mkdtemp(dir=tmp)) / "librmw_implementation.so"
+    subprocess.run(["cc", "-shared", "-fPIC", "-O0", "-o", rmw, HERE / "fake_rmw.c"], check=True)
     c = Conn(sock)
-    p = Proc([sys.executable, HERE / "caller.py", lib, OPT / "lib/librcl.so"])
+    p = Proc([sys.executable, HERE / "caller.py", lib, OPT / "lib/librcl.so", rmw])
     c.watch(p.pid)
     p.go()
     want = json.loads(p.line())
@@ -664,9 +666,19 @@ def node_env(rmw):
     return dict(os.environ, ROS_DOMAIN_ID=DOMAIN, RMW_IMPLEMENTATION=rmw)
 
 
+def publish_threads(recs):
+    """Records by thread, without rmw_publisher_topic: the return probe of a handle's first publish
+    writes it just before the rmw_publish_ret."""
+    by_tid = collections.defaultdict(list)
+    for r in recs:
+        if r.name != "rmw_publisher_topic":
+            by_tid[r.tid].append(r)
+    return by_tid
+
+
 def dds_checks(f, c, pid, prefix, said):
     """Each publish on the topic has its DDS write next to it on its thread (design 20.2): the
-    record after it, or with the tracepoint after the write the one before."""
+    write returns inside the publish call, so its record is the one before the rmw_publish_ret."""
     n = dict(zip(said[0::2], map(int, said[1::2])))
     recs = c.of(pid)
     topic_pub = {
@@ -674,17 +686,12 @@ def dds_checks(f, c, pid, prefix, said):
         for r in recs
         if r.name == "rcl_publisher_init" and r.strings[:1] == [prefix + "/out"]
     }
-    by_tid = collections.defaultdict(list)
-    for r in recs:
-        by_tid[r.tid].append(r)
     pairs = []
-    for rs in by_tid.values():
-        for i, r in enumerate(rs):
-            if r.name != "rmw_publish_ret" or r["rmw_publisher"] not in topic_pub:
-                continue
-            near = [x for x in rs[i + 1 : i + 2] + rs[max(i - 1, 0) : i] if x.name == "dds_write"]
-            if near:
-                pairs.append(near[0])
+    for rs in publish_threads(recs).values():
+        for a, b in zip(rs, rs[1:]):
+            if b.name == "rmw_publish_ret" and b["rmw_publisher"] in topic_pub:
+                if a.name == "dds_write":
+                    pairs.append(a)
     f.eq(len(pairs), n["published"], "a DDS write next to each publish")
     writers = {w["writer"] for w in pairs}
     f.check(len(writers) == 1 and 0 not in writers, f"one writer for the topic: {writers}")
@@ -709,9 +716,7 @@ def cpp_node(sock, tmp, f, rmw="rmw_cyclonedds_cpp", bandwidth=False, dds=False)
     out = node_checks(f, c, p.pid, said, prefix)
     if bandwidth:
         recs = c.of(p.pid)
-        by_tid = collections.defaultdict(list)
-        for r in recs:
-            by_tid[r.tid].append(r)
+        by_tid = publish_threads(recs)
         topic_pub = [
             r["rmw_handle"]
             for r in recs

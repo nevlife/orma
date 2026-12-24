@@ -164,3 +164,15 @@ pub fn fastdds_write(ctx: ProbeContext) -> u32 {
 pub fn fastdds_write_ret(ctx: RetProbeContext) -> u32 {
     write_ret(&ctx)
 }
+
+// eprosima::fastdds::dds::DataWriter::write_w_timestamp(this, data, handle, timestamp): rmw_publish
+// of rmw_fastrtps 8 (Jazzy) calls it, not write.
+#[uprobe]
+pub fn fastdds_write_ts(ctx: ProbeContext) -> u32 {
+    write_enter(ctx.arg::<u64>(0).unwrap_or(0))
+}
+
+#[uretprobe]
+pub fn fastdds_write_ts_ret(ctx: RetProbeContext) -> u32 {
+    write_ret(&ctx)
+}

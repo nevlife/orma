@@ -1,8 +1,10 @@
 // The DDS write under rmw_publish (design 20.2), timed while the header's options ask for it:
 // Cyclone DDS's C functions (rmw_cyclonedds calls dds_write, dds_write_ts and dds_forwardcdr), and
-// Fast DDS's DataWriter::write in the overloads rmw_fastrtps calls (with WriteParams) and the plain
-// ones, of Fast DDS 2 (void *) and 3 (const void *). Fast DDS returns bool in 2 and ReturnCode_t in
-// 3; the wrapper passes the return register through.
+// Fast DDS's DataWriter::write in the overloads rmw_fastrtps calls for requests and responses (with
+// WriteParams) and the plain ones, of Fast DDS 2 (void *) and 3 (const void *), and Fast DDS 2's
+// write_w_timestamp, which rmw_fastrtps 8 calls for every publish. Fast DDS 3's write_w_timestamp
+// is not here: its mangled name was not checked against a library. write returns bool in 2 and
+// ReturnCode_t in 3; the wrapper passes the return register through.
 #include "orma_preload/intercept.h"
 #include "orma_preload/orma_emit.h"
 
@@ -10,6 +12,9 @@
 
 #define DDS_RETCODE_ERROR (-1)
 #define FASTDDS2_FALSE 0
+// Fast DDS 2's ReturnCode_t (fastrtps/types/TypesBase.h) holds one uint32_t and declares no copy
+// constructor or destructor, so it comes back in the return register; RETCODE_ERROR is 1.
+#define FASTDDS2_RETCODE_ERROR 1
 #define FASTDDS3_RETCODE_ERROR 1
 
 typedef int32_t dds_return_t;
@@ -71,3 +76,17 @@ FASTDDS_POINT(
 FASTDDS_POINT(
   fastdds3_write_params, "_ZN8eprosima7fastdds3dds10DataWriter5writeEPKvRNS0_4rtps11WriteParamsE",
   FASTDDS3_RETCODE_ERROR, (uintptr_t self, uintptr_t data, uintptr_t params), (self, data, params))
+// (this, data, const InstanceHandle_t &, const Time_t &): rmw_publish calls the fastrtps::Time_t
+// one; the rtps::Time_t one returns RETCODE_UNSUPPORTED in 2.14.
+FASTDDS_POINT(
+  fastdds2_write_ts,
+  "_ZN8eprosima7fastdds3dds10DataWriter17write_w_timestampEPvRKNS_8fastrtps4rtps16InstanceHandle_tE"
+  "RKNS4_6Time_tE",
+  FASTDDS2_RETCODE_ERROR, (uintptr_t self, uintptr_t data, uintptr_t handle, uintptr_t timestamp),
+  (self, data, handle, timestamp))
+FASTDDS_POINT(
+  fastdds2_write_ts_rtps,
+  "_ZN8eprosima7fastdds3dds10DataWriter17write_w_timestampEPvRKNS_8fastrtps4rtps16InstanceHandle_tE"
+  "RKNS5_6Time_tE",
+  FASTDDS2_RETCODE_ERROR, (uintptr_t self, uintptr_t data, uintptr_t handle, uintptr_t timestamp),
+  (self, data, handle, timestamp))

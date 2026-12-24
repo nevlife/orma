@@ -1,8 +1,9 @@
 // Stands in for libddsc.so and libfastrtps.so / libfastdds.so: the write functions orma times,
 // each recording that it was reached and returning what the real one returns on success (Fast DDS
-// 2's DataWriter::write true, 3's RETCODE_OK), and both's reader constructors and loss calls
-// (design 20.15), and Cyclone's reader, proxy writer and defragmenter calls (20.15.4). And for
-// librmw_implementation.so's publish and take where the caller links no rmw (orma_lttng's test).
+// 2's DataWriter::write true, its write_w_timestamp and 3's write RETCODE_OK), and both's reader
+// constructors and loss calls (design 20.15), and Cyclone's reader, proxy writer and defragmenter
+// calls (20.15.4). And for librmw_implementation.so's publish and take where the caller links no
+// rmw (orma_lttng's test).
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -53,6 +54,25 @@ FASTDDS(fastdds3_write, "_ZN8eprosima7fastdds3dds10DataWriter5writeEPKv", 0)
 FASTDDS(
   fastdds3_write_params, "_ZN8eprosima7fastdds3dds10DataWriter5writeEPKvRNS0_4rtps11WriteParamsE",
   0)
+
+#define FASTDDS_TS(id, symbol)                                                              \
+  STUB uintptr_t id(                                                                        \
+    uintptr_t self, uintptr_t data, uintptr_t handle, uintptr_t timestamp) __asm__(symbol); \
+  uintptr_t id(uintptr_t self, uintptr_t data, uintptr_t handle, uintptr_t timestamp)       \
+  {                                                                                         \
+    (void)self, (void)data, (void)handle, (void)timestamp;                                  \
+    last = symbol;                                                                          \
+    return 0;                                                                               \
+  }
+
+FASTDDS_TS(
+  fastdds2_write_ts,
+  "_ZN8eprosima7fastdds3dds10DataWriter17write_w_timestampEPvRKNS_8fastrtps4rtps16InstanceHandle_tE"
+  "RKNS4_6Time_tE")
+FASTDDS_TS(
+  fastdds2_write_ts_rtps,
+  "_ZN8eprosima7fastdds3dds10DataWriter17write_w_timestampEPvRKNS_8fastrtps4rtps16InstanceHandle_tE"
+  "RKNS5_6Time_tE")
 
 STUB int32_t rmw_publish(const void * publisher, const void * ros_message, void * allocation)
 {
