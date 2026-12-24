@@ -517,6 +517,7 @@ chain을 잇는 방식은 둘이다.
 
 - chain의 토픽을 발행하는 프로세스가 모두 관측되어야 한다. 관측하지 않은 프로세스를 거치면 broken이 늘어난다.
 - 각 단계는 첫 토픽부터 그 토픽의 발행까지다. 마지막 단계가 e2e다.
+- `analysis/chains.csv`의 열은 `chain,mode,step,topic,t_source_ns,latency_ns`다. `step` k(1 이상)의 줄은 첫 토픽의 발행에서 `topics[k]`의 발행까지 걸린 시간이다. 첫 토픽의 발행마다 `step` 0의 줄(`latency_ns` 0)도 있다. 그래서 다음 토픽에 닿지 못한 instance도 CSV에 남는다. 이 줄이 없는 이전 CSV도 `orma deadline`이 읽는다.
 
 `--latest-node RE`:
 
@@ -574,6 +575,7 @@ orma deadline watch plan.json
 | `--bin-us US` | 분포의 칸 크기 | 100 |
 | `--train SHARE` | `eval`에서 제한을 만드는 데 쓸 앞쪽 몫. 나머지로 평가한다 | 0.5 |
 | `-o FILE` | `build`의 결과 파일 | 필수 |
+| `--no-overdue` | `build`에서 끈다. 늦은 발행이 올 때만 경보를 낸다(아래 "시작하지 않은 단계") | 켠다 |
 
 | threshold | 뜻 |
 | --- | --- |
@@ -583,27 +585,39 @@ orma deadline watch plan.json
 
 `build`의 계산:
 
-1. 첫 토픽의 발행마다 단계 시간을 구한다. 마지막 단계까지 이어진 것만 쓴다. lineage chain에서 같은 단계가 여러 번 나오면 가장 이른 것을 쓴다.
+1. 첫 토픽의 발행마다 단계 시간을 구한다. 마지막 단계까지 이어진 것만 쓴다. lineage chain에서 같은 단계가 여러 번 나오면 가장 이른 것을 쓴다. 끝까지 이어지지 않은 instance의 수와 몫을 출력하고, 몫이 5%를 넘으면 경고한다.
 2. 단계마다 시간을 `--bin-us` 칸의 분포로 만든다. 칸 안의 시간은 칸의 윗 끝으로 올린다.
 3. 단계 k부터 끝까지 남은 시간의 분포를 합성곱으로 구한다. 단계 시간은 서로 독립이라고 가정한다.
 4. 단계 k의 제한은 그 시각에 시작해도 남은 시간이 deadline 안에 들 확률이 그 단계의 threshold 이상인 가장 늦은 시각이다. 0보다 작으면 그 threshold로는 처음부터 deadline을 지킬 수 없다는 뜻이다.
 
-`eval`의 출력은 threshold마다 한 줄이다. `TP`(경보, 실제로 늦음), `FP`(경보, 늦지 않음), `TN`, `FN`(경보 없이 늦음), accuracy, precision, recall, F-measure, 맞은 경보가 chain 끝보다 얼마나 앞섰는지(p50, 최소), 이미 deadline이 지난 뒤에 난 맞은 경보 수, 단계별 제한(ms)과 단계별 첫 경보 수다. 끝까지 이어지지 않은 instance는 평가에서 빠지고, 그 수를 따로 출력한다.
+`eval`의 출력은 threshold마다 한 줄이다. `TP`(경보, 실제로 늦음), `FP`(경보, 늦지 않음), `TN`, `FN`(경보 없이 늦음), accuracy, precision, recall, F-measure, 맞은 경보가 chain 끝보다 얼마나 앞섰는지(p50, 최소), 이미 deadline이 지난 뒤에 난 맞은 경보 수, 단계별 제한(ms)과 단계별 첫 경보 수다. 이 표는 끝까지 이어진 instance만으로 계산한다.
+
+끝까지 이어지지 않은 instance는 그 아래 `incomplete` 표에 따로 나온다. 제한을 만든 앞쪽보다 뒤에 있고, deadline이 CSV의 마지막 발행보다 앞선 것만 센다. 기록이 끝나서 이어지지 못한 instance를 빼기 위해서다. 이런 instance는 모두 miss로 본다. 시작하지 않은 첫 단계에서 그 단계의 제한이 지날 때 경보가 난 것으로 판정한다. 그보다 앞 단계가 늦게 시작했으면 그 단계의 경보다. 경보가 있으면 `TP`, 없으면(모든 단계가 제때 시작하고 끝 발행만 없음) `FN`이다. `ahead`는 맞은 경보가 deadline보다 얼마나 앞섰는지다.
 
 실시간:
 
 - `--chain-file`이나 `orma deadline watch`로 준 chain은 orma-collectd가 chain 토픽의 발행마다 단계의 시작을 제한과 비교한다.
-- `orma deadline watch FILE`은 경보마다 한 줄을 바로 출력한다. 늦은 단계, 첫 토픽의 발행부터 걸린 시간, 제한, deadline, 발행 뒤 경보가 도착할 때까지 걸린 시간이 나온다. Ctrl-C를 누르면 모니터링의 chain을 시작 전으로 되돌리고 종료한다.
-- window의 `chains[].early`에 deadline, deadline을 넘긴 instance 수(`misses`), 단계별 제한, 경보 수(`alarms`), 가장 늦은 시작(`worst_ns`)이 실린다.
+- `orma deadline watch FILE`은 경보마다 한 줄을 바로 출력한다. 늦은 단계, 첫 토픽의 발행부터 걸린 시간, 제한, deadline, 발행 뒤 경보가 도착할 때까지 걸린 시간이 나온다. 시작하지 않은 단계의 경보는 `overdue, not started`로 나오고, 걸린 시간은 제한에 1 ns를 더한 값, 도착까지의 시간은 제한이 지난 뒤부터다. Ctrl-C를 누르면 모니터링의 chain을 시작 전으로 되돌리고 종료한다.
+- window의 `chains[].early`에 deadline, deadline을 넘긴 instance 수(`misses`), 단계별 제한, 경보 수(`alarms`), 가장 늦은 시작(`worst_ns`)이 실린다. 아래의 `overdue` 수도 실린다.
 - 경보가 있던 단계마다 window당 `chain_early_miss` event line 하나가 나온다. `orma record`가 기록 중에 출력한다. `--no-follow`로 시작한 기록의 경보는 `windows.jsonl`의 `chains[].early`에서 본다.
+
+시작하지 않은 단계(`overdue`):
+
+- 결과 파일의 deadline에 `"overdue": true`가 있으면(`build`의 기본), 단계의 제한이 지날 때까지 그 단계의 첫 토픽이 발행되지 않은 instance에 그때 경보를 낸다. 프레임을 버린 노드, 멈추거나 죽은 노드, 아직 계산 중인 콜백도 경보가 난다. deadline이 지날 때까지 마지막 토픽이 발행되지 않으면 miss로 센다.
+- 경보는 instance와 단계마다 한 번이다. 제한이 지난 뒤에 온 늦은 발행은 경보를 다시 내지 않고 `worst_ns`만 바꾼다. 같은 instance가 한 토픽에 여러 번 발행하면 첫 발행으로 판정한다.
+- 제한과 같은 시각의 발행은 늦지 않다. 경보는 제한보다 뒤의 시각에 닿았을 때 난다.
+- `chain_alarm` 메시지의 `overdue`가 참이다. window에서는 단계의 `overdue`(`alarms`에 포함), chain의 `unfinished`(`misses`에 포함)로 센다. `chain_early_miss` event line에 `overdue` 수가 나온다.
+- 경보가 난 뒤에 제한 안의 발행이 처리되면(그 발행의 기록이 늦게 도착한 경우) 경보는 그대로 두고 단계의 `overdue_on_time`, 마지막 토픽은 `unfinished_on_time`으로 센다. rmw 발행은 호출이 끝날 때 기록되므로, 호출이 제한 전에 시작해 제한 뒤에 끝나면 여기에 든다. 이런 instance를 `eval`과 `chains.csv`는 늦지 않다고 본다.
+- 끄면(`--no-overdue`, 또는 `overdue`가 없는 이전 파일) 경보는 단계의 첫 토픽이 발행될 때만 난다. 앞 단계가 멈춰 발행하지 않으면 경보도 나지 않는다.
+- 첫 토픽의 발행마다 다음 토픽으로 이어지지 않는 chain(예: 30 Hz 원천을 10 Hz 단계가 최신 것만 받는 경우)에서는 이어지지 않는 발행마다 경보가 난다. 이런 chain은 `--no-overdue`로 만들거나, 모든 발행이 이어지는 토픽을 첫 토픽으로 고른다. `build`의 경고가 이 경우다.
+- `lttng` 방식의 프로세스가 있으면, 그 기록은 다음 window에 도착하므로 검사가 window 하나만큼 늦게 난다.
 
 제약:
 
 - `watch`의 경보가 바로 나오려면 측정하는 프로세스가 모두 `preload` 방식(`orma run`)이어야 한다. `uprobe`나 `lttng` 방식의 프로세스가 하나라도 있으면 window가 닫힐 때 나온다. window 길이는 기본 1 s다.
-- 경보는 단계의 첫 토픽이 발행될 때 난다. 앞 단계가 멈춰 발행하지 않으면 경보도 나지 않는다.
 - `chain_early_miss` event line과 `chains[].early`는 window가 닫힐 때 나온다.
 - 첫 단계의 시작은 첫 토픽의 발행이라 걸린 시간이 늘 0이다. 첫 단계의 경보는 제한이 0보다 작을 때만 나고, 그때는 모든 instance가 경보다.
-- `first` chain에서 끝나기 전에 첫 토픽이 다시 발행된 instance(broken)는 분포와 평가에 들지 않는다. 오래 걸린 instance가 빠지므로 분포가 짧은 쪽으로 치우친다.
+- `first` chain에서 끝나기 전에 첫 토픽이 다시 발행된 instance(broken)는 분포에 들지 않는다. 오래 걸린 instance가 빠지므로 분포가 짧은 쪽으로 치우친다. 평가에서는 끝나지 않은 instance로 따로 센다. `overdue` chain에서는 그 instance가 더 나아가지 못하므로 다음 단계의 제한에서 경보가 난다.
 - 실시간 경보 수는 단계마다 센다. 한 instance가 두 단계에서 경보를 내면 둘로 센다.
 - rqt의 chain 칸은 deadline을 다루지 않는다.
 

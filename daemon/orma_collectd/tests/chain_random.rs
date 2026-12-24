@@ -15,6 +15,10 @@
 //!   frame (20.21).
 //! - Not generated, as the design leaves them to a guess: a lost take on the input a `latest` link
 //!   reads (20.7), and a publish inside the callback of one message with the stamp of another.
+//! - A chain with a deadline alarms on each publish its origin reaches past the constraint; with
+//!   `overdue`, a stage's check fires before the first record after its time, or at the end of
+//!   the first call past it, unless a publish of the instance on its topic was handled before.
+//!   Only that first publish counts (20.22).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
@@ -23,7 +27,9 @@ use orma_collectd::model::{Model, Sample};
 use orma_common::Plain;
 use orma_common::events::*;
 use orma_proto::Ingest;
-use orma_proto::msg::{ChainAlarm, ChainDeadline, ChainMode, ChainSpec, Method, Window};
+use orma_proto::msg::{
+    ChainAlarm, ChainDeadline, ChainEarly, ChainMode, ChainSpec, EarlyStage, Method, Window,
+};
 use orma_proto::records;
 
 const W: u64 = 1_000_000_000;
@@ -792,6 +798,8 @@ struct Stats {
     linked: u64,
     limited: u64,
     alarms: u64,
+    overdue: u64,
+    on_time: u64,
 }
 
 impl Stats {
@@ -810,6 +818,8 @@ impl Stats {
         self.linked += o.linked;
         self.limited += o.limited;
         self.alarms += o.alarms;
+        self.overdue += o.overdue;
+        self.on_time += o.on_time;
     }
 }
 
@@ -864,6 +874,8 @@ fn check(seed: u64) -> Result<Stats, String> {
     } = g;
     let lost = recs.iter().filter(|r| r.lost).count() as u64;
 
+    // Drawn apart so the seeds above keep the runs they had.
+    let mut overdue = Rng(seed ^ 0x6f76_6572_6475_6521);
     let specs: Vec<ChainSpec> = p
         .chains
         .iter()
@@ -877,6 +889,7 @@ fn check(seed: u64) -> Result<Stats, String> {
                 constraints_ns: (1..topics.len())
                     .map(|_| rng.range(0, 25) as i64 * MS as i64 - MS as i64)
                     .collect(),
+                overdue: overdue.chance(600),
             }),
         })
         .collect();
@@ -955,6 +968,14 @@ fn check(seed: u64) -> Result<Stats, String> {
     for f in &mut feed_ref {
         f.sort_by_key(|&r| recs[r].t);
     }
+    // A last window past every deadline, so each check fires.
+    calls.push(Call {
+        until: calls[calls.len() - 1].until + 100 * MS,
+        window: true,
+    });
+    feed.push(Vec::new());
+    feed_ref.push(Vec::new());
+    let windows: Vec<usize> = (0..calls.len()).filter(|&i| calls[i].window).collect();
     let lossy = lost > 0 || late_recs > 0;
     let ref_calls: Vec<Call> = windows.iter().map(|&i| calls[i]).collect();
     let mut desc = format!(
@@ -1047,6 +1068,15 @@ fn check(seed: u64) -> Result<Stats, String> {
         }
     }
 
+    let (want_alarms, early) = alarms(&specs, &p.chains, &msgs, &recs, &truth, &calls, &batch);
+    stats.overdue = want_alarms.iter().filter(|a| a.4).count() as u64;
+    stats.on_time = early
+        .iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.unfinished_on_time + e.stages.iter().map(|s| s.overdue_on_time).sum::<u64>())
+        .sum();
+
     // 1. No wrong link, and none the records cannot give.
     let mut sampled = BTreeSet::new();
     for s in &got.samples {
@@ -1060,6 +1090,10 @@ fn check(seed: u64) -> Result<Stats, String> {
         else {
             continue;
         };
+        // The source's own publish.
+        if *step == 0 {
+            continue;
+        }
         let c: usize = name[1..].parse().unwrap();
         let mut t = t_source_ns + latency_ns;
         // An origin traced after the publish handled later gives latency 0.
@@ -1112,6 +1146,28 @@ fn check(seed: u64) -> Result<Stats, String> {
             }
         }
     }
+    // 5. Alarms and the window's early counts as the oracle has them.
+    let mut got_alarms: Vec<Alarm> = got.alarms.iter().map(alarm).collect();
+    got_alarms.sort_unstable();
+    if got_alarms != want_alarms {
+        return fail(
+            format!("alarms {got_alarms:?}, oracle {want_alarms:?}"),
+            &mut desc,
+        );
+    }
+    for (w, (row, window)) in early.iter().zip(&got.windows).enumerate() {
+        for (c, (e, chain)) in row.iter().zip(&window.chains).enumerate() {
+            if *e != chain.early {
+                return fail(
+                    format!(
+                        "window {w} chain c{c}: early {:?}, oracle {e:?}",
+                        chain.early
+                    ),
+                    &mut desc,
+                );
+            }
+        }
+    }
     // 3. Feed order and settle calls change nothing.
     if got.windows != want.windows {
         let w = got
@@ -1131,6 +1187,162 @@ fn check(seed: u64) -> Result<Stats, String> {
         return fail("alarms differ from time order".into(), &mut desc);
     }
     Ok(stats)
+}
+
+/// `(chain, stage, source, elapsed, overdue)`.
+type Alarm = (String, u32, u64, u64, bool);
+/// By `(chain, step, publish time)`, the true origin and the one the records can give.
+type Truth = BTreeMap<(usize, usize, u64), (Option<u64>, Option<u64>)>;
+/// Where a record is handled: its call and its time.
+type At = (usize, u64);
+
+fn alarm(a: &ChainAlarm) -> Alarm {
+    (
+        a.chain.clone(),
+        a.stage,
+        a.t_source_ns,
+        a.elapsed_ns,
+        a.overdue,
+    )
+}
+
+/// The alarms, sorted, and per window and chain the early counts: from the true origins the
+/// records can give (`truth`) and where each record is handled (`batch`, its time).
+fn alarms(
+    specs: &[ChainSpec],
+    chains: &[Vec<usize>],
+    msgs: &[Msg],
+    recs: &[Rec],
+    truth: &Truth,
+    calls: &[Call],
+    batch: &[usize],
+) -> (Vec<Alarm>, Vec<Vec<Option<ChainEarly>>>) {
+    let window_of = |b: usize| calls[..b].iter().filter(|c| c.window).count();
+    let windows = calls.iter().filter(|c| c.window).count();
+    let mut early: Vec<Vec<Option<ChainEarly>>> = (0..windows)
+        .map(|_| {
+            specs
+                .iter()
+                .map(|s| {
+                    s.deadline.as_ref().map(|d| ChainEarly {
+                        deadline_ns: d.deadline_ns,
+                        misses: 0,
+                        stages: d
+                            .constraints_ns
+                            .iter()
+                            .map(|&constraint_ns| EarlyStage {
+                                constraint_ns,
+                                alarms: 0,
+                                worst_ns: None,
+                                overdue: 0,
+                                overdue_on_time: 0,
+                            })
+                            .collect(),
+                        unfinished: 0,
+                        unfinished_on_time: 0,
+                    })
+                })
+                .collect()
+        })
+        .collect();
+    let mut out = Vec::new();
+    for (c, (spec, topics)) in specs.iter().zip(chains).enumerate() {
+        let Some(d) = &spec.deadline else {
+            continue;
+        };
+        let last = topics.len() - 1;
+        let limit = |k: usize| d.constraints_ns.get(k).copied();
+        // The publishes each source's origin reaches, per topic, in the order they are handled.
+        let mut reached: BTreeMap<(u64, usize), Vec<(At, u64)>> = BTreeMap::new();
+        for x in msgs.iter().filter(|x| topics[1..].contains(&x.topic)) {
+            let k = topics.iter().position(|&t| t == x.topic).unwrap();
+            let t = recs[x.rec].t;
+            if let Some(&(_, Some(t0))) = truth.get(&(c, k, t)) {
+                reached
+                    .entry((t0, k))
+                    .or_default()
+                    .push(((batch[x.rec], t), t));
+            }
+        }
+        for v in reached.values_mut() {
+            v.sort_unstable();
+        }
+        let late = |early: &mut [Vec<Option<ChainEarly>>],
+                    out: &mut Vec<Alarm>,
+                    (k, t0, elapsed): (usize, u64, u64),
+                    w: usize,
+                    overdue: bool| {
+            let e = early[w][c].as_mut().unwrap();
+            if k == last {
+                e.misses += 1;
+                e.unfinished += u64::from(overdue);
+                return;
+            }
+            let s = &mut e.stages[k];
+            s.alarms += 1;
+            if overdue {
+                s.overdue += 1;
+            } else {
+                s.worst_ns = s.worst_ns.max(Some(elapsed));
+            }
+            out.push((spec.name.clone(), k as u32, t0, elapsed, overdue));
+        };
+        let is_late = |k: usize, elapsed: u64| match limit(k) {
+            Some(l) => i64::try_from(elapsed).unwrap() > l,
+            None => elapsed > d.deadline_ns,
+        };
+        for x in msgs.iter().filter(|x| x.topic == topics[0]) {
+            let (t0, b0) = (recs[x.rec].t, batch[x.rec]);
+            if is_late(0, 0) {
+                late(&mut early, &mut out, (0, t0, 0), window_of(b0), false);
+            }
+            for k in 1..=last {
+                let pubs = reached.get(&(t0, k)).map_or(&[][..], Vec::as_slice);
+                if !d.overdue {
+                    for &((b, _), t) in pubs {
+                        let elapsed = t.saturating_sub(t0);
+                        if is_late(k, elapsed) {
+                            late(&mut early, &mut out, (k, t0, elapsed), window_of(b), false);
+                        }
+                    }
+                    continue;
+                }
+                let after = limit(k).map_or(d.deadline_ns, |l| l.max(0).cast_unsigned());
+                let at = t0 + after;
+                let fire = (b0..calls.len()).find(|&b| calls[b].until > at);
+                let first = pubs.first();
+                match (first, fire) {
+                    (Some(&(h, t)), fire) if fire.is_none_or(|b| h <= (b, at)) => {
+                        let elapsed = t.saturating_sub(t0);
+                        if is_late(k, elapsed) {
+                            let w = window_of(h.0);
+                            late(&mut early, &mut out, (k, t0, elapsed), w, false);
+                        }
+                    }
+                    (_, Some(b)) => {
+                        late(&mut early, &mut out, (k, t0, after + 1), window_of(b), true);
+                        let Some(&((b, _), t)) = first else {
+                            continue;
+                        };
+                        let elapsed = t.saturating_sub(t0);
+                        let e = early[window_of(b)][c].as_mut().unwrap();
+                        match (k == last, is_late(k, elapsed)) {
+                            (false, true) => {
+                                let s = &mut e.stages[k];
+                                s.worst_ns = s.worst_ns.max(Some(elapsed));
+                            }
+                            (false, false) => e.stages[k].overdue_on_time += 1,
+                            (true, false) => e.unfinished_on_time += 1,
+                            (true, true) => {}
+                        }
+                    }
+                    (_, None) => {}
+                }
+            }
+        }
+    }
+    out.sort_unstable();
+    (out, early)
 }
 
 #[test]
@@ -1174,6 +1386,7 @@ fn random_pipelines_link_each_output_to_its_own_source() {
         assert!(total.lossless > 0 && total.lossless < total.runs);
         assert!(total.late_commits > 0 && total.late_delivery > 0 && total.lost_takes > 0);
         assert!(total.shuffled > 0 && total.settled > 0 && total.alarms > 0);
+        assert!(total.overdue > 0 && total.on_time > 0);
         assert!(total.merges.iter().all(|&m| m > 0) && total.limited > 0);
     }
 }

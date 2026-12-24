@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// `[major, minor]`.
 pub type Version = [u16; 2];
-pub const PROTO: Version = [1, 22];
+pub const PROTO: Version = [1, 23];
 pub const META_SCHEMA: u32 = 1;
 pub const HIST_LOG2: &str = "log2";
 
@@ -197,6 +197,10 @@ types! {
     pub struct ChainDeadline {
         pub deadline_ns: u64,
         pub constraints_ns: Vec<i64>,
+        /// Also alarm when a constraint passes with no publish on the stage's first topic yet, and
+        /// count a miss when the deadline passes with none on the last. Proto 1.23.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pub overdue: bool,
     }
 
     pub struct Targets {
@@ -908,13 +912,21 @@ types! {
     /// publishes on its first topic that came after its constraint.
     pub struct ChainEarly {
         pub deadline_ns: u64,
+        /// With `overdue`, also the instances whose deadline passed before their end was handled.
         pub misses: u64,
         pub stages: Vec<EarlyStage>,
+        /// Of `misses`, those counted when the deadline passed without the end. Proto 1.23.
+        #[serde(default)]
+        pub unfinished: u64,
+        /// Ends handled after their instance was counted `unfinished` that came by the deadline:
+        /// their records reached orma-collectd late. Proto 1.23.
+        #[serde(default)]
+        pub unfinished_on_time: u64,
     }
 
-    /// One publish on `topic` that came after its stage's constraint. It is sent when
-    /// orma-collectd reads the publish if every measured process is on `preload`, else at the end
-    /// of the window.
+    /// One publish on `topic` that came after its stage's constraint, or with `overdue` none by
+    /// then. It is sent when orma-collectd reads the publish, or reads past the constraint, if
+    /// every measured process is on `preload`, else at the end of the window.
     pub struct ChainAlarm {
         pub chain: String,
         /// The stage that starts late: from `topic` to `next_topic`, counted from 0.
@@ -923,17 +935,30 @@ types! {
         pub next_topic: String,
         /// `CLOCK_MONOTONIC` time of the source's publish, which tells instances apart.
         pub t_source_ns: u64,
-        /// From the source's publish to the publish on `topic`.
+        /// From the source's publish to the publish on `topic`. When `overdue`, the first time a
+        /// start would have been late: `constraint_ns + 1`, or 1 below a constraint of 0.
         pub elapsed_ns: u64,
         pub constraint_ns: i64,
         pub deadline_ns: u64,
+        /// No publish on `topic` had come when the constraint passed. Proto 1.23.
+        #[serde(default)]
+        pub overdue: bool,
     }
 
     pub struct EarlyStage {
         pub constraint_ns: i64,
+        /// Alarms, the overdue ones included.
         pub alarms: u64,
-        /// The latest of those publishes, from the source's publish.
+        /// The latest of those publishes, from the source's publish. With `overdue`, the latest
+        /// start handled after its overdue alarm.
         pub worst_ns: Option<u64>,
+        /// Alarms raised when the constraint passed with no start. Proto 1.23.
+        #[serde(default)]
+        pub overdue: u64,
+        /// Starts handled after their overdue alarm that came by the constraint: their records
+        /// reached orma-collectd late. Proto 1.23.
+        #[serde(default)]
+        pub overdue_on_time: u64,
     }
 
     pub struct HostWindow {

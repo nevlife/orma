@@ -1,0 +1,12 @@
+{
+  "type": "chain_alarm",
+  "chain": "plan",
+  "stage": 1,
+  "topic": "/control/cmd",
+  "next_topic": "/control/command",
+  "t_source_ns": 812379012234,
+  "elapsed_ns": 12000001,
+  "constraint_ns": 12000000,
+  "deadline_ns": 30000000,
+  "overdue": true
+}

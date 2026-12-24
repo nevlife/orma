@@ -567,6 +567,9 @@ pub struct Model {
     known_before: Option<BTreeSet<u32>>,
     /// The time this window's `LTTng` chunks cover; 0 when none came.
     lttng_span: u64,
+    /// Once a record came by `LTTng`, whose chunk of a window comes in the next one: the end of
+    /// the window before the last, which overdue checks wait for.
+    lttng_complete: Option<u64>,
     /// The end of the last window.
     now: u64,
     clock: Clock,
@@ -665,6 +668,7 @@ impl Model {
             hot_before: Sel::All,
             known_before: None,
             lttng_span: 0,
+            lttng_complete: None,
             now: 0,
             clock: Clock::default(),
             buf: Vec::new(),
@@ -840,9 +844,12 @@ impl Model {
         let (mut now, later): (Vec<Ev>, Vec<Ev>) = self.buf.drain(..).partition(|ev| ev.t <= until);
         self.buf = later;
         now.sort_by_key(|ev| ev.t);
+        let complete = self.lttng_complete.unwrap_or(u64::MAX);
         for ev in now {
+            self.chains.due(ev.t.min(complete));
             self.handle(ev);
         }
+        self.chains.due(until.min(complete));
     }
 
     /// The alarms of the records handled since the last call.
@@ -991,6 +998,9 @@ impl Ingest for Model {
         let Some(e) = decode(record) else {
             return;
         };
+        if method == Method::Lttng && self.lttng_complete.is_none() {
+            self.lttng_complete = Some(self.now);
+        }
         self.buf.push(Ev {
             pid: record.pid,
             tid: record.tid,
@@ -1006,6 +1016,9 @@ impl Ingest for Model {
 
     fn window(&mut self, t_mono_ns: u64, t_real_ns: u64, window_ns: u64, hists: bool) -> Window {
         let started = std::time::Instant::now();
+        if let Some(c) = self.lttng_complete.as_mut() {
+            *c = self.now;
+        }
         self.now = t_mono_ns;
         self.settle(t_mono_ns, t_mono_ns, t_real_ns);
         for (method, row) in std::mem::take(&mut self.rows) {

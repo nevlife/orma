@@ -203,9 +203,25 @@
   "kind": "value",
   "proto": 16
  },
+ "chains.early.stages.overdue": {
+  "kind": "value",
+  "proto": 23
+ },
+ "chains.early.stages.overdue_on_time": {
+  "kind": "value",
+  "proto": 23
+ },
  "chains.early.stages.worst_ns": {
   "kind": "value",
   "proto": 16
+ },
+ "chains.early.unfinished": {
+  "kind": "value",
+  "proto": 23
+ },
+ "chains.early.unfinished_on_time": {
+  "kind": "value",
+  "proto": 23
  },
  "chains.mode": {
   "kind": "value",

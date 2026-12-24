@@ -312,11 +312,13 @@
       "broken": 0,
       "early": {
         "deadline_ns": 30000000,
-        "misses": 1,
+        "misses": 2,
         "stages": [
-          {"constraint_ns": 2500000, "alarms": 0, "worst_ns": null},
-          {"constraint_ns": 17400000, "alarms": 2, "worst_ns": 21300000}
-        ]
+          {"constraint_ns": 2500000, "alarms": 0, "worst_ns": null, "overdue": 0, "overdue_on_time": 0},
+          {"constraint_ns": 17400000, "alarms": 3, "worst_ns": 21300000, "overdue": 1, "overdue_on_time": 0}
+        ],
+        "unfinished": 1,
+        "unfinished_on_time": 0
       }
     }
   ],

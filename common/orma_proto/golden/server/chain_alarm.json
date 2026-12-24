@@ -7,5 +7,6 @@
   "t_source_ns": 812345678901,
   "elapsed_ns": 15500000,
   "constraint_ns": 12000000,
-  "deadline_ns": 30000000
+  "deadline_ns": 30000000,
+  "overdue": false
 }

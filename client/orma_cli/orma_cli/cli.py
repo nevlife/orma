@@ -1045,12 +1045,14 @@ def cmd_deadline(args):
 
 
 def print_alarm(m):
-    """One late stage start; `seen` is how long after the publish it reached this command."""
+    """One late stage start, or an overdue stage that had not started at its limit; `seen` is how
+    long after the publish, or the limit, it reached this command."""
     seen = time.monotonic_ns() - m["t_source_ns"] - m["elapsed_ns"]
     values = (m["elapsed_ns"], m["constraint_ns"], m["deadline_ns"], seen)
     start, limit, deadline, seen = (f"{v / 1e6:.1f} ms" for v in values)
+    what = f"overdue, not started {start}" if m.get("overdue") else f"started {start}"
     print(
-        f"{m['chain']} stage {m['stage']} ({m['topic']} -> {m['next_topic']}): started {start} "
+        f"{m['chain']} stage {m['stage']} ({m['topic']} -> {m['next_topic']}): {what} "
         f"after the source, limit {limit}, deadline {deadline}; seen {seen} later",
         flush=True,
     )
@@ -1525,6 +1527,11 @@ def parser():
     build, evaluate = dsub.choices["build"], dsub.choices["eval"]
     build.add_argument("--threshold", required=True, metavar="TH|MIN-MAX:job|MIN-MAX:time")
     build.add_argument("-o", dest="output", required=True, metavar="FILE")
+    build.add_argument(
+        "--no-overdue",
+        action="store_true",
+        help="alarm only at late publishes, not when a stage has not started by its constraint",
+    )
     evaluate.add_argument(
         "--threshold",
         dest="thresholds",

@@ -2,7 +2,7 @@
   "type": "hello",
   "proto": [
     1,
-    22
+    23
   ],
   "server": "orma-collectd",
   "version": "0.1.0"

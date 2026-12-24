@@ -997,6 +997,7 @@ fn chain_alarms_wait_for_the_window_while_uprobes_measure_a_process() {
         elapsed_ns: 7_000_000,
         constraint_ns: 5_000_000,
         deadline_ns: 20_000_000,
+        overdue: false,
     };
     server.seen.0.lock().unwrap().alarms = vec![alarm.clone()];
     let came = c.until(|m| matches!(m, ServerMessage::ChainAlarm(_)));

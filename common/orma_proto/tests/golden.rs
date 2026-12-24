@@ -95,6 +95,15 @@ fn every_golden_round_trips() {
     }
 }
 
+/// A deadline from before proto 1.23 has no `overdue`: it reads as off and writes back without it.
+#[test]
+fn a_deadline_without_overdue_is_off() {
+    let old = serde_json::json!({"deadline_ns": 5, "constraints_ns": [1]});
+    let d: ChainDeadline = serde_json::from_value(old.clone()).unwrap();
+    assert!(!d.overdue);
+    assert_eq!(serde_json::to_value(&d).unwrap(), old);
+}
+
 #[test]
 fn every_client_op_has_a_golden() {
     for op in CLIENT_OPS {

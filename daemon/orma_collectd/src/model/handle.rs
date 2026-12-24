@@ -1455,7 +1455,7 @@ impl Model {
                 if fresh {
                     self.chains.step(c, k, t, origin);
                 }
-                origin.filter(|_| k > 0 && fresh)
+                origin.filter(|_| fresh)
             } else if fresh {
                 self.chains.first(c, k, t)
             } else {

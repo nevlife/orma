@@ -416,7 +416,8 @@ impl Core {
     }
 
     /// A line per chain stage whose start came after its constraint in the window (design
-    /// 20.14). The model checks each publish; this reports the window's count and the latest.
+    /// 20.14), or with `overdue` had not come by then (20.22). The model checks each publish and
+    /// each constraint; this reports the window's counts and the latest start.
     fn early_lines(&mut self, chains: &[Chain]) {
         let us = |ns: i128| format!("{:.1} us", ns as f64 / 1e3);
         for c in chains {
@@ -424,15 +425,25 @@ impl Core {
                 continue;
             };
             for (k, s) in e.stages.iter().enumerate().filter(|(_, s)| s.alarms > 0) {
+                let mut more = String::new();
+                if s.overdue > 0 {
+                    more = format!(", {} overdue with no start by then", s.overdue);
+                }
+                if s.overdue_on_time > 0 {
+                    let n = s.overdue_on_time;
+                    more += &format!(", {n} overdue that started in time but were recorded late");
+                }
+                if let Some(w) = s.worst_ns {
+                    more += &format!(", the latest at {}", us(w.into()));
+                }
                 let text = format!(
-                    "chain {} stage {k} ({} -> {}): {} started more than {} after the source, \
-                     the latest at {}; deadline {}",
+                    "chain {} stage {k} ({} -> {}): {} started more than {} after the source{more}; \
+                     deadline {}",
                     c.name,
                     c.topics[k],
                     c.topics[k + 1],
                     s.alarms,
                     us(s.constraint_ns.into()),
-                    us(s.worst_ns.unwrap_or_default().into()),
                     us(e.deadline_ns.into())
                 );
                 self.event_line(Level::Warn, "chain_early_miss", text, Vec::new());

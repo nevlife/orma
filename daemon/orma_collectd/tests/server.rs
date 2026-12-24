@@ -812,19 +812,32 @@ fn early_alarms_in_a_window_become_event_lines() {
         constraint_ns,
         alarms,
         worst_ns,
+        overdue: 0,
+        overdue_on_time: 0,
+    };
+    let overdue = EarlyStage {
+        overdue: 3,
+        overdue_on_time: 1,
+        ..stage(20_000_000, 3, None)
     };
     server.seen.0.lock().unwrap().window_chains = vec![Chain {
         name: "plan".into(),
         mode: ChainMode::First,
-        topics: vec!["/a".into(), "/b".into(), "/c".into()],
+        topics: vec!["/a".into(), "/b".into(), "/c".into(), "/d".into()],
         count: 4,
         e2e: None,
-        steps: vec![None, None],
+        steps: vec![None, None, None],
         broken: 0,
         early: Some(ChainEarly {
             deadline_ns: 30_000_000,
             misses: 2,
-            stages: vec![stage(0, 0, None), stage(12_000_000, 2, Some(15_500_000))],
+            stages: vec![
+                stage(0, 0, None),
+                stage(12_000_000, 2, Some(15_500_000)),
+                overdue,
+            ],
+            unfinished: 0,
+            unfinished_on_time: 0,
         }),
     }];
     let mut c = server.client("orma");
@@ -844,6 +857,14 @@ fn early_alarms_in_a_window_become_event_lines() {
         "chain plan stage 1 (/b -> /c): 2 started more than 12000.0 us after the source, \
          the latest at 15500.0 us; deadline 30000.0 us"
     );
+    c.until(|m| matches!(m, ServerMessage::EventLine(l) if l.text.contains("stage 2")));
+    let line = c.lines.iter().find(|l| l.text.contains("stage 2")).unwrap();
+    assert_eq!(
+        line.text,
+        "chain plan stage 2 (/c -> /d): 3 started more than 20000.0 us after the source, \
+         3 overdue with no start by then, 1 overdue that started in time but were recorded late; \
+         deadline 30000.0 us"
+    );
     c.until(|m| matches!(m, ServerMessage::Window(_)));
     let lines = c
         .lines
@@ -852,8 +873,8 @@ fn early_alarms_in_a_window_become_event_lines() {
         .count();
     assert_eq!(
         lines,
-        c.windows.len(),
-        "one line per window, none for stage 0"
+        2 * c.windows.len(),
+        "one line per window and stage, none for stage 0"
     );
 }
 

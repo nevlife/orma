@@ -168,6 +168,7 @@ pub fn due_chain() -> ChainSpec {
         deadline: Some(ChainDeadline {
             deadline_ns: 20_000_000,
             constraints_ns: vec![0, 5_000_000],
+            overdue: false,
         }),
     }
 }

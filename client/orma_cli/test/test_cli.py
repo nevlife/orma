@@ -746,12 +746,16 @@ def test_deadline_watch_prints_each_alarm_and_puts_the_chains_back(fake, env, tm
     path.write_text(json.dumps({"chains": [chain]}))
     argv = orma("deadline", "watch", str(path))
     process = subprocess.Popen(argv, stdout=subprocess.PIPE, text=True)
-    line = process.stdout.readline()
+    lines = [process.stdout.readline(), process.stdout.readline()]
     process.send_signal(signal.SIGINT)
     assert process.wait(10) == 0
-    assert line.startswith(
+    assert lines[0].startswith(
         "plan stage 1 (/control/cmd -> /control/command): started 15.5 ms after the source, "
         "limit 12.0 ms, deadline 30.0 ms; seen "
+    )
+    assert lines[1].startswith(
+        "plan stage 1 (/control/cmd -> /control/command): overdue, not started 12.0 ms after the "
+        "source, limit 12.0 ms, deadline 30.0 ms; seen "
     )
     assert [without_id(r) for r in fake.requests()][1:] == [
         {"op": "configure", "chains": before + [chain]},

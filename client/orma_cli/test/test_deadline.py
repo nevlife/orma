@@ -88,9 +88,12 @@ def test_instances_keep_the_earliest_step_and_mark_the_missing(tmp_path):
     path = tmp_path / "chains.csv"
     rows = [("c", "lineage", 1, 200, 5), ("c", "lineage", 1, 200, 3), ("c", "lineage", 2, 200, 9)]
     rows += [("c", "lineage", 1, 100, 4), ("other", "first", 7, 100, 1)]
+    # A source that went no further, and the source rows of the others.
+    rows += [("c", "lineage", 0, 300, 0), ("c", "lineage", 0, 200, 0)]
     write_csv(path, rows)
-    assert deadline.read_instances(path, "c", "lineage", 2) == {100: [4, None], 200: [3, 9]}
-    assert list(deadline.read_instances(path, "c", "lineage", 2)) == [100, 200]
+    want = {100: [4, None], 200: [3, 9], 300: [None, None]}
+    assert deadline.read_instances(path, "c", "lineage", 2) == want
+    assert list(deadline.read_instances(path, "c", "lineage", 2)) == [100, 200, 300]
     with pytest.raises(ValueError, match="is lineage there, not first"):
         deadline.read_instances(path, "c", "first", 2)
     with pytest.raises(ValueError, match="has step 2; the chain has 1"):
@@ -116,6 +119,24 @@ def test_outcomes_count_the_first_alarm():
     assert (late["tp"], late["after"], late["leads"]) == (1, 1, [1])
 
 
+def test_an_instance_without_an_end_is_a_miss_an_overdue_alarm_finds():
+    limits = [0, 6, 9]
+    instances = [
+        [2, None, None],  # stage 2 never starts: overdue at 9 ms + 1 ns, 1 ns before the deadline
+        [None, None, None],  # stage 1 never starts: overdue at 6 ms + 1 ns
+        [7, None, None],  # stage 1 starts late: an alarm at the start
+        [2, 6, None],  # every stage starts in time, no end: FN
+        [2, 9, 10],  # starts on their limits, ends on the deadline: TN
+    ]
+    instances = [[x and x * MS for x in s] for s in instances]
+    r = deadline.evaluate(instances, 10 * MS, [x * MS for x in limits])
+    assert (r["tp"], r["fp"], r["tn"], r["fn"]) == (3, 0, 1, 1)
+    assert r["stages"] == [0, 2, 1]
+    assert (r["leads"], sorted(r["ahead"])) == ([], [MS - 1, 3 * MS, 4 * MS - 1])
+    # Below a constraint of 0 the alarm is 1 ns after the source.
+    assert deadline.first_alarm([None, None], [0, -5]) == (1, 1)
+
+
 def test_the_evaluation_agrees_with_the_live_alarms():
     """The verdicts orma-collectd's tests/model.rs holds the live check to."""
     path = ORMA / "daemon" / "orma_collectd" / "tests" / "early_miss.json"
@@ -129,14 +150,18 @@ def test_the_evaluation_agrees_with_the_live_alarms():
             assert r["tp"] + r["fn"] == instance["miss"], instance
 
 
-def chains_csv(tmp_path):
+def chains_csv(tmp_path, dropped=0):
     """Twenty instances of 1+1 ms, then twenty of 1+4 ms that end after a 4 ms deadline; one more
-    reached stage 1 only, already 6 ms after its source."""
+    reached stage 1 only, already 6 ms after its source; `dropped` more reached nothing."""
     rows = []
     for i in range(40):
         second = 1 if i < 20 else 4
-        rows += [("c", "first", 1, i * 100, MS), ("c", "first", 2, i * 100, (1 + second) * MS)]
+        rows += [("c", "first", 0, i * 100, 0), ("c", "first", 1, i * 100, MS)]
+        rows.append(("c", "first", 2, i * 100, (1 + second) * MS))
     rows.append(("c", "first", 1, 9999, 6 * MS))
+    rows += [("c", "first", 0, 5000 + i, 0) for i in range(dropped)]
+    # A source at the end of the file, whose deadline the recording did not reach.
+    rows.append(("c", "first", 0, 7 * MS, 0))
     path = tmp_path / "chains.csv"
     write_csv(path, rows)
     return path
@@ -149,11 +174,30 @@ def test_build_writes_a_chains_file(tmp_path, capsys):
     written = json.loads(out.read_text())
     chain = written["chains"][0]
     assert chain["topics"] == ["/a", "/b", "/c"] and chain["mode"] == "first"
-    assert chain["deadline"] == {"deadline_ns": 4 * MS, "constraints_ns": [2 * MS, 3 * MS]}
+    want = {"deadline_ns": 4 * MS, "constraints_ns": [2 * MS, 3 * MS], "overdue": True}
+    assert chain["deadline"] == want
     assert (written["instances"], written["thresholds"]) == (40, [0.5, 0.5])
     text = capsys.readouterr().out
-    assert "c: 40 complete instances, 1 incomplete left out" in text
+    assert "c: 40 complete instances, 1 incomplete (2.4%) left out" in text
     assert "    1      40     2.500     4.000    0.5000       3.000  /b -> /c" in text
+    assert "warning" not in text
+
+
+def test_build_warns_of_many_incomplete_instances(tmp_path, capsys):
+    out = tmp_path / "c.json"
+    argv = ["deadline", "build", str(chains_csv(tmp_path, dropped=2)), "--chain", CHAIN]
+    argv += ["--deadline-ms", "4", "--threshold", "0.5", "-o", str(out)]
+    assert main(argv) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "c: 40 complete instances, 3 incomplete (7.0%) left out"
+    assert lines[-2] == (
+        "warning: 7.0% of the instances did not reach the last topic, and with overdue each of "
+        "them alarms or misses; if the chain is not meant to go on from every publish of /a, give "
+        "--no-overdue or a source topic it does go on from"
+    )
+    assert main(argv + ["--no-overdue"]) == 0
+    assert "warning" not in capsys.readouterr().out
+    assert json.loads(out.read_text())["chains"][0]["deadline"]["overdue"] is False
 
 
 def test_eval_checks_the_later_instances(tmp_path, capsys):
@@ -164,12 +208,15 @@ def test_eval_checks_the_later_instances(tmp_path, capsys):
     assert lines[:3] == [
         "c (first): 40 complete instances, built on the first 30",
         "checked on 10: 10 end after the 4.000 ms deadline",
-        "1 incomplete instances left out, 1 of them already past the deadline",
+        "1 incomplete instances, 1 of them after the first 30: misses, checked apart below",
     ]
     # Built on 1 ms and 1 or 4 ms: threshold 1 starts stage 0 by -1 ms and stage 1 by 0 ms.
     cells = lines[4].split()
     assert cells[:12] == ["1.0", "10", "0", "0", "0"] + ["1.000"] * 4 + ["5.000", "5.000", "0"]
     assert lines[4].endswith("  -1.000 0.000; [10, 0]")
+    # The one that reached stage 1 only alarms at its source, 4 ms ahead of the deadline.
+    assert lines[5].startswith("incomplete: ")
+    assert lines[7].split() == ["1.0", "1", "0", "1.000", "4.000", "4.000", "[1,", "0]"]
     assert main(argv + ["--threshold", "1.0", "--train", "1.0"]) == 1
     assert "leaves no instance" in capsys.readouterr().err
 

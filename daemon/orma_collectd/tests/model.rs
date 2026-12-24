@@ -2649,6 +2649,11 @@ fn chain(name: &str, topics: &[&str], mode: ChainMode) -> ChainSpec {
 /// Camera (100) -> `/a` -> B (200, sync) -> `/b` -> C (300, stamp) -> `/c` -> D (400, latest)
 /// -> `/d`: each message's steps are 2, 10 and 20 ms after its source publish.
 fn pipeline(h: &mut H, n: u64) {
+    pipeline_dropping(h, n, &[]);
+}
+
+/// `pipeline` where C publishes nothing for the messages `dropped`, and D nothing after them.
+fn pipeline_dropping(h: &mut H, n: u64, dropped: &[u64]) {
     h.node(100, 0xa0, "camera", "/");
     h.publisher(100, 0xb0, 0xa0, 0xb1, "/a");
     h.node(200, 0xa0, "b", "/");
@@ -2671,6 +2676,9 @@ fn pipeline(h: &mut H, n: u64) {
         h.publish(200, 200, t + 2 * MS, 0xb0, 0xb1, ts(2), wall(t + 2 * MS));
         h.end(200, 200, t + 3 * MS, 0x13);
         h.take(300, 300, t + 3 * MS, 0x11, ts(2), wall(t + 2 * MS));
+        if dropped.contains(&i) {
+            continue;
+        }
         h.publish(300, 301, t + 10 * MS, 0xb0, 0xb1, ts(3), wall(t + 2 * MS));
         h.take(400, 400, t + 11 * MS, 0x11, ts(3), wall(t + 2 * MS));
         h.start(400, 401, t + 20 * MS - US, 0x51, false);
@@ -2934,8 +2942,40 @@ fn with_deadline(mut spec: ChainSpec, deadline_ms: u64, constraints_ms: &[i64]) 
     spec.deadline = Some(ChainDeadline {
         deadline_ns: deadline_ms * MS,
         constraints_ns: constraints_ms.iter().map(|c| c * MS as i64).collect(),
+        overdue: false,
     });
     spec
+}
+
+fn overdue(mut spec: ChainSpec) -> ChainSpec {
+    spec.deadline.as_mut().unwrap().overdue = true;
+    spec
+}
+
+/// Per stage the alarms, the overdue ones, the latest start and the on-time ones handled late;
+/// then misses, unfinished and unfinished on time.
+type Overdue = (Vec<(u64, u64, Option<u64>, u64)>, (u64, u64, u64));
+
+fn overdue_counts(c: &Chain) -> Overdue {
+    let e = c.early.as_ref().unwrap();
+    let stages = e.stages.iter();
+    (
+        stages
+            .map(|s| (s.alarms, s.overdue, s.worst_ns, s.overdue_on_time))
+            .collect(),
+        (e.misses, e.unfinished, e.unfinished_on_time),
+    )
+}
+
+/// The records so far handled up to each millisecond in `from..to`, and the alarms each time.
+fn settle_each_ms(h: &mut H, from: u64, to: u64) -> Vec<(u64, ChainAlarm)> {
+    h.feed();
+    let mut alarms = Vec::new();
+    for t in (from..to).step_by(MS as usize) {
+        h.m.settle(t, t, t + REAL);
+        alarms.extend(h.m.take_alarms().into_iter().map(|a| (t, a)));
+    }
+    alarms
 }
 
 fn stages(c: &Chain) -> Vec<(i64, u64, Option<u64>)> {
@@ -3005,6 +3045,228 @@ fn first_chains_check_each_stage_start_and_the_end() {
     assert_eq!((w.chains[0].count, w.chains[0].broken), (2, 1));
 }
 
+/// Three messages, the second dropped before `/c`: with `overdue` its stage 2 alarms once, in the
+/// first settle past 15 ms, and its deadline counts a miss at 25 ms; without, nothing.
+#[test]
+fn a_dropped_frame_alarms_once_when_its_constraint_passes() {
+    for on in [true, false] {
+        let mut h = H::offline();
+        let latest = orma_collectd::model::chain::latest_nodes(&["/d".into()]).unwrap();
+        let spec = chain("perception", &["/a", "/b", "/c", "/d"], ChainMode::Lineage);
+        let spec = with_deadline(spec, 25, &[0, 5, 15]);
+        h.m.set_flows(vec![if on { overdue(spec) } else { spec }], latest);
+        pipeline_dropping(&mut h, 3, &[1]);
+        let alarms = settle_each_ms(&mut h, T0, T0 + 400 * MS);
+        let w = h.window(T0 + W);
+        let t0 = T0 + 100 * MS;
+        if !on {
+            assert!(alarms.is_empty(), "{alarms:?}");
+            assert_eq!(overdue_counts(&w.chains[0]).1, (0, 0, 0));
+            continue;
+        }
+        let alarm = ChainAlarm {
+            chain: "perception".into(),
+            stage: 2,
+            topic: "/c".into(),
+            next_topic: "/d".into(),
+            t_source_ns: t0,
+            elapsed_ns: 15 * MS + 1,
+            constraint_ns: 15 * MS as i64,
+            deadline_ns: 25 * MS,
+            overdue: true,
+        };
+        assert_eq!(alarms, [(t0 + 16 * MS, alarm)]);
+        let none = (0, 0, None, 0);
+        let want = (vec![none, none, (1, 1, None, 0)], (1, 1, 0));
+        assert_eq!(overdue_counts(&w.chains[0]), want);
+        assert_eq!(w.chains[0].count, 2);
+    }
+}
+
+/// A run of a `first` chain whose stage 1 starts 8 ms after its source, 3 ms past its constraint,
+/// and ends 30 ms after it, 10 ms past the deadline: with `overdue`, one alarm at the constraint
+/// and a miss at the deadline, none at the late publishes; without, the alarm at the publish.
+#[test]
+fn a_late_publish_after_its_overdue_alarm_alarms_no_more() {
+    for on in [true, false] {
+        let mut h = H::offline();
+        let spec = with_deadline(
+            chain("c", &["/a", "/b", "/c"], ChainMode::First),
+            20,
+            &[0, 5],
+        );
+        h.m.set_flows(vec![if on { overdue(spec) } else { spec }], Vec::new());
+        for (pid, topic) in (100..).zip(["/a", "/b", "/c"]) {
+            h.node(pid, 0xa0, &topic[1..], "/");
+            h.publisher(pid, 0xb0, 0xa0, 0xb1, topic);
+        }
+        for (pid, ms) in [(100, 0), (101, 8), (102, 30)] {
+            h.publish(pid, pid, T0 + ms * MS, 0xb0, 0xb1, 1, 0);
+        }
+        let alarms = settle_each_ms(&mut h, T0, T0 + 50 * MS);
+        let w = h.window(T0 + W);
+        let got: Vec<_> = alarms
+            .iter()
+            .map(|(t, a)| ((t - T0) / MS, a.elapsed_ns, a.overdue))
+            .collect();
+        let late = Some(8 * MS);
+        if on {
+            assert_eq!(got, [(6, 5 * MS + 1, true)]);
+            let want = (vec![(0, 0, None, 0), (1, 1, late, 0)], (1, 1, 0));
+            assert_eq!(overdue_counts(&w.chains[0]), want);
+        } else {
+            assert_eq!(got, [(8, 8 * MS, false)]);
+            let want = (vec![(0, 0, None, 0), (1, 0, late, 0)], (1, 0, 0));
+            assert_eq!(overdue_counts(&w.chains[0]), want);
+        }
+        assert_eq!(w.chains[0].count, 1);
+    }
+}
+
+/// Stage 1 starts exactly at its constraint and the chain ends exactly at its deadline: neither
+/// is overdue, also with a settle at those very times before their records came.
+#[test]
+fn a_publish_at_the_constraint_is_not_overdue() {
+    let mut h = H::offline();
+    let spec = with_deadline(
+        chain("c", &["/a", "/b", "/c"], ChainMode::First),
+        20,
+        &[0, 5],
+    );
+    h.m.set_flows(vec![overdue(spec)], Vec::new());
+    for (pid, topic) in (100..).zip(["/a", "/b", "/c"]) {
+        h.node(pid, 0xa0, &topic[1..], "/");
+        h.publisher(pid, 0xb0, 0xa0, 0xb1, topic);
+    }
+    h.publish(100, 100, T0, 0xb0, 0xb1, 1, 0);
+    h.feed();
+    h.m.settle(T0 + 5 * MS, T0, REAL);
+    h.publish(101, 101, T0 + 5 * MS, 0xb0, 0xb1, 1, 0);
+    h.feed();
+    h.m.settle(T0 + 20 * MS, T0, REAL);
+    h.publish(102, 102, T0 + 20 * MS, 0xb0, 0xb1, 1, 0);
+    let w = h.window(T0 + W);
+    assert_eq!(h.m.take_alarms(), []);
+    let want = (vec![(0, 0, None, 0), (0, 0, None, 0)], (0, 0, 0));
+    assert_eq!(overdue_counts(&w.chains[0]), want);
+    assert_eq!(w.chains[0].count, 1);
+}
+
+/// `first_mode` with stage 1 due by 7 ms and the end by 20 ms: the run from 100 ms, broken by the
+/// source at 200 ms, is overdue and unfinished; the one from 200 ms starts 10 ms and ends 30 ms
+/// after its source, so it alarms at 7 ms and misses at 20 ms.
+#[test]
+fn first_chains_raise_overdue_alarms_for_broken_and_late_runs() {
+    let mut h = H::offline();
+    let topics = ["/obstacle", "/trajectory", "/cmd"];
+    let spec = with_deadline(chain("react", &topics, ChainMode::First), 20, &[0, 7]);
+    h.m.set_flows(vec![overdue(spec)], Vec::new());
+    first_mode(&mut h);
+    let w = h.window(T0 + W);
+    let alarms: Vec<_> =
+        h.m.take_alarms()
+            .iter()
+            .map(|a| (a.t_source_ns, a.stage, a.elapsed_ns, a.overdue))
+            .collect();
+    let at = |ms| T0 + ms * MS;
+    let due = 7 * MS + 1;
+    assert_eq!(alarms, [(at(100), 1, due, true), (at(200), 1, due, true)]);
+    let want = (vec![(0, 0, None, 0), (2, 2, Some(10 * MS), 0)], (2, 2, 0));
+    assert_eq!(overdue_counts(&w.chains[0]), want);
+    assert_eq!((w.chains[0].count, w.chains[0].broken), (2, 1));
+}
+
+/// Records that come after a settle past their constraint: the alarm stands, and the publishes,
+/// in time after all, count as on time handled late.
+#[test]
+fn a_start_recorded_after_its_overdue_alarm_counts_as_on_time() {
+    let mut h = H::offline();
+    let spec = with_deadline(
+        chain("c", &["/a", "/b", "/c"], ChainMode::First),
+        20,
+        &[0, 5],
+    );
+    h.m.set_flows(vec![overdue(spec)], Vec::new());
+    for (pid, topic) in (100..).zip(["/a", "/b", "/c"]) {
+        h.node(pid, 0xa0, &topic[1..], "/");
+        h.publisher(pid, 0xb0, 0xa0, 0xb1, topic);
+    }
+    h.publish(100, 100, T0, 0xb0, 0xb1, 1, 0);
+    h.feed();
+    h.m.settle(T0 + 30 * MS, T0, REAL);
+    h.publish(101, 101, T0 + 3 * MS, 0xb0, 0xb1, 1, 0);
+    h.publish(102, 102, T0 + 10 * MS, 0xb0, 0xb1, 1, 0);
+    let w = h.window(T0 + W);
+    let alarms = h.m.take_alarms();
+    assert_eq!(alarms.len(), 1, "{alarms:?}");
+    let want = (vec![(0, 0, None, 0), (1, 1, None, 1)], (1, 1, 1));
+    assert_eq!(overdue_counts(&w.chains[0]), want);
+}
+
+/// A run from 990 ms whose publishes, in time, come only after the window at 1 s closed, as an
+/// `LTTng` chunk does, and one from 1.5 s that never starts. By `LTTng` the checks wait a window
+/// for the records: no alarm for the first, the second's after the window at 3 s. By preload the
+/// first is overdue at the window's close and its start then counts as on time.
+#[test]
+fn overdue_checks_wait_a_window_for_lttng_records() {
+    for method in [Method::Lttng, Method::Preload] {
+        let mut h = H::offline();
+        h.method = method;
+        let spec = with_deadline(
+            chain("c", &["/a", "/b", "/c"], ChainMode::First),
+            20,
+            &[0, 5],
+        );
+        h.m.set_flows(vec![overdue(spec)], Vec::new());
+        for (pid, topic) in (100..).zip(["/a", "/b", "/c"]) {
+            h.node(pid, 0xa0, &topic[1..], "/");
+            h.publisher(pid, 0xb0, 0xa0, 0xb1, topic);
+        }
+        let t0 = T0 + W - 10 * MS;
+        h.publish(100, 100, t0, 0xb0, 0xb1, 1, 0);
+        h.window(T0 + W);
+        let early = h.m.take_alarms();
+        h.publish(101, 101, t0 + 3 * MS, 0xb0, 0xb1, 1, 0);
+        h.publish(102, 102, t0 + 6 * MS, 0xb0, 0xb1, 1, 0);
+        h.publish(100, 100, T0 + W + W / 2, 0xb0, 0xb1, 1, 0);
+        let w2 = h.window(T0 + 2 * W);
+        let at_2 = h.m.take_alarms();
+        h.window(T0 + 3 * W);
+        let at_3: Vec<_> = h.m.take_alarms().iter().map(|a| a.t_source_ns).collect();
+        let on_time = overdue_counts(&w2.chains[0]).0[1].3;
+        if method == Method::Lttng {
+            assert_eq!((early.len(), at_2.len(), on_time), (0, 0, 0));
+        } else {
+            assert_eq!((early.len(), at_2.len(), on_time), (1, 1, 1));
+        }
+        assert_eq!(
+            at_3,
+            if method == Method::Lttng {
+                vec![T0 + W + W / 2]
+            } else {
+                vec![]
+            }
+        );
+        assert_eq!(w2.chains[0].count, 1);
+    }
+}
+
+#[test]
+fn an_overdue_chain_keeps_to_64_topics() {
+    let names: Vec<String> = (0..65).map(|i| format!("/t{i}")).collect();
+    let topics: Vec<&str> = names.iter().map(String::as_str).collect();
+    let spec = with_deadline(chain("long", &topics, ChainMode::Lineage), 10, &[1; 64]);
+    assert!(orma_collectd::model::chain::check(std::slice::from_ref(&spec)).is_ok());
+    let err = orma_collectd::model::chain::check(&[overdue(spec)]).unwrap_err();
+    assert_eq!(err, "chain \"long\" with overdue has more than 64 topics");
+    let fits = with_deadline(
+        chain("fits", &topics[..64], ChainMode::Lineage),
+        10,
+        &[1; 63],
+    );
+    assert!(orma_collectd::model::chain::check(&[overdue(fits)]).is_ok());
+}
+
 /// Records handled every millisecond, as orma-collectd does for a reader of alarms, give the window
 /// and the alarms that handling them at the window's end gives; the alarm of a publish is there
 /// once the records up to it are handled.
@@ -3060,53 +3322,61 @@ fn records_handled_in_steps_give_the_same_window_and_alarms() {
             elapsed_ns: 10 * MS,
             constraint_ns: 9 * MS as i64,
             deadline_ns: 19 * MS,
+            overdue: false,
         }
     );
 }
 
 /// The verdicts of `early_miss.json`, which the CLI's own test holds `orma deadline eval`
-/// to as well: one instance per window, its first alarm and whether it missed.
+/// to as well: one instance per window, its first alarm and whether it missed. A missing step
+/// was not published. A case without `overdue` gives the same with it.
 #[test]
 fn live_alarms_agree_with_the_offline_evaluation() {
     let cases: serde_json::Value = serde_json::from_str(include_str!("early_miss.json")).unwrap();
     let int = |v: &serde_json::Value| v.as_i64().unwrap();
     for case in cases.as_array().unwrap() {
-        let topics = ["/t0", "/t1", "/t2", "/t3", "/t4"];
-        let mut spec = chain("c", &topics, ChainMode::First);
-        spec.deadline = Some(ChainDeadline {
-            deadline_ns: case["deadline_ns"].as_u64().unwrap(),
-            constraints_ns: case["constraints_ns"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(int)
-                .collect(),
-        });
-        let mut h = H::offline();
-        h.m.set_flows(vec![spec], Vec::new());
-        for (pid, topic) in (100..).zip(topics) {
-            h.node(pid, 0xa0, &topic[1..], "/");
-            h.publisher(pid, 0xb0, 0xa0, 0xb1, topic);
-        }
-        for (i, instance) in (0..).zip(case["instances"].as_array().unwrap()) {
-            let t0 = T0 + i * W;
-            let steps = instance["steps_ns"].as_array().unwrap();
-            let starts = std::iter::once(0).chain(steps.iter().map(|s| s.as_u64().unwrap()));
-            for (pid, at) in (100..).zip(starts) {
-                h.publish(pid, pid, t0 + at, 0xb0, 0xb1, t0.cast_signed(), 0);
+        let given = case["overdue"].as_bool().unwrap_or(false);
+        for overdue in [given, true] {
+            let topics = ["/t0", "/t1", "/t2", "/t3", "/t4"];
+            let mut spec = chain("c", &topics, ChainMode::First);
+            spec.deadline = Some(ChainDeadline {
+                deadline_ns: case["deadline_ns"].as_u64().unwrap(),
+                constraints_ns: case["constraints_ns"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(int)
+                    .collect(),
+                overdue,
+            });
+            let mut h = H::offline();
+            h.m.set_flows(vec![spec], Vec::new());
+            for (pid, topic) in (100..).zip(topics) {
+                h.node(pid, 0xa0, &topic[1..], "/");
+                h.publisher(pid, 0xb0, 0xa0, 0xb1, topic);
             }
-            let w = h.window(t0 + W);
-            let first = stages(&w.chains[0]).iter().position(|s| s.1 > 0);
-            let want = instance["first_alarm"]
-                .as_u64()
-                .map(|k| usize::try_from(k).unwrap());
-            assert_eq!(first, want, "{instance}");
-            let misses = w.chains[0].early.as_ref().unwrap().misses;
-            assert_eq!(
-                misses,
-                u64::from(instance["miss"].as_bool().unwrap()),
-                "{instance}"
-            );
+            for (i, instance) in (0..).zip(case["instances"].as_array().unwrap()) {
+                let t0 = T0 + i * W;
+                let steps = instance["steps_ns"].as_array().unwrap();
+                let starts =
+                    std::iter::once(Some(0)).chain(steps.iter().map(serde_json::Value::as_u64));
+                for (pid, at) in (100..).zip(starts) {
+                    if let Some(at) = at {
+                        h.publish(pid, pid, t0 + at, 0xb0, 0xb1, t0.cast_signed(), 0);
+                    }
+                }
+                let w = h.window(t0 + W);
+                let first = stages(&w.chains[0]).iter().position(|s| s.1 > 0);
+                let want = instance["first_alarm"]
+                    .as_u64()
+                    .map(|k| usize::try_from(k).unwrap());
+                assert_eq!(first, want, "{instance}");
+                let e = w.chains[0].early.as_ref().unwrap();
+                let miss = u64::from(instance["miss"].as_bool().unwrap());
+                assert_eq!(e.misses, miss, "{instance}");
+                // Records in time order: every miss is counted when the deadline passes.
+                assert_eq!(e.unfinished, if overdue { miss } else { 0 }, "{instance}");
+            }
         }
     }
 }
@@ -3158,11 +3428,16 @@ fn analyze_writes_chain_steps_from_the_meta_or_the_argument() {
     let rows = std::fs::read_to_string(dir.join("analysis/chains.csv")).unwrap();
     let rows: Vec<&str> = rows.lines().collect();
     assert_eq!(rows[0], "chain,mode,step,topic,t_source_ns,latency_ns");
+    // Each source publish has a row of step 0, the broken run's at 100 ms too.
+    let source = |at| format!("react,first,0,topic:ros:/obstacle,{at},0");
     assert_eq!(
         rows[1..],
         [
+            source(T0 + MS),
             format!("react,first,1,topic:ros:/trajectory,{},{}", T0 + MS, 5 * MS),
             format!("react,first,2,topic:ros:/cmd,{},{}", T0 + MS, 8 * MS),
+            source(T0 + 100 * MS),
+            source(T0 + 200 * MS),
             format!(
                 "react,first,1,topic:ros:/trajectory,{},{}",
                 T0 + 200 * MS,
@@ -3188,10 +3463,12 @@ fn analyze_writes_chain_steps_from_the_meta_or_the_argument() {
     orma_collectd::analyze::run(&dir, vec![only]).unwrap();
     let rows = std::fs::read_to_string(dir.join("analysis/chains.csv")).unwrap();
     assert!(
-        rows.lines().skip(1).all(|l| l.starts_with("plan,first,1,")),
+        rows.lines()
+            .skip(1)
+            .all(|l| l.starts_with("plan,first,0,") || l.starts_with("plan,first,1,")),
         "{rows}"
     );
-    assert_eq!(rows.lines().count(), 1 + 3);
+    assert_eq!(rows.lines().count(), 1 + 3 + 3);
     assert!(orma_collectd::analyze::parse_chain("one=/a").is_err());
     assert_eq!(
         orma_collectd::analyze::parse_chain("p=/a,/b").unwrap().mode,

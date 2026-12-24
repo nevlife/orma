@@ -437,7 +437,7 @@
       "type": "object"
     },
     "ChainAlarm": {
-      "description": "One publish on `topic` that came after its stage's constraint. It is sent when\norma-collectd reads the publish if every measured process is on `preload`, else at the end\nof the window.",
+      "description": "One publish on `topic` that came after its stage's constraint, or with `overdue` none by\nthen. It is sent when orma-collectd reads the publish, or reads past the constraint, if\nevery measured process is on `preload`, else at the end of the window.",
       "properties": {
         "chain": {
           "type": "string"
@@ -452,13 +452,18 @@
           "type": "integer"
         },
         "elapsed_ns": {
-          "description": "From the source's publish to the publish on `topic`.",
+          "description": "From the source's publish to the publish on `topic`. When `overdue`, the first time a\nstart would have been late: `constraint_ns + 1`, or 1 below a constraint of 0.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
         "next_topic": {
           "type": "string"
+        },
+        "overdue": {
+          "default": false,
+          "description": "No publish on `topic` had come when the constraint passed. Proto 1.23.",
+          "type": "boolean"
         },
         "stage": {
           "description": "The stage that starts late: from `topic` to `next_topic`, counted from 0.",
@@ -502,6 +507,10 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "overdue": {
+          "description": "Also alarm when a constraint passes with no publish on the stage's first topic yet, and\ncount a miss when the deadline passes with none on the last. Proto 1.23.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -519,6 +528,7 @@
           "type": "integer"
         },
         "misses": {
+          "description": "With `overdue`, also the instances whose deadline passed before their end was handled.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -528,6 +538,20 @@
             "$ref": "#/$defs/EarlyStage"
           },
           "type": "array"
+        },
+        "unfinished": {
+          "default": 0,
+          "description": "Of `misses`, those counted when the deadline passed without the end. Proto 1.23.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unfinished_on_time": {
+          "default": 0,
+          "description": "Ends handled after their instance was counted `unfinished` that came by the deadline:\ntheir records reached orma-collectd late. Proto 1.23.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
@@ -1364,6 +1388,7 @@
     "EarlyStage": {
       "properties": {
         "alarms": {
+          "description": "Alarms, the overdue ones included.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1372,8 +1397,22 @@
           "format": "int64",
           "type": "integer"
         },
+        "overdue": {
+          "default": 0,
+          "description": "Alarms raised when the constraint passed with no start. Proto 1.23.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "overdue_on_time": {
+          "default": 0,
+          "description": "Starts handled after their overdue alarm that came by the constraint: their records\nreached orma-collectd late. Proto 1.23.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
         "worst_ns": {
-          "description": "The latest of those publishes, from the source's publish.",
+          "description": "The latest of those publishes, from the source's publish. With `overdue`, the latest\nstart handled after its overdue alarm.",
           "format": "uint64",
           "minimum": 0,
           "type": [

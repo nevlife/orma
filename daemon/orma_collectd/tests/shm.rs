@@ -743,19 +743,15 @@ fn the_state_holds_each_life_before_the_window_that_lists_it() {
     s.until_state(|st| life(st, true));
 }
 
-/// Two late starts of stage 1 around one in time, in windows of a minute: each alarm comes
-/// without waiting for its window, and a client that takes only alarms arms the process.
-#[test]
-fn a_late_stage_start_reaches_the_client_before_the_window_closes() {
-    const MS: u64 = 1_000_000;
-    let dir = scratch("alarm");
-    let shm = writer(&dir);
+/// A server whose client takes the alarms of `chain` (on `/a`, `/b`, `/c`) in windows of a minute,
+/// and the writer's slots of threads 4321 and 4322 with publishers of `/a` and `/b` in node `n`.
+fn alarm_server(dir: &Path, shm: &FakeShm, chain: ChainSpec) -> (Server, Client, [usize; 2]) {
     let model = orma_collectd::model::Model::live();
-    let server = Server::with(&dir, config(&dir), model, Counting::default());
+    let server = Server::with(dir, config(dir), model, Counting::default());
     let mut c = server.client("orma");
     c.request(ClientOp::Configure(Configure {
         window_s: Some(60.0),
-        chains: Some(vec![due_chain()]),
+        chains: Some(vec![chain]),
         ..no_change()
     }))
     .unwrap();
@@ -763,7 +759,7 @@ fn a_late_stage_start_reaches_the_client_before_the_window_closes() {
         streams: vec![Stream::ChainAlarm],
     })
     .unwrap();
-    until(|| armed(&shm));
+    until(|| armed(shm));
 
     let slots = [4321, 4322].map(|tid| shm.claim(tid).unwrap());
     let begin = orma_collectd::sys::mono_ns();
@@ -783,47 +779,93 @@ fn a_late_stage_start_reaches_the_client_before_the_window_closes() {
         let event = ORMA_EV_RCL_PUBLISHER_INIT;
         assert!(shm.push(slots[0], event, begin + 1, &publisher, &[topic.as_bytes()]));
     }
-    // Topic `i` is published by thread `i`.
-    let publish = |i: usize, t: u64| {
-        let call = orma_ev_publish {
-            publisher: 0x10 + i as u64,
-            message: 1,
-            stamp: 0,
-        };
-        let ret = orma_ev_rmw_publish_ret {
-            rmw_publisher: 0x20 + i as u64,
-            message: 1,
-            stamp: 0,
-            real_ns: t as i64,
-            duration_ns: 0,
-            ret: 0,
-            pad: 0,
-        };
-        assert!(shm.push(slots[i], ORMA_EV_RCL_PUBLISH, t, &call, &[]));
-        assert!(shm.push(slots[i], ORMA_EV_RMW_PUBLISH_RET, t, &ret, &[]));
+    (server, c, slots)
+}
+
+/// A publish at `t` on topic `i` of `alarm_server`, by its thread `i`.
+fn publish_on(shm: &FakeShm, slots: [usize; 2], i: usize, t: u64) {
+    let call = orma_ev_publish {
+        publisher: 0x10 + i as u64,
+        message: 1,
+        stamp: 0,
     };
+    let ret = orma_ev_rmw_publish_ret {
+        rmw_publisher: 0x20 + i as u64,
+        message: 1,
+        stamp: 0,
+        real_ns: t as i64,
+        duration_ns: 0,
+        ret: 0,
+        pad: 0,
+    };
+    assert!(shm.push(slots[i], ORMA_EV_RCL_PUBLISH, t, &call, &[]));
+    assert!(shm.push(slots[i], ORMA_EV_RMW_PUBLISH_RET, t, &ret, &[]));
+}
+
+fn next_alarm(c: &mut Client) -> ChainAlarm {
+    let ServerMessage::ChainAlarm(a) = c.until(|m| matches!(m, ServerMessage::ChainAlarm(_)))
+    else {
+        unreachable!()
+    };
+    a
+}
+
+/// Two late starts of stage 1 around one in time, in windows of a minute: each alarm comes
+/// without waiting for its window, and a client that takes only alarms arms the process.
+#[test]
+fn a_late_stage_start_reaches_the_client_before_the_window_closes() {
+    const MS: u64 = 1_000_000;
+    let dir = scratch("alarm");
+    let shm = writer(&dir);
+    let (_server, mut c, slots) = alarm_server(&dir, &shm, due_chain());
     let mut late = Vec::new();
     for ms in [7, 4, 9] {
         std::thread::sleep(Duration::from_millis(20));
         let t = orma_collectd::sys::mono_ns() - 10 * MS;
-        publish(0, t);
-        publish(1, t + ms * MS);
+        publish_on(&shm, slots, 0, t);
+        publish_on(&shm, slots, 1, t + ms * MS);
         if ms > 5 {
-            let ServerMessage::ChainAlarm(a) =
-                c.until(|m| matches!(m, ServerMessage::ChainAlarm(_)))
-            else {
-                unreachable!()
-            };
+            let a = next_alarm(&mut c);
             late.push((a.t_source_ns == t, a));
         }
     }
     for ((source, a), elapsed_ms) in late.iter().zip([7, 9]) {
         assert!(source, "{a:?}");
-        assert_eq!((a.stage, a.elapsed_ns), (1, elapsed_ms * MS));
+        assert_eq!(
+            (a.stage, a.elapsed_ns, a.overdue),
+            (1, elapsed_ms * MS, false)
+        );
         assert_eq!((a.constraint_ns, a.deadline_ns), (5 * MS as i64, 20 * MS));
         let names = (a.chain.as_str(), a.topic.as_str(), a.next_topic.as_str());
         assert_eq!(names, ("plan", "/b", "/c"));
     }
+    assert!(c.windows.is_empty());
+}
+
+/// With `overdue`, a source whose stage 1 never publishes alarms once its 5 ms pass, long before
+/// the window of a minute closes; a late publish of it afterwards sends nothing more.
+#[test]
+fn a_stage_that_never_starts_reaches_the_client_before_the_window_closes() {
+    const MS: u64 = 1_000_000;
+    let dir = scratch("overdue");
+    let shm = writer(&dir);
+    let mut chain = due_chain();
+    chain.deadline.as_mut().unwrap().overdue = true;
+    let (_server, mut c, slots) = alarm_server(&dir, &shm, chain);
+    let t = orma_collectd::sys::mono_ns();
+    publish_on(&shm, slots, 0, t);
+    let a = next_alarm(&mut c);
+    let came = orma_collectd::sys::mono_ns();
+    assert!(came > t + 5 * MS, "an alarm before its constraint: {a:?}");
+    assert_eq!((a.t_source_ns, a.stage, a.overdue), (t, 1, true));
+    assert_eq!((a.elapsed_ns, a.constraint_ns), (5 * MS + 1, 5 * MS as i64));
+    assert_eq!((a.topic.as_str(), a.next_topic.as_str()), ("/b", "/c"));
+    publish_on(&shm, slots, 1, orma_collectd::sys::mono_ns());
+    // A second source, on time, shows the first's late publish was handled without an alarm.
+    let t = orma_collectd::sys::mono_ns();
+    publish_on(&shm, slots, 0, t);
+    let a = next_alarm(&mut c);
+    assert_eq!((a.t_source_ns, a.stage, a.overdue), (t, 1, true));
     assert!(c.windows.is_empty());
 }
 

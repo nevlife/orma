@@ -468,8 +468,12 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>) -> Result<Report, String> {
                     t_source_ns,
                     latency_ns,
                 } => {
-                    let at = Some((t_source_ns + latency_ns, None));
-                    tables.add(CHAIN, &format!("{name}:{step}:{topic}"), latency_ns, at);
+                    // Step 0 is the source's publish: a row so an instance that went no further
+                    // shows, but no latency.
+                    if step > 0 {
+                        let at = Some((t_source_ns + latency_ns, None));
+                        tables.add(CHAIN, &format!("{name}:{step}:{topic}"), latency_ns, at);
+                    }
                     let mode = match mode {
                         ChainMode::Lineage => "lineage",
                         ChainMode::First => "first",

@@ -17,5 +17,17 @@
     "instances": [
       {"steps_ns": [1000000, 2000000, 3000000, 4000000], "first_alarm": 0, "miss": false}
     ]
+  },
+  {
+    "deadline_ns": 10000000,
+    "constraints_ns": [0, 2000000, 5000000, 8000000],
+    "overdue": true,
+    "instances": [
+      {"steps_ns": [1000000, null, null, null], "first_alarm": 2, "miss": true},
+      {"steps_ns": [null, null, null, null], "first_alarm": 1, "miss": true},
+      {"steps_ns": [2000001, null, null, null], "first_alarm": 1, "miss": true},
+      {"steps_ns": [1000000, 5000000, 8000000, null], "first_alarm": null, "miss": true},
+      {"steps_ns": [1000000, 3000000, 6000000, 10000000], "first_alarm": null, "miss": false}
+    ]
   }
 ]
