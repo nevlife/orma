@@ -525,9 +525,9 @@ impl Model {
                     .get(&(pid, channel))
                     .and_then(|c| c.last_take)
                     .filter(|l| l.0 == ticket);
-                if let (Some((_, input)), Some(f)) = (input, self.thread(pid, tid).stack.last_mut())
-                {
-                    f.joined.push(input);
+                // Named even when orma lost the takes: a join's publish is not guessed (D34).
+                if let Some(f) = self.thread(pid, tid).stack.last_mut() {
+                    f.joined.get_or_insert_default().extend(input.map(|i| i.1));
                 }
             }
             E::GpuWedged { result } => self.proc_mut(pid).gpu_wedged = Some(result),
@@ -922,7 +922,7 @@ impl Model {
             cb: key,
             t,
             input,
-            joined: Vec::new(),
+            joined: None,
             outputs: Vec::new(),
             dispatch,
             off: 0,
@@ -1275,7 +1275,7 @@ impl Model {
             .last()
             .map(|f| f.inputs().to_vec())
             .unwrap_or_default();
-        let joined = th.stack.last().is_some_and(|f| !f.joined.is_empty());
+        let joined = th.stack.last().is_some_and(|f| f.joined.is_some());
         // A dual (intra and rmw) publish is one message: only its first half counts.
         let mut fresh = true;
         if let Some(f) = th.stack.last_mut() {
@@ -1471,7 +1471,8 @@ impl Model {
                     step: k,
                     topic,
                     t_source_ns: t0,
-                    latency_ns: t - t0,
+                    // A commit traced late can be later than a publish handled after it.
+                    latency_ns: t.saturating_sub(t0),
                 });
             }
         }

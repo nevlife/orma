@@ -226,8 +226,8 @@ struct Frame {
     cb: CbKey,
     t: u64,
     input: Option<Input>,
-    /// The frames a flux join gave the callback, in place of `input`.
-    joined: Vec<Input>,
+    /// The frames a flux join gave the callback, in place of `input`: those orma saw taken.
+    joined: Option<Vec<Input>>,
     outputs: Vec<Out>,
     dispatch: Option<u64>,
     off: u64,
@@ -240,11 +240,7 @@ struct Frame {
 impl Frame {
     /// The messages the callback was run with, as far as orma knows.
     fn inputs(&self) -> &[Input] {
-        if self.joined.is_empty() {
-            self.input.as_slice()
-        } else {
-            &self.joined
-        }
+        self.joined.as_deref().unwrap_or(self.input.as_slice())
     }
 }
 
