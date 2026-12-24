@@ -78,6 +78,7 @@ void orma_emit_flux_py_ready(const orma_ev_flux_py_ready * ev);
 void orma_emit_flux_record_drop(const orma_ev_flux_record_drop * ev);
 void orma_emit_flux_gpu_wedged(const orma_ev_flux_gpu_wedged * ev);
 void orma_emit_flux_held_drop(const orma_ev_flux_held_drop * ev);
+void orma_emit_flux_callback_input(const orma_ev_flux_callback_input * ev);
 void orma_emit_dds_write(const orma_ev_dds_write * ev);
 void orma_emit_rcl_ipc_publish(const orma_ev_rcl_ipc_publish * ev);
 void orma_emit_rcl_ipc_take(const orma_ev_rcl_ipc_take * ev);

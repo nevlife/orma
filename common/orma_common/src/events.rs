@@ -156,6 +156,8 @@ pub const ORMA_EV_FLUX_RECORD_DROP: u16 = 143;
 pub const ORMA_EV_FLUX_GPU_WEDGED: u16 = 144;
 /// A commit held for its callback's end was dropped; a flux build before it has none.
 pub const ORMA_EV_FLUX_HELD_DROP: u16 = 145;
+/// A frame a join gives its callback; a flux build before it has none.
+pub const ORMA_EV_FLUX_CALLBACK_INPUT: u16 = 146;
 
 // Kernel scheduler (design 2.3).
 pub const ORMA_EV_SCHED_SWITCH: u16 = 192;
@@ -732,6 +734,13 @@ pub struct orma_ev_flux_held_drop {
     pub channel: u64,
     pub slot: u32,
     pub reason: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct orma_ev_flux_callback_input {
+    pub channel: u64,
+    pub ticket: u64,
 }
 
 /// `writer` is the DDS writer handle or object the call took.

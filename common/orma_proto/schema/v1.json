@@ -436,6 +436,58 @@
       ],
       "type": "object"
     },
+    "ChainAlarm": {
+      "description": "One publish on `topic` that came after its stage's constraint. It is sent when\norma-collectd reads the publish if every measured process is on `preload`, else at the end\nof the window.",
+      "properties": {
+        "chain": {
+          "type": "string"
+        },
+        "constraint_ns": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "deadline_ns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "elapsed_ns": {
+          "description": "From the source's publish to the publish on `topic`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "next_topic": {
+          "type": "string"
+        },
+        "stage": {
+          "description": "The stage that starts late: from `topic` to `next_topic`, counted from 0.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "t_source_ns": {
+          "description": "`CLOCK_MONOTONIC` time of the source's publish, which tells instances apart.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "topic": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "chain",
+        "stage",
+        "topic",
+        "next_topic",
+        "t_source_ns",
+        "elapsed_ns",
+        "constraint_ns",
+        "deadline_ns"
+      ],
+      "type": "object"
+    },
     "ChainDeadline": {
       "description": "An end-to-end deadline from the source's publish to the publish on the last topic, and\none constraint per stage: the stage from `topics[k]` to `topics[k + 1]` is late when the\npublish on `topics[k]` comes more than `constraints_ns[k]` after the source's publish. A\nconstraint below zero says the deadline is missed at the chosen probability even at once.",
       "properties": {
@@ -4325,6 +4377,20 @@
           "type": "object"
         },
         {
+          "$ref": "#/$defs/ChainAlarm",
+          "description": "Proto 1.22.",
+          "properties": {
+            "type": {
+              "const": "chain_alarm",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "$ref": "#/$defs/Reply",
           "properties": {
             "type": {
@@ -4542,12 +4608,13 @@
       "type": "object"
     },
     "Stream": {
-      "description": "`host` (proto 1.15) is the host's usage each window length; it arms no source, so a\nclient that takes it and `state` costs the observed processes nothing.",
+      "description": "`host` (proto 1.15) is the host's usage each window length; it arms no source, so a\nclient that takes it and `state` costs the observed processes nothing. `chain_alarm`\n(proto 1.22) monitors as `window` does.",
       "enum": [
         "state",
         "window",
         "event_line",
-        "host"
+        "host",
+        "chain_alarm"
       ],
       "type": "string"
     },

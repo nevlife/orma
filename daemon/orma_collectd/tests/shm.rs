@@ -742,3 +742,118 @@ fn the_state_holds_each_life_before_the_window_that_lists_it() {
     .unwrap();
     s.until_state(|st| life(st, true));
 }
+
+/// Two late starts of stage 1 around one in time, in windows of a minute: each alarm comes
+/// without waiting for its window, and a client that takes only alarms arms the process.
+#[test]
+fn a_late_stage_start_reaches_the_client_before_the_window_closes() {
+    const MS: u64 = 1_000_000;
+    let dir = scratch("alarm");
+    let shm = writer(&dir);
+    let model = orma_collectd::model::Model::live();
+    let server = Server::with(&dir, config(&dir), model, Counting::default());
+    let mut c = server.client("orma");
+    c.request(ClientOp::Configure(Configure {
+        window_s: Some(60.0),
+        chains: Some(vec![due_chain()]),
+        ..no_change()
+    }))
+    .unwrap();
+    c.request(ClientOp::Subscribe {
+        streams: vec![Stream::ChainAlarm],
+    })
+    .unwrap();
+    until(|| armed(&shm));
+
+    let slots = [4321, 4322].map(|tid| shm.claim(tid).unwrap());
+    let begin = orma_collectd::sys::mono_ns();
+    let node = orma_ev_rcl_node_init {
+        node: 0xa0,
+        rmw_node: 0,
+    };
+    let names: [&[u8]; 2] = [b"n", b"/"];
+    assert!(shm.push(slots[0], ORMA_EV_RCL_NODE_INIT, begin, &node, &names));
+    for (i, topic) in (0..).zip(["/a", "/b"]) {
+        let publisher = orma_ev_rcl_topic_init {
+            handle: 0x10 + i,
+            node: 0xa0,
+            rmw_handle: 0x20 + i,
+            queue_depth: 10,
+        };
+        let event = ORMA_EV_RCL_PUBLISHER_INIT;
+        assert!(shm.push(slots[0], event, begin + 1, &publisher, &[topic.as_bytes()]));
+    }
+    // Topic `i` is published by thread `i`.
+    let publish = |i: usize, t: u64| {
+        let call = orma_ev_publish {
+            publisher: 0x10 + i as u64,
+            message: 1,
+            stamp: 0,
+        };
+        let ret = orma_ev_rmw_publish_ret {
+            rmw_publisher: 0x20 + i as u64,
+            message: 1,
+            stamp: 0,
+            real_ns: t as i64,
+            duration_ns: 0,
+            ret: 0,
+            pad: 0,
+        };
+        assert!(shm.push(slots[i], ORMA_EV_RCL_PUBLISH, t, &call, &[]));
+        assert!(shm.push(slots[i], ORMA_EV_RMW_PUBLISH_RET, t, &ret, &[]));
+    };
+    let mut late = Vec::new();
+    for ms in [7, 4, 9] {
+        std::thread::sleep(Duration::from_millis(20));
+        let t = orma_collectd::sys::mono_ns() - 10 * MS;
+        publish(0, t);
+        publish(1, t + ms * MS);
+        if ms > 5 {
+            let ServerMessage::ChainAlarm(a) =
+                c.until(|m| matches!(m, ServerMessage::ChainAlarm(_)))
+            else {
+                unreachable!()
+            };
+            late.push((a.t_source_ns == t, a));
+        }
+    }
+    for ((source, a), elapsed_ms) in late.iter().zip([7, 9]) {
+        assert!(source, "{a:?}");
+        assert_eq!((a.stage, a.elapsed_ns), (1, elapsed_ms * MS));
+        assert_eq!((a.constraint_ns, a.deadline_ns), (5 * MS as i64, 20 * MS));
+        let names = (a.chain.as_str(), a.topic.as_str(), a.next_topic.as_str());
+        assert_eq!(names, ("plan", "/b", "/c"));
+    }
+    assert!(c.windows.is_empty());
+}
+
+/// Records are handled ahead of the window only for a client that takes alarms of a chain with a
+/// deadline.
+#[test]
+fn records_wait_for_the_window_without_a_reader_of_alarms() {
+    let dir = scratch("settle");
+    let server = Server::start(&dir, config(&dir));
+    let settled = || server.seen.0.lock().unwrap().settled;
+    let mut c = server.client("orma");
+    let subscribe = |c: &mut Client, streams| {
+        c.request(ClientOp::Subscribe { streams }).unwrap();
+        // One pass of the main loop may still be under way.
+        std::thread::sleep(Duration::from_millis(100));
+        let before = settled();
+        std::thread::sleep(Duration::from_millis(200));
+        settled() - before
+    };
+    let mut plain = due_chain();
+    plain.deadline = None;
+    let configure = |chain| {
+        ClientOp::Configure(Configure {
+            chains: Some(vec![chain]),
+            ..no_change()
+        })
+    };
+    c.request(configure(plain)).unwrap();
+    assert_eq!(subscribe(&mut c, vec![Stream::ChainAlarm]), 0);
+    c.request(configure(due_chain())).unwrap();
+    assert_eq!(subscribe(&mut c, vec![Stream::Window]), 0);
+    assert!(subscribe(&mut c, vec![Stream::ChainAlarm]) > 10);
+}

@@ -114,8 +114,9 @@ CALLS = [
     ),
     ("gpu_wedged", [I32(700)], 1, {"result": 700}),
     ("held_drop", [V(CH), U32(3), I32(1)], 15, {"channel": CH, "slot": 3, "reason": 1}),
+    ("callback_input", [V(CH), U64(78)], 16, {"channel": CH, "ticket": 78}),
 ]
-# An older flux build has no gpu_wedged or no held_drop.
+# An older flux build has no gpu_wedged, held_drop or callback_input.
 CALLS = [c for c in CALLS if hasattr(lib, "flux_trace_" + c[0])]
 
 print(os.getpid(), flush=True)

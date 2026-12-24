@@ -226,6 +226,9 @@
 // A commit held for its callback's end was dropped; a flux build before it has none.
 #define ORMA_EV_FLUX_HELD_DROP 145
 
+// A frame a join gives its callback; a flux build before it has none.
+#define ORMA_EV_FLUX_CALLBACK_INPUT 146
+
 #define ORMA_EV_SCHED_SWITCH 192
 
 #define ORMA_EV_SCHED_WAKEUP 193
@@ -748,6 +751,11 @@ typedef struct orma_ev_flux_held_drop {
   uint32_t slot;
   int32_t reason;
 } orma_ev_flux_held_drop;
+
+typedef struct orma_ev_flux_callback_input {
+  uint64_t channel;
+  uint64_t ticket;
+} orma_ev_flux_callback_input;
 
 // `writer` is the DDS writer handle or object the call took.
 typedef struct orma_ev_dds_write {

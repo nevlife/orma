@@ -483,6 +483,7 @@ impl Model {
                         topic,
                         endpoint,
                         lost: 0,
+                        last_take: None,
                     },
                 );
             }
@@ -516,6 +517,17 @@ impl Model {
                     && let Some(topic) = self.channels.get(&(pid, channel)).map(|c| c.topic)
                 {
                     *self.flux_win(topic).drop_publish.get_or_insert(0) += 1;
+                }
+            }
+            E::CallbackInput { channel, ticket } => {
+                let input = self
+                    .channels
+                    .get(&(pid, channel))
+                    .and_then(|c| c.last_take)
+                    .filter(|l| l.0 == ticket);
+                if let (Some((_, input)), Some(f)) = (input, self.thread(pid, tid).stack.last_mut())
+                {
+                    f.joined.push(input);
                 }
             }
             E::GpuWedged { result } => self.proc_mut(pid).gpu_wedged = Some(result),
@@ -910,6 +922,7 @@ impl Model {
             cb: key,
             t,
             input,
+            joined: Vec::new(),
             outputs: Vec::new(),
             dispatch,
             off: 0,
@@ -966,32 +979,31 @@ impl Model {
             if let Some(period) = timer {
                 self.topics[out.topic].timers.insert(period);
             }
-            let Some(input) = frame.input else {
-                continue;
-            };
-            let dwells = if out.intra.len() > out.main.len() {
+            let times = if out.intra.len() > out.main.len() {
                 &out.intra
             } else {
                 &out.main
             };
-            let fk = FlowKey {
-                kind: FlowKind::Sync,
-                node: owner,
-                input: Some(input.topic),
-                output: out.topic,
-            };
-            let fw = self.win.flows.entry(fk).or_default();
-            fw.count += dwells.len() as u64;
-            for &d in dwells {
-                fw.dwell.add(d);
-            }
-            if self.samples.is_some() {
-                let id = self.flow_id(&fk);
-                for &d in dwells {
-                    self.sample(Sample::Flow {
-                        id: id.clone(),
-                        dwell_ns: d,
-                    });
+            for input in frame.inputs() {
+                let fk = FlowKey {
+                    kind: FlowKind::Sync,
+                    node: owner,
+                    input: Some(input.topic),
+                    output: out.topic,
+                };
+                let fw = self.win.flows.entry(fk).or_default();
+                fw.count += times.len() as u64;
+                for &t in times {
+                    fw.dwell.add(t.saturating_sub(input.t));
+                }
+                if self.samples.is_some() {
+                    let id = self.flow_id(&fk);
+                    for &t in times {
+                        self.sample(Sample::Flow {
+                            id: id.clone(),
+                            dwell_ns: t.saturating_sub(input.t),
+                        });
+                    }
                 }
             }
         }
@@ -1221,6 +1233,10 @@ impl Model {
             origins,
             DeliveryPath::Unknown,
         );
+        // A flux build that traces a commit after it woke the subscribers has takes come first.
+        if self.pair.pending.iter().any(|p| p.sub.topic == topic) {
+            self.retry_topic(topic);
+        }
     }
 
     /// The origins the message carries for the lineage chains of its topic.
@@ -1254,11 +1270,15 @@ impl Model {
         }
         let th = self.threads.entry((pid, tid)).or_default();
         th.last_pub_topic = Some(topic);
-        let sync = th.stack.last().and_then(|f| f.input);
+        let sync = th
+            .stack
+            .last()
+            .map(|f| f.inputs().to_vec())
+            .unwrap_or_default();
+        let joined = th.stack.last().is_some_and(|f| !f.joined.is_empty());
         // A dual (intra and rmw) publish is one message: only its first half counts.
         let mut fresh = true;
         if let Some(f) = th.stack.last_mut() {
-            let dwell = f.input.map_or(0, |i| t.saturating_sub(i.t));
             let pos = if let Some(p) = f.outputs.iter().position(|o| o.topic == topic) {
                 p
             } else {
@@ -1271,23 +1291,27 @@ impl Model {
             };
             let o = &mut f.outputs[pos];
             match via {
-                Via::Main => o.main.push(dwell),
-                Via::Intra => o.intra.push(dwell),
+                Via::Main => o.main.push(t),
+                Via::Intra => o.intra.push(t),
             }
             fresh = match via {
                 Via::Main => o.main.len() > o.intra.len(),
                 Via::Intra => o.intra.len() > o.main.len(),
             };
         }
-        let mut unique = None;
+        let mut links = Vec::new();
         if let (Owner::Node(node), Some((ns, _))) = (owner, gate) {
             let dual = self.last_stamp.insert(key, ns) == Some(ns);
             fresh &= !dual;
-            unique = self.stamp_link(owner, node, ns, topic, t, sync.map(|i| i.topic), dual);
+            // A join named its inputs: nothing is left to guess.
+            if !joined {
+                let input = sync.first().map(|i| i.topic);
+                links = self.stamp_link(owner, node, ns, topic, t, input, dual);
+            }
         }
-        let mut links: Vec<(TopicIx, u64)> = unique.into_iter().collect();
-        links.extend(sync.map(|i| (i.topic, i.take)));
-        if let (None, Owner::Node(node)) = (unique, owner)
+        let unique = links.len() == 1;
+        links.extend(sync.iter().map(|i| (i.topic, i.take)));
+        if let (false, Owner::Node(node)) = (unique || joined, owner)
             && self.latest_node(node)
         {
             let latest: Vec<(TopicIx, (u64, u64))> = self
@@ -1296,7 +1320,7 @@ impl Model {
                 .map(|m| m.iter().map(|(k, v)| (*k, *v)).collect())
                 .unwrap_or_default();
             for (input, (t_take, take)) in latest {
-                if sync.is_some_and(|i| i.topic == input) {
+                if sync.iter().any(|i| i.topic == input) {
                     continue;
                 }
                 links.push((input, take));
@@ -1324,7 +1348,8 @@ impl Model {
         self.chain_publish(topic, t, fresh, &links)
     }
 
-    /// The stamp flows of a publish in `node`; the input and take of a unique link.
+    /// The stamp flows of a publish in `node`; the input and take of each link. Several leave the
+    /// flow ambiguous, and only a chain, which names the topic before this one, picks among them.
     #[allow(clippy::too_many_arguments)]
     fn stamp_link(
         &mut self,
@@ -1335,20 +1360,15 @@ impl Model {
         t: u64,
         sync_input: Option<TopicIx>,
         dual: bool,
-    ) -> Option<(TopicIx, u64)> {
-        match self
-            .stamps
-            .find(node, ns)
-            .map(|s| (s.inputs.clone(), s.t, s.take))
-        {
-            Some((inputs, t_take, take)) if inputs.len() == 1 => {
-                if dual {
-                    return Some((inputs[0], take));
-                }
+    ) -> Vec<(TopicIx, u64)> {
+        let found = self.stamps.find(node, ns).map(|s| (s.inputs.clone(), s.t));
+        match found {
+            Some((inputs, _)) if dual => inputs,
+            Some((inputs, t_take)) if inputs.len() == 1 => {
                 let fk = FlowKey {
                     kind: FlowKind::Stamp,
                     node: owner,
-                    input: Some(inputs[0]),
+                    input: Some(inputs[0].0),
                     output: topic,
                 };
                 let fw = self.win.flows.entry(fk).or_default();
@@ -1361,11 +1381,10 @@ impl Model {
                         dwell_ns: t.saturating_sub(t_take),
                     });
                 }
-                Some((inputs[0], take))
+                inputs
             }
-            Some(_) if dual => None,
-            Some((inputs, _, _)) => {
-                for input in inputs {
+            Some((inputs, _)) => {
+                for &(input, _) in &inputs {
                     let fk = FlowKey {
                         kind: FlowKind::Stamp,
                         node: owner,
@@ -1374,7 +1393,7 @@ impl Model {
                     };
                     self.win.flows.entry(fk).or_default().ambiguous += 1;
                 }
-                None
+                inputs
             }
             None if !dual && self.stamps.stamped.contains(&node) => {
                 let fk = FlowKey {
@@ -1384,9 +1403,9 @@ impl Model {
                     output: topic,
                 };
                 self.win.flows.entry(fk).or_default().count += 1;
-                None
+                Vec::new()
             }
-            None => None,
+            None => Vec::new(),
         }
     }
 
@@ -1508,6 +1527,10 @@ impl Model {
             None,
             None,
         );
+        let input = self.thread(pid, tid).last_take;
+        if let (Some(ch), Some(input)) = (self.channels.get_mut(&(pid, channel)), input) {
+            ch.last_take = Some((ticket, input));
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1641,7 +1664,14 @@ impl Model {
             }
             k => k,
         };
-        let Some(s) = self.pair.sent.get_mut(&key).filter(|s| s.t <= p.t) else {
+        // A ticket names one frame, so its take needs no check against the time of the commit.
+        let by_ticket = matches!(key, PairKey::Flux(..));
+        let Some(s) = self
+            .pair
+            .sent
+            .get_mut(&key)
+            .filter(|s| by_ticket || s.t <= p.t)
+        else {
             if !(rcl_topic || last) {
                 return false;
             }
@@ -1674,7 +1704,7 @@ impl Model {
         // A call's take is timed from its own source timestamp, which the rmw stamped inside it.
         let t_pub = match (s.call, p.source_ts) {
             (Some(c), Some(ts)) => c.mono(ts).clamp(t_sent, p.t),
-            _ => t_sent,
+            _ => t_sent.min(p.t),
         };
         if !s.origins.is_empty() {
             let origins = s.origins.clone();

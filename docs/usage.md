@@ -510,7 +510,7 @@ orma path /camera_node /control_node --via /tracker --max-nodes 8 --skip-node /d
 
 chain을 잇는 방식은 둘이다.
 
-- `lineage`(기본): 메시지마다 첫 토픽의 시각을 붙여 전달한다. 노드 안에서는 콜백 입력, stamp, 최신 입력 연결로 잇는다. stamp를 이어 주는 pipeline에 사용한다.
+- `lineage`(기본): 메시지마다 첫 토픽의 시각을 붙여 전달한다. 노드 안에서는 stamp, 콜백 입력, 최신 입력 순서로 잇는다. stamp를 이어 주는 pipeline에 사용한다.
 - `first`(`:first`): 첫 토픽의 발행마다 다음 토픽의 첫 발행을 차례로 찾는다. 다 끝나기 전에 첫 토픽이 다시 발행되면 앞 것은 broken이다. stamp를 잇지 않는 노드(planning 등)에 사용하고, 첫 토픽의 주기가 chain latency보다 길어야 한다.
 
 측정 조건:
@@ -524,12 +524,35 @@ chain을 잇는 방식은 둘이다.
 - stamp로 입력 하나가 정해지면 그 연결을 먼저 사용하고, stamp가 모호하거나 맞지 않는 경우에만 최신 입력으로 잇는다.
 - 입력을 모았다가 나중에 처리하는 노드에서는 연결이 틀리므로, 고른 노드에만 사용한다.
 
+### 갈라지고 합쳐지는 경로
+
+chain 하나는 한 줄로 이어진 경로다. 경로가 갈라지거나 합쳐지면 처음부터 끝까지의 경로마다 chain을 하나씩 적는다.
+
+```bash
+orma record --max-duration 60 \
+  --chain camera=/image,/objects,/cmd \
+  --chain lidar=/cloud,/obstacles,/cmd
+```
+
+합치는 노드의 출력은 각 chain에서 그 출력에 실제로 쓰인 입력과 이어진다.
+
+| 합치는 방법 | 잇는 기준 |
+| --- | --- |
+| flux의 `Join` | flux가 알려 주는, 콜백에 넘긴 프레임. stamp가 서로 다르거나 `latest` 입력이어도 된다 |
+| 입력의 stamp가 모두 같고, 출력도 그 stamp를 가진다(`message_filters`의 `TimeSynchronizer` 등) | stamp |
+| 입력마다 가장 최근 메시지를 쓴다 | `--latest-node` |
+| stamp가 다른 입력을 묶는다(`ApproximateTime` 등) | 콜백을 실행시킨 입력만 잇는다. 나머지 chain은 broken이 된다 |
+
+- `Join`이 어떤 입력 없이 실행되면 그 출력은 그 입력의 chain에서 broken으로 센다.
+- `latest` 입력과 `--latest-node`로 이은 chain의 e2e는 출력할 때 그 입력이 얼마나 오래됐는지를 뜻한다. 입력 하나가 여러 출력에 쓰이면 출력마다 센다.
+- 마감은 chain마다 준다. 어느 경로가 늦어도 그 경로의 chain에서 경보가 난다.
+
 ### 조기 deadline miss 탐지
 
 chain에 e2e deadline을 주면, 단계가 시작될 때마다 첫 토픽의 발행부터 그때까지 걸린 시간을 그 단계의 제한과 비교한다. 제한을 넘으면 chain이 끝나기 전에 경보를 낸다. 방법은 Toba, Baruah, Azumi, "Enhancing Deadline Miss Early Detection for DAG Tasks with Variable Probabilistic Thresholds"(ACM TECS 2026)를 따른다. 경보는 보고만 하고 다른 동작을 일으키지 않는다.
 
 - 단계 k는 `topics[k]`의 발행부터 `topics[k+1]`의 발행까지다. 단계의 시작은 `topics[k]`의 발행이고, 단계 시간에는 전송, 대기, 실행이 함께 들어 있다.
-- 분기와 합류가 없는 chain(토픽 순서)만 다룬다.
+- 경로가 갈라지거나 합쳐지면 경로마다 chain과 제한을 따로 만든다. 출력은 가장 늦은 입력을 기다리므로, 모든 경로의 경보를 함께 본다.
 
 ```bash
 orma record --max-duration 600 --chain plan=/planning/trajectory,/control/cmd,/control/command:first
@@ -539,6 +562,7 @@ orma deadline eval <directory>/analysis/chains.csv --chain plan=/planning/trajec
 orma deadline build <directory>/analysis/chains.csv --chain plan=/planning/trajectory,/control/cmd,/control/command:first \
      --deadline-ms 30 --threshold 0.8-1.0:time -o plan.json
 orma record --max-duration 600 --chain-file plan.json
+orma deadline watch plan.json
 ```
 
 | 옵션 | 뜻 | 기본 |
@@ -568,13 +592,16 @@ orma record --max-duration 600 --chain-file plan.json
 
 실시간:
 
-- `--chain-file`로 준 chain은 orma-collectd가 chain 토픽의 발행마다 단계의 시작을 제한과 비교한다.
+- `--chain-file`이나 `orma deadline watch`로 준 chain은 orma-collectd가 chain 토픽의 발행마다 단계의 시작을 제한과 비교한다.
+- `orma deadline watch FILE`은 경보마다 한 줄을 바로 출력한다. 늦은 단계, 첫 토픽의 발행부터 걸린 시간, 제한, deadline, 발행 뒤 경보가 도착할 때까지 걸린 시간이 나온다. Ctrl-C를 누르면 모니터링의 chain을 시작 전으로 되돌리고 종료한다.
 - window의 `chains[].early`에 deadline, deadline을 넘긴 instance 수(`misses`), 단계별 제한, 경보 수(`alarms`), 가장 늦은 시작(`worst_ns`)이 실린다.
 - 경보가 있던 단계마다 window당 `chain_early_miss` event line 하나가 나온다. `orma record`가 기록 중에 출력한다. `--no-follow`로 시작한 기록의 경보는 `windows.jsonl`의 `chains[].early`에서 본다.
 
 제약:
 
-- orma-collectd는 window가 닫힐 때 그 window의 이벤트를 처리한다. 경보는 window 길이(기본 1 s) 이상 늦게 나온다.
+- `watch`의 경보가 바로 나오려면 측정하는 프로세스가 모두 `preload` 방식(`orma run`)이어야 한다. `uprobe`나 `lttng` 방식의 프로세스가 하나라도 있으면 window가 닫힐 때 나온다. window 길이는 기본 1 s다.
+- 경보는 단계의 첫 토픽이 발행될 때 난다. 앞 단계가 멈춰 발행하지 않으면 경보도 나지 않는다.
+- `chain_early_miss` event line과 `chains[].early`는 window가 닫힐 때 나온다.
 - 첫 단계의 시작은 첫 토픽의 발행이라 걸린 시간이 늘 0이다. 첫 단계의 경보는 제한이 0보다 작을 때만 나고, 그때는 모든 instance가 경보다.
 - `first` chain에서 끝나기 전에 첫 토픽이 다시 발행된 instance(broken)는 분포와 평가에 들지 않는다. 오래 걸린 instance가 빠지므로 분포가 짧은 쪽으로 치우친다.
 - 실시간 경보 수는 단계마다 센다. 한 instance가 두 단계에서 경보를 내면 둘로 센다.

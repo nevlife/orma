@@ -295,6 +295,17 @@ pub fn flux_held_drop(ctx: ProbeContext) -> u32 {
     0
 }
 
+// callback_input(channel, ticket)
+#[uprobe]
+pub fn flux_callback_input(ctx: ProbeContext) -> u32 {
+    let ev = orma_ev_flux_callback_input {
+        channel: a(&ctx, 0),
+        ticket: a(&ctx, 1),
+    };
+    hot(ORMA_EV_FLUX_CALLBACK_INPUT, &ev);
+    0
+}
+
 // gpu_wedged(result): once per process, so it rides with the discovery probes.
 #[uprobe]
 pub fn flux_gpu_wedged(ctx: ProbeContext) -> u32 {

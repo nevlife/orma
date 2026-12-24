@@ -1044,6 +1044,36 @@ def cmd_deadline(args):
         raise OrmaError(str(e)) from None
 
 
+def print_alarm(m):
+    """One late stage start; `seen` is how long after the publish it reached this command."""
+    seen = time.monotonic_ns() - m["t_source_ns"] - m["elapsed_ns"]
+    values = (m["elapsed_ns"], m["constraint_ns"], m["deadline_ns"], seen)
+    start, limit, deadline, seen = (f"{v / 1e6:.1f} ms" for v in values)
+    print(
+        f"{m['chain']} stage {m['stage']} ({m['topic']} -> {m['next_topic']}): started {start} "
+        f"after the source, limit {limit}, deadline {deadline}; seen {seen} later",
+        flush=True,
+    )
+
+
+def cmd_deadline_watch(args):
+    names = {c["name"] for c in args.chains}
+    with orma_client.connect() as c:
+        chains = c.state["monitor"].get("chains", [])
+        kept = [x for x in chains if x["name"] not in names]
+        try:
+            c.request("configure", chains=kept + args.chains)
+            c.request("subscribe", streams=["chain_alarm"])
+            while True:
+                m = c.next_message()
+                if m["type"] == "chain_alarm" and m["chain"] in names:
+                    print_alarm(m)
+        except KeyboardInterrupt:
+            return 0
+        finally:
+            c.request("configure", chains=chains)
+
+
 def cmd_report(args):
     from orma_cli import report
 
@@ -1489,6 +1519,9 @@ def parser():
         d.add_argument("--deadline-ms", type=float, required=True, metavar="MS")
         d.add_argument("--bin-us", type=int, default=100, metavar="US", help="default 100")
         d.set_defaults(run=cmd_deadline)
+    w = dsub.add_parser("watch", help="print each late stage start as it happens, until Ctrl-C")
+    w.add_argument("chains", type=chain_file, metavar="FILE", help="from orma deadline build")
+    w.set_defaults(run=cmd_deadline_watch)
     build, evaluate = dsub.choices["build"], dsub.choices["eval"]
     build.add_argument("--threshold", required=True, metavar="TH|MIN-MAX:job|MIN-MAX:time")
     build.add_argument("-o", dest="output", required=True, metavar="FILE")

@@ -67,6 +67,10 @@ pub struct Seen {
     pub latest_nodes: Vec<String>,
     /// What each window lists as its chains.
     pub window_chains: Vec<Chain>,
+    /// How often records were handled before their window closed.
+    pub settled: u64,
+    /// What the next `take_alarms` gives.
+    pub alarms: Vec<ChainAlarm>,
 }
 
 /// An `Ingest` that only counts, the stand-in for `WP3b`'s model.
@@ -127,6 +131,44 @@ impl Model for Counting {
             .iter()
             .map(|r| r.as_str().to_string())
             .collect();
+    }
+    fn settle(&mut self, _: u64, _: u64, _: u64) {
+        self.0.lock().unwrap().settled += 1;
+    }
+    fn take_alarms(&mut self) -> Vec<ChainAlarm> {
+        std::mem::take(&mut self.0.lock().unwrap().alarms)
+    }
+}
+
+pub fn no_change() -> Configure {
+    Configure {
+        window_s: None,
+        bandwidth: None,
+        sched: None,
+        malloc: None,
+        pss: None,
+        expected_hz: None,
+        gpu: None,
+        dds: None,
+        rmw: None,
+        loss: None,
+        futex: None,
+        chains: None,
+        latest_nodes: None,
+    }
+}
+
+/// `/a` -> `/b` -> `/c`, by the first publish after the source's, due 20 ms after it; stage 1 is
+/// to start within 5 ms.
+pub fn due_chain() -> ChainSpec {
+    ChainSpec {
+        name: "plan".into(),
+        topics: ["/a", "/b", "/c"].map(String::from).to_vec(),
+        mode: ChainMode::First,
+        deadline: Some(ChainDeadline {
+            deadline_ns: 20_000_000,
+            constraints_ns: vec![0, 5_000_000],
+        }),
     }
 }
 
@@ -198,9 +240,13 @@ pub struct Server {
 
 impl Server {
     pub fn start(dir: &Path, config: Config) -> Server {
-        let socket = config.socket();
         let seen = Counting::default();
-        let model = seen.clone();
+        Server::with(dir, config, seen.clone(), seen)
+    }
+
+    /// A server on `model`, which `seen` need not watch.
+    pub fn with(dir: &Path, config: Config, model: impl Model + 'static, seen: Counting) -> Server {
+        let socket = config.socket();
         let stop = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&stop);
         let thread = thread::spawn(move || server::run(config, Box::new(model), &flag));

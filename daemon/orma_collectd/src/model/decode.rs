@@ -222,6 +222,10 @@ pub enum E {
         channel: u64,
         reason: i32,
     },
+    CallbackInput {
+        channel: u64,
+        ticket: u64,
+    },
     SchedSwitch {
         next_tid: u32,
         cpu: u32,
@@ -627,6 +631,13 @@ pub fn decode(r: &Record<'_>) -> Option<E> {
             E::HeldDrop {
                 channel: p.channel,
                 reason: p.reason,
+            }
+        }
+        ORMA_EV_FLUX_CALLBACK_INPUT => {
+            let p: orma_ev_flux_callback_input = r.payload();
+            E::CallbackInput {
+                channel: p.channel,
+                ticket: p.ticket,
             }
         }
         ORMA_EV_SCHED_SWITCH => {

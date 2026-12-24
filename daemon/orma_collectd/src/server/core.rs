@@ -40,6 +40,9 @@ mod lttng;
 const SEC: u64 = 1_000_000_000;
 const SCAN_EVERY_NS: u64 = SEC;
 const RECENT: usize = 16;
+/// How long after its time stamp a preload record may still be missing from its ring: the writer
+/// can be preempted between the two.
+const SETTLE_NS: u64 = 1_000_000;
 const DRAIN_AGAIN: Duration = Duration::from_millis(20);
 /// The longest an ending recording waits for ormad's records.
 const FLUSH_WAIT_NS: u64 = 2_000_000_000;
@@ -66,6 +69,7 @@ pub(super) struct Client {
     window: bool,
     event_line: bool,
     host: bool,
+    chain_alarm: bool,
     replays: BTreeMap<String, Replay>,
 }
 
@@ -319,6 +323,7 @@ impl Core {
                 window: false,
                 event_line: false,
                 host: false,
+                chain_alarm: false,
                 replays: BTreeMap::new(),
             },
         );
@@ -454,10 +459,52 @@ impl Core {
         self.broadcast(&ServerMessage::EventLine(line), |c| c.event_line);
     }
 
-    /// Someone watches windows: a client that only asks for state or recordings costs the
-    /// observed processes nothing.
+    /// Someone watches windows or chain alarms: a client that only asks for state or recordings
+    /// costs the observed processes nothing.
     fn monitoring(&self) -> bool {
-        self.clients.values().any(|c| c.hello.is_some() && c.window)
+        self.clients
+            .values()
+            .any(|c| c.hello.is_some() && (c.window || c.chain_alarm))
+    }
+
+    fn send_alarms(&mut self) {
+        for alarm in self.ingest.take_alarms() {
+            self.broadcast(&ServerMessage::ChainAlarm(alarm), |c| c.chain_alarm);
+        }
+    }
+
+    /// Whether chain alarms go out before the window closes: a client takes them, a chain has a
+    /// deadline, and every measured process writes shared memory. ormad's and `LTTng`'s records
+    /// come later than that, and handled out of order they break the chains.
+    fn alarms_early(&self) -> bool {
+        let uprobes = self.ormad == OrmadLink::Connected && self.ormad_sent.hot != Sel::None;
+        self.clients.values().any(|c| c.chain_alarm)
+            && self
+                .active
+                .iter()
+                .flat_map(|r| r.options().chains.iter().flatten())
+                .chain(&self.chains)
+                .any(|c| c.deadline.is_some())
+            && !uprobes
+            && !self
+                .shm
+                .files
+                .values()
+                .any(|f| !f.preload() && self.lttng_takes(f.pid))
+    }
+
+    /// Between ticks: the alarms of the records written so far. False when they wait for the
+    /// window.
+    pub(super) fn early_alarms(&mut self) -> bool {
+        if !self.alarms_early() {
+            return false;
+        }
+        let now = sys::mono_ns();
+        self.drain(now);
+        self.ingest
+            .settle(now.saturating_sub(SETTLE_NS), now, sys::real_ns());
+        self.send_alarms();
+        true
     }
 
     fn selected(&self, pid: u32) -> bool {
@@ -1007,6 +1054,7 @@ impl Core {
         self.ingest
             .set_lttng_span(std::mem::take(&mut self.lt.span_ns));
         let mut w = self.ingest.window(now, real, window_ns, true);
+        self.send_alarms();
         self.early_lines(&w.chains);
         self.devices.fill(&mut w, sys::mono_ns());
         for f in self.shm.files.values().filter(|f| f.preload()) {
@@ -1658,6 +1706,7 @@ impl Core {
                     c.window = streams.contains(&Stream::Window);
                     c.event_line = streams.contains(&Stream::EventLine);
                     c.host = streams.contains(&Stream::Host);
+                    c.chain_alarm = streams.contains(&Stream::ChainAlarm);
                 }
                 // A first window watcher arms the sources now rather than at the next scan.
                 self.refresh();

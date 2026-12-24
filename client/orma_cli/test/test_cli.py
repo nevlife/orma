@@ -738,6 +738,29 @@ def test_record_sends_the_chains_of_a_chain_file(fake, tmp_path):
     assert start["chains"] == [{"name": "p", "topics": ["/x", "/y"], "mode": "lineage"}, chain]
 
 
+def test_deadline_watch_prints_each_alarm_and_puts_the_chains_back(fake, env, tmp_path):
+    before = json.loads((GOLDEN / "server" / "state.json").read_text())["monitor"]["chains"]
+    chain = {"name": "plan", "topics": ["/a", "/b"], "mode": "first"}
+    chain["deadline"] = {"deadline_ns": 30000000, "constraints_ns": [0]}
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps({"chains": [chain]}))
+    argv = orma("deadline", "watch", str(path))
+    process = subprocess.Popen(argv, stdout=subprocess.PIPE, text=True)
+    line = process.stdout.readline()
+    process.send_signal(signal.SIGINT)
+    assert process.wait(10) == 0
+    assert line.startswith(
+        "plan stage 1 (/control/cmd -> /control/command): started 15.5 ms after the source, "
+        "limit 12.0 ms, deadline 30.0 ms; seen "
+    )
+    assert [without_id(r) for r in fake.requests()][1:] == [
+        {"op": "configure", "chains": before + [chain]},
+        {"op": "subscribe", "streams": ["chain_alarm"]},
+        {"op": "configure", "chains": before},
+        {"op": "bye"},
+    ]
+
+
 def test_a_bad_chain_file_is_a_usage_error(tmp_path, capsys):
     path = tmp_path / "c.json"
     path.write_text("[]")

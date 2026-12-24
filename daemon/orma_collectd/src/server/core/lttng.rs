@@ -344,6 +344,10 @@ mod tests {
         }
         fn set_probes(&mut self, _: bool, _: Sel) {}
         fn set_flows(&mut self, _: Vec<ChainSpec>, _: Vec<Regex>) {}
+        fn settle(&mut self, _: u64, _: u64, _: u64) {}
+        fn take_alarms(&mut self) -> Vec<ChainAlarm> {
+            Vec::new()
+        }
     }
 
     #[test]

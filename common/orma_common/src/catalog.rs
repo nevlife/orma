@@ -613,6 +613,13 @@ pub const CATALOG: &[EventInfo] = &[
         true
     ),
     ev!(
+        ORMA_EV_FLUX_CALLBACK_INPUT,
+        "flux_callback_input",
+        orma_ev_flux_callback_input,
+        0,
+        true
+    ),
+    ev!(
         ORMA_EV_SCHED_SWITCH,
         "sched_switch",
         orma_ev_sched_switch,

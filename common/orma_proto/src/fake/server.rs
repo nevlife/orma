@@ -13,6 +13,7 @@ use crate::msg::*;
 
 pub const GOLDEN_STATE: &str = include_str!("../../golden/server/state.json");
 pub const GOLDEN_WINDOW: &str = include_str!("../../golden/server/window.json");
+pub const GOLDEN_CHAIN_ALARM: &str = include_str!("../../golden/server/chain_alarm.json");
 pub const GOLDEN_EVENT_LINE: &str = include_str!("../../golden/server/event_line.json");
 pub const GOLDEN_HOST: &str = include_str!("../../golden/server/host.json");
 pub const GOLDEN_SHOW: &str = include_str!("../../golden/server/reply_record_show.json");
@@ -134,6 +135,9 @@ fn serve(mut stream: UnixStream, shared: &Mutex<Shared>) -> io::Result<()> {
                 }
                 if streams.contains(&Stream::Host) {
                     out.push(golden(GOLDEN_HOST));
+                }
+                if streams.contains(&Stream::ChainAlarm) {
+                    out.push(golden(GOLDEN_CHAIN_ALARM));
                 }
                 out
             }

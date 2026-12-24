@@ -15,10 +15,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use orma_proto::Ingest;
-use orma_proto::msg::ChainSpec;
+use orma_proto::msg::{ChainAlarm, ChainSpec};
 use regex::Regex;
 
 pub use self::core::Core;
@@ -28,6 +28,8 @@ use crate::sources::ormad;
 use crate::sys::{self, Disk};
 
 const TICK: Duration = Duration::from_millis(20);
+/// Between ticks while a client takes chain alarms as they come (design 20.20).
+const ALARM_TICK: Duration = Duration::from_millis(2);
 
 pub struct Config {
     /// `$XDG_RUNTIME_DIR/orma`: socket, instance lock, `LTTNG_HOME`.
@@ -120,6 +122,10 @@ pub trait Model: Ingest + Send {
     fn set_probes(&mut self, gpu: bool, futex: Sel);
     /// The chains to measure, and the nodes whose outputs link to their latest inputs.
     fn set_flows(&mut self, chains: Vec<ChainSpec>, latest_nodes: Vec<Regex>);
+    /// Handles the records up to `until` before their window closes.
+    fn settle(&mut self, until: u64, mono_ns: u64, real_ns: u64);
+    /// The chain alarms of the records handled since the last call.
+    fn take_alarms(&mut self) -> Vec<ChainAlarm>;
 }
 
 impl Model for crate::model::Model {
@@ -152,6 +158,12 @@ impl Model for crate::model::Model {
     }
     fn set_flows(&mut self, chains: Vec<ChainSpec>, latest_nodes: Vec<Regex>) {
         crate::model::Model::set_flows(self, chains, latest_nodes);
+    }
+    fn settle(&mut self, until: u64, mono_ns: u64, real_ns: u64) {
+        crate::model::Model::settle(self, until, mono_ns, real_ns);
+    }
+    fn take_alarms(&mut self) -> Vec<ChainAlarm> {
+        crate::model::Model::take_alarms(self)
     }
 }
 
@@ -188,7 +200,11 @@ pub fn run(config: Config, model: Box<dyn Model>, stop: &AtomicBool) -> io::Resu
         if let Some(exit) = core.lock().unwrap().tick(stop.load(Ordering::Relaxed)) {
             break exit;
         }
-        thread::sleep(TICK);
+        let next = Instant::now() + TICK;
+        while core.lock().unwrap().early_alarms() && Instant::now() + ALARM_TICK < next {
+            thread::sleep(ALARM_TICK);
+        }
+        thread::sleep(next.saturating_duration_since(Instant::now()));
     };
     ormad_stop.store(true, Ordering::Relaxed);
     drop(listener);

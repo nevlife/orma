@@ -606,6 +606,7 @@ flux executor는 wait word에서 잠들고, 발행자가 깨우면 콜백을 실
 - 깨어남과 깨운 원인(`flux_wake`)
 - 콜백 시작과 끝(`flux_callback_start`, `flux_callback_end`). 시작은 엔드포인트를, 끝은 delivered 여부, 채널, 세그먼트를 싣는다
 - take(`flux_take`). ticket, slot, 놓친 프레임 수, `header.stamp`를 싣는다. 발행 쪽 `flux_commit`과 `(segment, ticket)`으로 짝짓는다
+- `Join`이 콜백에 넘기는 프레임(`flux_callback_input`). 프레임마다 하나이고, 같은 `(channel, ticket)`의 `take`와 짝짓는다. `Join`은 프레임을 앞선 콜백에서 받아 두므로, orma는 이것으로 출력을 쓰인 입력 모두와 잇는다. 이 함수가 없는 이전 flux build에서는 그 콜백 안의 첫 take만 입력으로 본다
 - borrow 거절과 이유(`flux_refused`)
 - lease 끝(`flux_release`). `held`가 1이면 완료 신호 대기가 실패해 borrow를 점유한 채 남았다는 뜻이다
 - Python: GIL 대기(`flux_py_gil`, phase 0과 1 사이)와 프레임을 Python 객체로 만든 시점(`flux_py_ready`). `py_ready`는 같은 `(channel, ticket)`의 `take`와 짝짓는다

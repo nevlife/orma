@@ -474,7 +474,7 @@ struct flux_tally
 static void flux_one(const orma_record * r, void * arg)
 {
   struct flux_tally * t = arg;
-  if (r->event < ORMA_EV_FLUX_CHANNEL_INIT || r->event > ORMA_EV_FLUX_HELD_DROP) {
+  if (r->event < ORMA_EV_FLUX_CHANNEL_INIT || r->event > ORMA_EV_FLUX_CALLBACK_INPUT) {
     return;
   }
   t->events++;
@@ -510,7 +510,7 @@ static void check_flux(const char * mode, const char * stub)
   stub_wedge(700);
   __atomic_store_n(&header->armed, 1, __ATOMIC_RELAXED);
   stub_run(FLUX_ROUNDS);
-  CHECK(stub_calls() == 12 + 10 * FLUX_ROUNDS);
+  CHECK(stub_calls() == 13 + 10 * FLUX_ROUNDS);
 
   struct flux_tally t = {0};
   each_record(slot_of((uint32_t)gettid()), flux_one, &t);
@@ -518,7 +518,7 @@ static void check_flux(const char * mode, const char * stub)
     CHECK(t.events == 0 && flux_count(ORMA_AGG_CALLBACK, 1, 0xE0) == 0);
     return;
   }
-  CHECK(t.events == 12 + 10 * FLUX_ROUNDS && t.commits == FLUX_ROUNDS && t.strings_ok);
+  CHECK(t.events == 13 + 10 * FLUX_ROUNDS && t.commits == FLUX_ROUNDS && t.strings_ok);
   CHECK(t.wedged == 700);
   CHECK(t.last_stamp == (5u | ((uint64_t)FLUX_ROUNDS << 32)));
   const uint64_t take_ns = 0x5000000000u + FLUX_ROUNDS;

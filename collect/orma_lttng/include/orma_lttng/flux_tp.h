@@ -157,6 +157,11 @@ LTTNG_UST_TRACEPOINT_EVENT(
                         lttng_ust_field_integer(uint32_t, slot, slot_arg)
                           lttng_ust_field_integer(int32_t, reason, reason_arg)))
 
+LTTNG_UST_TRACEPOINT_EVENT(
+  flux, callback_input, LTTNG_UST_TP_ARGS(const void *, channel_arg, uint64_t, ticket_arg),
+  LTTNG_UST_TP_FIELDS(lttng_ust_field_integer_hex(uintptr_t, channel, (uintptr_t)channel_arg)
+                        lttng_ust_field_integer(uint64_t, ticket, ticket_arg)))
+
 #endif  // ORMA_FLUX_TP_H
 
 #include <lttng/tracepoint-event.h>

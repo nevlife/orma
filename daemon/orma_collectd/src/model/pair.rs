@@ -198,11 +198,10 @@ impl Pairing {
 }
 
 pub struct StampTake {
-    /// The input topics that took this stamp in the node; more than one is ambiguous.
-    pub inputs: Vec<TopicIx>,
+    /// The input topics that took this stamp in the node, each with the number of its last take;
+    /// more than one is ambiguous.
+    pub inputs: Vec<(TopicIx, u64)>,
     pub t: u64,
-    /// The number of the last take.
-    pub take: u64,
 }
 
 #[derive(Default)]
@@ -222,13 +221,12 @@ impl StampIndex {
             .or_insert_with(|| StampTake {
                 inputs: Vec::new(),
                 t,
-                take,
             });
-        if !e.inputs.contains(&topic) {
-            e.inputs.push(topic);
+        match e.inputs.iter_mut().find(|i| i.0 == topic) {
+            Some(i) => i.1 = take,
+            None => e.inputs.push((topic, take)),
         }
         e.t = t;
-        e.take = take;
         self.order.push_back((t, node, stamp_ns));
         while self.order.len() > STAMP_CAP {
             self.drop_front();

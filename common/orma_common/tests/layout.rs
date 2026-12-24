@@ -300,6 +300,7 @@ fn layouts() -> Vec<Layout> {
             slot,
             reason
         }),
+        layout!(orma_ev_flux_callback_input { channel, ticket }),
         layout!(orma_ev_sched_switch {
             prev_state,
             next_tid,

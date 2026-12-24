@@ -229,6 +229,7 @@ int main(int argc, char ** argv)
     flux_trace_record_drop(H(i), 0, 3, 0);
     flux_trace_gpu_wedged(700);
     flux_trace_held_drop(H(i), 0, 0);
+    flux_trace_callback_input(H(i), 7 + i);
 #endif
   }
 
@@ -289,9 +290,10 @@ int main(int argc, char ** argv)
   }
 #if ORMA_FLUX
   const char * flux[] = {
-    "channel_init",  "claim",   "loan",     "loan_end",    "commit",         "take",
-    "release",       "refused", "wait",     "wake",        "callback_start", "callback_end",
-    "endpoint_init", "py_gil",  "py_ready", "record_drop", "gpu_wedged",     "held_drop",
+    "channel_init",   "claim",        "loan",          "loan_end",       "commit",
+    "take",           "release",      "refused",       "wait",           "wake",
+    "callback_start", "callback_end", "endpoint_init", "py_gil",         "py_ready",
+    "record_drop",    "gpu_wedged",   "held_drop",     "callback_input",
   };
   for (size_t i = 0; i < sizeof flux / sizeof flux[0]; i++) {
     char name[96];

@@ -5,6 +5,7 @@
 
 mod collectd;
 
+use std::collections::BTreeMap;
 use std::mem::offset_of;
 use std::os::unix::fs::FileExt;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -942,4 +943,66 @@ fn gpu_dds_and_futex_probes_follow_the_recordings_that_ask() {
     assert_eq!(meta(&recs[1].1).counts[&entity].events, 5);
     until(|| !server.seen.0.lock().unwrap().gpu);
     assert!(!server.seen.0.lock().unwrap().loss);
+}
+
+/// ormad's records come later than the shared memory's: while its probes measure a process, chain
+/// alarms wait for the window. They go only to the clients that take them.
+#[test]
+fn chain_alarms_wait_for_the_window_while_uprobes_measure_a_process() {
+    let dir = scratch("alarm_uprobe");
+    let server = Server::start(&dir, config(&dir));
+    let fake = FakeOrmad::start(&dir.join("ormad.sock"));
+    let mut c = server.client("orma");
+    c.until_state(|s| s.sources.ormad == OrmadLink::Connected);
+    c.request(ClientOp::Configure(Configure {
+        chains: Some(vec![due_chain()]),
+        ..no_change()
+    }))
+    .unwrap();
+    c.request(ClientOp::Subscribe {
+        streams: vec![Stream::ChainAlarm],
+    })
+    .unwrap();
+    let settled = || server.seen.0.lock().unwrap().settled;
+    let mut select = |method_by_pid: BTreeMap<String, Method>| {
+        let selection = Selection {
+            pids: vec![TRACED],
+            ..Default::default()
+        };
+        c.request(ClientOp::Select(Select {
+            selection,
+            method_by_pid,
+        }))
+        .unwrap();
+        thread::sleep(Duration::from_millis(100));
+        let before = settled();
+        thread::sleep(Duration::from_millis(200));
+        settled() - before
+    };
+    assert!(select([(TRACED.to_string(), Method::Preload)].into()) > 10);
+    assert_eq!(select([(TRACED.to_string(), Method::Uprobe)].into()), 0);
+    assert!(fake.has(|o| attached(o, ProbeSet::Hot, false, &[TRACED])));
+
+    let mut gui = server.client("rqt_orma");
+    gui.request(ClientOp::Subscribe {
+        streams: vec![Stream::Window],
+    })
+    .unwrap();
+    let alarm = ChainAlarm {
+        chain: "plan".into(),
+        stage: 1,
+        topic: "/b".into(),
+        next_topic: "/c".into(),
+        t_source_ns: 1,
+        elapsed_ns: 7_000_000,
+        constraint_ns: 5_000_000,
+        deadline_ns: 20_000_000,
+    };
+    server.seen.0.lock().unwrap().alarms = vec![alarm.clone()];
+    let came = c.until(|m| matches!(m, ServerMessage::ChainAlarm(_)));
+    assert_eq!(came, ServerMessage::ChainAlarm(alarm));
+    gui.until(|m| {
+        assert!(!matches!(m, ServerMessage::ChainAlarm(_)));
+        matches!(m, ServerMessage::Window(_)) && server.seen.0.lock().unwrap().alarms.is_empty()
+    });
 }

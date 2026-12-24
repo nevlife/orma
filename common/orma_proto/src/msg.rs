@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// `[major, minor]`.
 pub type Version = [u16; 2];
-pub const PROTO: Version = [1, 21];
+pub const PROTO: Version = [1, 22];
 pub const META_SCHEMA: u32 = 1;
 pub const HIST_LOG2: &str = "log2";
 
@@ -37,8 +37,9 @@ enums! {
     pub enum Method { Uprobe, Preload, Lttng }
     pub enum RecordMethod { Auto, Uprobe, Preload, Lttng }
     /// `host` (proto 1.15) is the host's usage each window length; it arms no source, so a
-    /// client that takes it and `state` costs the observed processes nothing.
-    pub enum Stream { State, Window, EventLine, Host }
+    /// client that takes it and `state` costs the observed processes nothing. `chain_alarm`
+    /// (proto 1.22) monitors as `window` does.
+    pub enum Stream { State, Window, EventLine, Host, ChainAlarm }
     pub enum DetailWhat { Hist, Flows, Threads }
     pub enum RecordKind { Events, Windows }
     pub enum Compression { None, Zstd }
@@ -272,6 +273,8 @@ types! {
         EventLine(EventLine),
         /// Proto 1.15.
         Host(HostUsage),
+        /// Proto 1.22.
+        ChainAlarm(ChainAlarm),
         Reply(Reply),
         Error(ErrorMessage),
     }
@@ -907,6 +910,23 @@ types! {
         pub deadline_ns: u64,
         pub misses: u64,
         pub stages: Vec<EarlyStage>,
+    }
+
+    /// One publish on `topic` that came after its stage's constraint. It is sent when
+    /// orma-collectd reads the publish if every measured process is on `preload`, else at the end
+    /// of the window.
+    pub struct ChainAlarm {
+        pub chain: String,
+        /// The stage that starts late: from `topic` to `next_topic`, counted from 0.
+        pub stage: u32,
+        pub topic: String,
+        pub next_topic: String,
+        /// `CLOCK_MONOTONIC` time of the source's publish, which tells instances apart.
+        pub t_source_ns: u64,
+        /// From the source's publish to the publish on `topic`.
+        pub elapsed_ns: u64,
+        pub constraint_ns: i64,
+        pub deadline_ns: u64,
     }
 
     pub struct EarlyStage {

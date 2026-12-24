@@ -7,14 +7,14 @@
 #define TRACE __attribute__((visibility("default"), noinline))
 
 // Calls that reached each function, so that no two bodies are the same and get merged.
-static uint64_t counts[18];
+static uint64_t counts[19];
 
 #define BODY(tag) __atomic_fetch_add(&counts[tag], 1, __ATOMIC_RELAXED)
 
 TRACE uint64_t stub_calls(void)
 {
   uint64_t n = 0;
-  for (int i = 0; i < 18; i++) {
+  for (int i = 0; i < 19; i++) {
     n += counts[i];
   }
   return n;
@@ -146,6 +146,12 @@ TRACE void flux_trace_held_drop(const void * channel, uint32_t slot, int32_t rea
   BODY(17);
 }
 
+TRACE void flux_trace_callback_input(const void * channel, uint64_t ticket)
+{
+  (void)channel, (void)ticket;
+  BODY(18);
+}
+
 TRACE void stub_wedge(int32_t result)
 {
   flux_trace_gpu_wedged(result);
@@ -184,4 +190,5 @@ TRACE void stub_run(int rounds)
   flux_trace_py_ready(CH, 9);
   flux_trace_record_drop(CH, 0, 3, 0);
   flux_trace_held_drop(CH, 1, 1);
+  flux_trace_callback_input(CH, 9);
 }

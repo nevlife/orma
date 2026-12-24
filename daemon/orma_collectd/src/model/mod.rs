@@ -2,8 +2,9 @@
 //! message pairing across processes, flows inside nodes, per-node CPU, and the window
 //! snapshot of 12.7, all behind `orma_proto::Ingest`.
 //!
-//! Records are buffered and handled in time order when a window closes, so sources may deliver
-//! out of order up to one window. Pairing and flows hold their tables across windows.
+//! Records are buffered and handled in time order when a window closes, or earlier when the
+//! server says the sources are complete up to a time, so sources may deliver out of order up to
+//! one window. Pairing and flows hold their tables across windows.
 
 mod calls;
 pub mod chain;
@@ -22,8 +23,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use orma_common::shm::{ORMA_SRC_FLUX, ORMA_SRC_ROS};
 use orma_proto::Ingest;
 use orma_proto::msg::{
-    Aggregate, CallbackKind, ChainMode, ChainSpec, DeliveryPath, FlowKind, Method, PublishAbi, Qos,
-    Ros, Transport, Window,
+    Aggregate, CallbackKind, ChainAlarm, ChainMode, ChainSpec, DeliveryPath, FlowKind, Method,
+    PublishAbi, Qos, Ros, Transport, Window,
 };
 use orma_proto::records::Record;
 use regex::Regex;
@@ -195,6 +196,8 @@ struct Channel {
     endpoint: Option<u64>,
     /// flux's `lost` at this subscriber's last take: it counts from the channel's start.
     lost: u64,
+    /// The last frame taken and its ticket. A join holds at most that one of an input.
+    last_take: Option<(u64, Input)>,
 }
 
 struct Endpoint {
@@ -212,6 +215,7 @@ struct Input {
     take: u64,
 }
 
+/// The publishes of one callback on a topic, by when they were made.
 struct Out {
     topic: TopicIx,
     main: Vec<u64>,
@@ -222,6 +226,8 @@ struct Frame {
     cb: CbKey,
     t: u64,
     input: Option<Input>,
+    /// The frames a flux join gave the callback, in place of `input`.
+    joined: Vec<Input>,
     outputs: Vec<Out>,
     dispatch: Option<u64>,
     off: u64,
@@ -229,6 +235,17 @@ struct Frame {
     cuda_ns: u64,
     cuda_sync_ns: u64,
     futex_ns: u64,
+}
+
+impl Frame {
+    /// The messages the callback was run with, as far as orma knows.
+    fn inputs(&self) -> &[Input] {
+        if self.joined.is_empty() {
+            self.input.as_slice()
+        } else {
+            &self.joined
+        }
+    }
 }
 
 #[derive(Default)]
@@ -820,6 +837,23 @@ impl Model {
             .unwrap_or_default()
     }
 
+    /// Handles the records up to `until`, in time order. `real_ns` is `CLOCK_REALTIME` at
+    /// `mono_ns`.
+    pub fn settle(&mut self, until: u64, mono_ns: u64, real_ns: u64) {
+        self.clock.rt_offset = Some(real_ns as i64 - mono_ns as i64);
+        let (mut now, later): (Vec<Ev>, Vec<Ev>) = self.buf.drain(..).partition(|ev| ev.t <= until);
+        self.buf = later;
+        now.sort_by_key(|ev| ev.t);
+        for ev in now {
+            self.handle(ev);
+        }
+    }
+
+    /// The alarms of the records handled since the last call.
+    pub fn take_alarms(&mut self) -> Vec<ChainAlarm> {
+        std::mem::take(&mut self.chains.alarms)
+    }
+
     fn records_intervals(&self, method: Method) -> bool {
         !self.live || method == Method::Lttng
     }
@@ -976,15 +1010,8 @@ impl Ingest for Model {
 
     fn window(&mut self, t_mono_ns: u64, t_real_ns: u64, window_ns: u64, hists: bool) -> Window {
         let started = std::time::Instant::now();
-        self.clock.rt_offset = Some(t_real_ns as i64 - t_mono_ns as i64);
         self.now = t_mono_ns;
-        let (mut now, later): (Vec<Ev>, Vec<Ev>) =
-            self.buf.drain(..).partition(|ev| ev.t <= t_mono_ns);
-        self.buf = later;
-        now.sort_by_key(|ev| ev.t);
-        for ev in now {
-            self.handle(ev);
-        }
+        self.settle(t_mono_ns, t_mono_ns, t_real_ns);
         for (method, row) in std::mem::take(&mut self.rows) {
             self.aggregate(method, &row);
         }

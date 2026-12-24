@@ -332,6 +332,11 @@ void orma_emit_flux_held_drop(const orma_ev_flux_held_drop * ev)
   lttng_ust_tracepoint(flux, held_drop, PTR(ev->channel), ev->slot, ev->reason);
 }
 
+void orma_emit_flux_callback_input(const orma_ev_flux_callback_input * ev)
+{
+  lttng_ust_tracepoint(flux, callback_input, PTR(ev->channel), ev->ticket);
+}
+
 void orma_backend_missing(uint16_t event)
 {
   lttng_ust_tracepoint(orma, missing, event);

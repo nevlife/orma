@@ -111,6 +111,7 @@ PAYLOAD = {
     "flux_record_drop": ("<QQIi", "channel ticket count reason"),
     "flux_gpu_wedged": ("<iI", "result pad"),
     "flux_held_drop": ("<QIi", "channel slot reason"),
+    "flux_callback_input": ("<QQ", "channel ticket"),
     "dds_write": ("<QQ", "writer duration_ns"),
     "cuda_call": ("<QQIiQQII", "duration_ns bytes api result dst src sides pad"),
     "span_begin": ("<Q", "key"),

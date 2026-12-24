@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use orma_proto::msg::{Chain, ChainEarly, ChainMode, ChainSpec, EarlyStage};
+use orma_proto::msg::{Chain, ChainAlarm, ChainEarly, ChainMode, ChainSpec, EarlyStage};
 use regex::Regex;
 
 use super::lat::LatAcc;
@@ -64,6 +64,7 @@ pub struct Chains {
     at: HashMap<usize, Vec<(usize, usize)>>,
     runs: Vec<Option<Run>>,
     win: Vec<ChainWin>,
+    pub alarms: Vec<ChainAlarm>,
     /// The origins of each take, by take number, oldest dropped first.
     taken: HashMap<u64, Origins>,
     order: VecDeque<(u64, u64)>,
@@ -153,7 +154,7 @@ impl Chains {
             return;
         };
         let elapsed = t.saturating_sub(o);
-        self.reached(chain, k, elapsed);
+        self.reached(chain, k, o, elapsed);
         if k > 0 {
             let w = &mut self.win[chain];
             w.steps[k - 1].add(elapsed);
@@ -163,11 +164,12 @@ impl Chains {
         }
     }
 
-    /// One instance's publish on `topics[k]`, `elapsed` after its source's: the start of stage
-    /// `k`, checked against its constraint, or on the last topic the end, against the deadline.
+    /// One instance's publish on `topics[k]`, `elapsed` after its source's at `t0`: the start of
+    /// stage `k`, checked against its constraint, or on the last topic the end, against the deadline.
     /// One comparison: the constraints were computed offline.
-    fn reached(&mut self, chain: usize, k: usize, elapsed: u64) {
-        let Some(d) = &self.specs[chain].deadline else {
+    fn reached(&mut self, chain: usize, k: usize, t0: u64, elapsed: u64) {
+        let spec = &self.specs[chain];
+        let Some(d) = &spec.deadline else {
             return;
         };
         let w = &mut self.win[chain];
@@ -176,6 +178,16 @@ impl Chains {
                 if i64::try_from(elapsed).unwrap_or(i64::MAX) > s.constraint_ns {
                     s.alarms += 1;
                     s.worst_ns = s.worst_ns.max(Some(elapsed));
+                    self.alarms.push(ChainAlarm {
+                        chain: spec.name.clone(),
+                        stage: k as u32,
+                        topic: spec.topics[k].clone(),
+                        next_topic: spec.topics[k + 1].clone(),
+                        t_source_ns: t0,
+                        elapsed_ns: elapsed,
+                        constraint_ns: s.constraint_ns,
+                        deadline_ns: d.deadline_ns,
+                    });
                 }
             }
             None => {
@@ -198,7 +210,7 @@ impl Chains {
                 next: 1,
                 last: t,
             });
-            self.reached(chain, 0, 0);
+            self.reached(chain, 0, t, 0);
             return None;
         }
         let r = self.runs[chain]
@@ -213,7 +225,7 @@ impl Chains {
             w.e2e.add(t - t0);
             self.runs[chain] = None;
         }
-        self.reached(chain, k, t - t0);
+        self.reached(chain, k, t0, t - t0);
         Some(t0)
     }
 

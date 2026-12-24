@@ -2713,6 +2713,181 @@ fn lineage_chains_follow_messages_through_sync_stamp_and_latest_links() {
     assert_eq!((w.chains[0].count, w.chains[0].e2e.clone()), (0, None));
 }
 
+/// Fuse takes the camera's /a and the lidar's /l, both of one stamp, and publishes /out from a
+/// timer: the stamp rule cannot tell the inputs apart, a chain can.
+#[test]
+fn a_publish_with_the_stamp_of_several_inputs_goes_on_with_the_chain_of_each() {
+    let mut h = H::offline();
+    let spec = |name, from| chain(name, &[from, "/out"], ChainMode::Lineage);
+    h.m.set_flows(
+        vec![spec("camera", "/a"), spec("lidar", "/l"), spec("x", "/x")],
+        Vec::new(),
+    );
+    for (pid, topic) in [(100, "/a"), (200, "/l")] {
+        h.node(pid, 0xa0, "sensor", "/");
+        h.publisher(pid, 0xb0, 0xa0, 0xb1, topic);
+    }
+    h.node(300, 0xa0, "fuse", "/");
+    h.subscription(300, 0x10, 0xa0, "/a");
+    h.subscription(300, 0x20, 0xa0, "/l");
+    h.subscription(300, 0x30, 0xa0, "/x");
+    h.publisher(300, 0xb0, 0xa0, 0xb1, "/out");
+    for i in 0..3 {
+        let t = T0 + i * 100 * MS;
+        let ts = i as i64 + 1;
+        h.publish(100, 100, t, 0xb0, 0xb1, ts, wall(t));
+        // Again with the same stamp: the later one counts.
+        h.publish(100, 100, t + 3 * MS, 0xb0, 0xb1, 50 + ts, wall(t));
+        h.publish(200, 200, t + 4 * MS, 0xb0, 0xb1, 100 + ts, wall(t));
+        h.take(300, 300, t + 2 * MS, 0x11, ts, wall(t));
+        h.take(300, 300, t + 5 * MS, 0x11, 50 + ts, wall(t));
+        h.take(300, 300, t + 6 * MS, 0x21, 100 + ts, wall(t));
+        h.publish(300, 301, t + 10 * MS, 0xb0, 0xb1, 200 + ts, wall(t));
+    }
+    let w = h.window(T0 + W);
+    let got: Vec<_> = w
+        .chains
+        .iter()
+        .map(|c| (c.count, c.broken, c.e2e.as_ref().map(|e| e.max_ns)))
+        .collect();
+    assert_eq!(
+        got,
+        [(3, 0, Some(7 * MS)), (3, 0, Some(6 * MS)), (0, 3, None)]
+    );
+    let stamp = flows(&w, FlowKind::Stamp);
+    assert!(stamp.iter().all(|f| (f.count, f.ambiguous) == (0, 3)));
+}
+
+/// A flux join (pid 1300) of /a and /b, whose stamps differ, publishing /out. The second set has
+/// no frame of /b, though the one of the third is taken already.
+#[test]
+fn a_joins_publish_comes_from_the_frames_its_callback_was_given() {
+    let mut h = H::offline();
+    let spec = |name, from| chain(name, &[from, "/out"], ChainMode::Lineage);
+    h.m.set_flows(vec![spec("a", "/a"), spec("b", "/b")], Vec::new());
+    let endpoint = |h: &mut H, pid: u32, channel: u64, ino: u64, topic: &str, publisher: i32| {
+        let signpost = format!("/flux.v6..{}.0123456789abcdef", &topic[1..]);
+        let init = orma_ev_flux_channel_init {
+            channel,
+            dev: 7,
+            ino,
+            publisher,
+            slot_count: 4,
+            slot_size: 4096,
+            stamp_offset: 0,
+        };
+        let segment = format!("{signpost}.e0");
+        h.ev(
+            pid,
+            pid,
+            INIT,
+            ORMA_EV_FLUX_CHANNEL_INIT,
+            init,
+            &[segment.as_bytes()],
+        );
+        let ep = orma_ev_flux_endpoint_init {
+            endpoint: channel + 0x100,
+            fingerprint: 0x0123_4567_89ab_cdef,
+            role: 1 - publisher,
+            lang: 0,
+        };
+        let strs = [b"/node".as_slice(), topic.as_bytes(), signpost.as_bytes()];
+        h.ev(pid, pid, INIT + 1, ORMA_EV_FLUX_ENDPOINT_INIT, ep, &strs);
+    };
+    for pid in [1200, 1201, 1300] {
+        h.node(pid, 0x1, "node", "/");
+    }
+    endpoint(&mut h, 1200, 0xa1, 1, "/a", 1);
+    endpoint(&mut h, 1201, 0xa1, 2, "/b", 1);
+    endpoint(&mut h, 1300, 0xb1, 1, "/a", 0);
+    endpoint(&mut h, 1300, 0xb2, 2, "/b", 0);
+    endpoint(&mut h, 1300, 0xb3, 3, "/out", 1);
+    let commit = |h: &mut H, pid: u32, channel: u64, ticket: u64, at: u64| {
+        let t = T0 + at;
+        let p = orma_ev_flux_commit {
+            channel,
+            ticket,
+            nbytes: 8,
+            stamp: wall(t),
+            slot: 0,
+            woke: 1,
+        };
+        h.ev(pid, pid, t, ORMA_EV_FLUX_COMMIT, p, &[]);
+    };
+    // One visit of the join: the frames it takes, those it gives its callback, and that one's
+    // publish 5 ms later.
+    let visit = |h: &mut H, ms: u64, takes: &[(u64, u64)], inputs: &[(u64, u64)], out: u64| {
+        let t = T0 + ms * MS;
+        let p = orma_ev_flux_callback_start {
+            executor: 0xee,
+            endpoint: 0x1b1,
+            entry: 1,
+            pad: 0,
+        };
+        h.ev(1300, 1300, t, ORMA_EV_FLUX_CALLBACK_START, p, &[]);
+        for &(channel, ticket) in takes {
+            let p = orma_ev_flux_take {
+                channel,
+                ticket,
+                lost: 0,
+                stamp: wall(t),
+                slot: 0,
+                pad: 0,
+            };
+            h.ev(1300, 1300, t + US, ORMA_EV_FLUX_TAKE, p, &[]);
+        }
+        for &(channel, ticket) in inputs {
+            let p = orma_ev_flux_callback_input { channel, ticket };
+            h.ev(1300, 1300, t + 2 * US, ORMA_EV_FLUX_CALLBACK_INPUT, p, &[]);
+        }
+        if out > 0 {
+            commit(h, 1300, 0xb3, out, (ms + 5) * MS);
+        }
+        let p = orma_ev_flux_callback_end {
+            executor: 0xee,
+            channel: 0xb1,
+            entry: 1,
+            delivered: i32::from(out > 0),
+        };
+        h.ev(
+            1300,
+            1300,
+            t + 6 * MS,
+            ORMA_EV_FLUX_CALLBACK_END,
+            p,
+            &[b"/flux.seg"],
+        );
+    };
+    commit(&mut h, 1200, 0xa1, 1, 0);
+    visit(&mut h, 1, &[(0xb1, 1)], &[], 0);
+    commit(&mut h, 1201, 0xa1, 1, 10 * MS);
+    visit(&mut h, 11, &[(0xb2, 1)], &[(0xb1, 1), (0xb2, 1)], 1);
+    commit(&mut h, 1200, 0xa1, 2, 100 * MS);
+    commit(&mut h, 1201, 0xa1, 2, 102 * MS);
+    visit(&mut h, 103, &[(0xb1, 2), (0xb2, 2)], &[(0xb1, 2)], 2);
+    // Traced once the publisher has woken the join, after the take and the callback began.
+    commit(&mut h, 1200, 0xa1, 3, 201 * MS + 3 * US);
+    visit(&mut h, 201, &[(0xb1, 3)], &[(0xb1, 3), (0xb2, 2)], 3);
+    // The take of /b's ticket 9 was lost: its chain breaks instead of going on from another.
+    commit(&mut h, 1200, 0xa1, 4, 300 * MS);
+    visit(&mut h, 301, &[(0xb1, 4)], &[(0xb1, 4), (0xb2, 9)], 4);
+    let w = h.window(T0 + W);
+    let got: Vec<_> = w
+        .chains
+        .iter()
+        .map(|c| (c.count, c.broken, c.e2e.as_ref().map(|e| e.max_ns)))
+        .collect();
+    // /a: 16, 8, 5 and 6 ms. /b: 6 ms, none, 104 ms from the frame that waited, and none.
+    assert_eq!(got, [(4, 0, Some(16 * MS)), (2, 2, Some(104 * MS))]);
+    let sync: Vec<_> = flows(&w, FlowKind::Sync)
+        .iter()
+        .map(|f| (f.input.clone(), f.count))
+        .collect();
+    let id = |t: &str| format!("topic:flux:{t}:0123456789abcdef");
+    assert_eq!(sync, [(id("/a"), 4), (id("/b"), 2)]);
+    assert!(flows(&w, FlowKind::Blind).is_empty());
+}
+
 fn first_mode(h: &mut H) {
     h.node(100, 0xa0, "perception", "/");
     h.publisher(100, 0xb0, 0xa0, 0xb1, "/obstacle");
@@ -2828,6 +3003,65 @@ fn first_chains_check_each_stage_start_and_the_end() {
     );
     assert_eq!(w.chains[2].early, None);
     assert_eq!((w.chains[0].count, w.chains[0].broken), (2, 1));
+}
+
+/// Records handled every millisecond, as orma-collectd does for a reader of alarms, give the window
+/// and the alarms that handling them at the window's end gives; the alarm of a publish is there
+/// once the records up to it are handled.
+#[test]
+fn records_handled_in_steps_give_the_same_window_and_alarms() {
+    let run = |step: Option<u64>| {
+        let mut h = H::offline();
+        let latest = orma_collectd::model::chain::latest_nodes(&["/d".into()]).unwrap();
+        let topics = ["/a", "/b", "/c", "/d"];
+        let spec = chain("perception", &topics, ChainMode::Lineage);
+        let first = with_deadline(chain("react", &topics, ChainMode::First), 19, &[0, 1, 30]);
+        h.m.set_flows(vec![with_deadline(spec, 19, &[-1, 2, 9]), first], latest);
+        pipeline(&mut h, 9);
+        h.feed();
+        let mut alarms = Vec::new();
+        for t in (T0..T0 + W).step_by(step.unwrap_or(W) as usize) {
+            if step.is_some() {
+                h.m.settle(t, t, t + REAL);
+                let new = h.m.take_alarms();
+                for a in &new {
+                    assert_eq!((a.t_source_ns + a.elapsed_ns).div_ceil(MS) * MS, t, "{a:?}");
+                }
+                alarms.extend(new);
+            }
+        }
+        let mut windows = [h.window(T0 + W), h.window(T0 + 2 * W)];
+        alarms.extend(h.m.take_alarms());
+        for w in &mut windows {
+            w.agent.collect_ns = 0;
+        }
+        (windows, h.m.take_samples(), alarms)
+    };
+    let (whole, stepped) = (run(None), run(Some(MS)));
+    assert_eq!(whole.0, stepped.0);
+    assert_eq!(whole.1, stepped.1);
+    assert_eq!(whole.2, stepped.2);
+    // Per source publish: stages 0 and 2 of the first chain, stage 1 of the second.
+    let stages: Vec<_> = stepped
+        .2
+        .iter()
+        .map(|a| (a.chain.as_str(), a.stage))
+        .collect();
+    let each = [("perception", 0), ("react", 1), ("perception", 2)];
+    assert_eq!(stages, each.repeat(9));
+    assert_eq!(
+        stepped.2[2],
+        ChainAlarm {
+            chain: "perception".into(),
+            stage: 2,
+            topic: "/c".into(),
+            next_topic: "/d".into(),
+            t_source_ns: T0,
+            elapsed_ns: 10 * MS,
+            constraint_ns: 9 * MS as i64,
+            deadline_ns: 19 * MS,
+        }
+    );
 }
 
 /// The verdicts of `early_miss.json`, which the CLI's own test holds `orma deadline eval`
