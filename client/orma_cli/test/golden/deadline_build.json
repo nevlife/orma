@@ -1,0 +1,31 @@
+{
+  "chains": [
+    {
+      "name": "g",
+      "topics": [
+        "/t0",
+        "/t1",
+        "/t2",
+        "/t3"
+      ],
+      "mode": "lineage",
+      "deadline": {
+        "deadline_ns": 40000000,
+        "constraints_ns": [
+          24800000,
+          14500000,
+          30000000
+        ],
+        "overdue": true
+      }
+    }
+  ],
+  "threshold": "0.7-1.0:time",
+  "bin_ns": 100000,
+  "instances": 291,
+  "thresholds": [
+    0.7,
+    0.938985714784674,
+    1.0
+  ]
+}

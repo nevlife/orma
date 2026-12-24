@@ -1,0 +1,12 @@
+g (lineage): 291 complete instances, built on the first 145
+checked on 146: 4 end after the 40.000 ms deadline
+9 incomplete instances, 4 of them after the first 145: misses, checked apart below
+threshold            TP       FP       TN       FN      acc     prec   recall        F lead p50 lead min  after D  start by ms; first alarms
+1.0                   4      142        0        0    0.027    0.027    1.000    0.053   42.331   41.039        0  -22.600 -9.900 30.000; [146, 0, 0]
+0.95                  4        1      141        0    0.993    0.800    1.000    0.889    0.615    0.216        4  10.300 13.900 33.600; [0, 1, 4]
+0.7-1.0:time          4        2      140        0    0.986    0.667    1.000    0.800    0.615    0.216        4  25.500 14.900 30.000; [0, 1, 5]
+incomplete: an alarm (overdue where a stage did not start) is a TP, none a FN
+threshold             TP        FN    recall ahead p50 ahead min  first alarms
+1.0                    4         0     1.000    40.000    40.000  [4, 0, 0]
+0.95                   4         0     1.000     6.400     6.400  [0, 0, 4]
+0.7-1.0:time           4         0     1.000    10.000    10.000  [0, 0, 4]

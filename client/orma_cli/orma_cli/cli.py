@@ -1032,9 +1032,19 @@ def cmd_analyze(args):
 def cmd_deadline(args):
     from orma_cli import deadline
 
-    if args.deadline_ms <= 0 or args.bin_us <= 0:
-        raise OrmaError("--deadline-ms and --bin-us must be above 0")
-    args.deadline_ns = round(args.deadline_ms * 1e6)
+    evaluate = args.deadline_command == "eval"
+    if evaluate and args.limits:
+        if args.chains or args.deadline_ms or args.thresholds or args.joint:
+            raise OrmaError("--limits takes the chains, deadlines and constraints from its file")
+    elif not (args.chains and args.deadline_ms) or evaluate and not args.thresholds:
+        raise OrmaError("give --chain, --deadline-ms and --threshold, or --limits FILE")
+    else:
+        if len(args.deadline_ms) not in (1, len(args.chains)):
+            raise OrmaError("give --deadline-ms once, or once per --chain in their order")
+        if min(args.deadline_ms) <= 0 or args.bin_us <= 0:
+            raise OrmaError("--deadline-ms and --bin-us must be above 0")
+        ns = [round(x * 1e6) for x in args.deadline_ms]
+        args.deadlines_ns = ns * len(args.chains) if len(ns) == 1 else ns
     args.bin_ns = args.bin_us * 1000
     try:
         return (
@@ -1517,8 +1527,29 @@ def parser():
     ):
         d = dsub.add_parser(name, help=text)
         d.add_argument("csv", metavar="CHAINS_CSV", help="analysis/chains.csv of orma analyze")
-        d.add_argument("--chain", type=chain_arg, required=True, metavar="NAME=T1,T2,...[:first]")
-        d.add_argument("--deadline-ms", type=float, required=True, metavar="MS")
+        d.add_argument(
+            "--chain",
+            dest="chains",
+            type=chain_arg,
+            action="append",
+            required=name == "build",
+            metavar="NAME=T1,T2,...[:first]",
+            help="a chain of the CSV; several to judge together with --joint",
+        )
+        d.add_argument(
+            "--deadline-ms",
+            type=float,
+            action="append",
+            required=name == "build",
+            metavar="MS",
+            help="once, or once per --chain in their order",
+        )
+        joint = "judge the stages that several chains share before they split together"
+        d.add_argument(
+            "--joint",
+            action="store_true",
+            help=joint if name == "build" else f"also {joint}, a second row per threshold",
+        )
         d.add_argument("--bin-us", type=int, default=100, metavar="US", help="default 100")
         d.set_defaults(run=cmd_deadline)
     w = dsub.add_parser("watch", help="print each late stage start as it happens, until Ctrl-C")
@@ -1533,11 +1564,12 @@ def parser():
         help="alarm only at late publishes, not when a stage has not started by its constraint",
     )
     evaluate.add_argument(
-        "--threshold",
-        dest="thresholds",
-        action="append",
-        required=True,
-        metavar="TH|MIN-MAX:job|MIN-MAX:time",
+        "--threshold", dest="thresholds", action="append", metavar="TH|MIN-MAX:job|MIN-MAX:time"
+    )
+    evaluate.add_argument(
+        "--limits",
+        metavar="FILE",
+        help="check every instance with the chains and constraints of an orma deadline build file",
     )
     evaluate.add_argument(
         "--train", type=float, default=0.5, metavar="SHARE", help="built on, default 0.5"

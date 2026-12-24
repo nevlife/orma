@@ -550,10 +550,11 @@ orma record --max-duration 60 \
 
 ### 조기 deadline miss 탐지
 
-chain에 e2e deadline을 주면, 단계가 시작될 때마다 첫 토픽의 발행부터 그때까지 걸린 시간을 그 단계의 제한과 비교한다. 제한을 넘으면 chain이 끝나기 전에 경보를 낸다. 방법은 Toba, Baruah, Azumi, "Enhancing Deadline Miss Early Detection for DAG Tasks with Variable Probabilistic Thresholds"(ACM TECS 2026)를 따른다. 경보는 보고만 하고 다른 동작을 일으키지 않는다.
+chain에 e2e deadline을 주면, 단계가 시작될 때마다 첫 토픽의 발행부터 그때까지 걸린 시간을 그 단계의 제한과 비교한다. 제한을 넘으면 chain이 끝나기 전에 경보를 낸다. 방법은 Toba, Baruah, Azumi, "Enhancing Deadline Miss Early Detection for DAG Tasks with Variable Probabilistic Thresholds"(ACM TECS 2026)를 따른다. 갈라지는 경로를 함께 판정하는 `--joint`는 Toba, Azumi, "Deadline Miss Early Detection Method for DAG Tasks Considering Variable Execution Time"(ECRTS 2024)의 식 11을 따른다. 경보는 보고만 하고 다른 동작을 일으키지 않는다.
 
 - 단계 k는 `topics[k]`의 발행부터 `topics[k+1]`의 발행까지다. 단계의 시작은 `topics[k]`의 발행이고, 단계 시간에는 전송, 대기, 실행이 함께 들어 있다.
 - 경로가 갈라지거나 합쳐지면 경로마다 chain과 제한을 따로 만든다. 출력은 가장 늦은 입력을 기다리므로, 모든 경로의 경보를 함께 본다.
+- 갈라지는 경로의 chain을 한 번에 주고 `--joint`를 지정하면, 갈라지기 전의 단계에서 모든 경로가 함께 deadline을 지킬 확률로 제한을 만든다(아래 "갈라지는 경로").
 
 ```bash
 orma record --max-duration 600 --chain plan=/planning/trajectory,/control/cmd,/control/command:first
@@ -569,9 +570,11 @@ orma deadline watch plan.json
 | 옵션 | 뜻 | 기본 |
 | --- | --- | --- |
 | `CHAINS_CSV` | `orma analyze`가 쓴 `analysis/chains.csv` | 필수 |
-| `--chain NAME=T1,T2,...[:first]` | 그 CSV의 chain. 이름과 방식이 CSV와 같아야 한다 | 필수 |
-| `--deadline-ms MS` | 첫 토픽의 발행부터 마지막 토픽의 발행까지의 deadline | 필수 |
-| `--threshold` | 아래 표. `eval`은 여러 번 지정 가능 | 필수 |
+| `--chain NAME=T1,T2,...[:first]` | 그 CSV의 chain. 이름과 방식이 CSV와 같아야 한다. 여러 번 지정 가능 | 필수(`eval --limits`에서는 지정 불가능) |
+| `--deadline-ms MS` | 첫 토픽의 발행부터 마지막 토픽의 발행까지의 deadline. 한 번이면 모든 chain, 여러 번이면 `--chain`의 순서대로 | 필수(`eval --limits`에서는 지정 불가능) |
+| `--threshold` | 아래 표. `eval`은 여러 번 지정 가능 | 필수(`eval --limits`에서는 지정 불가능) |
+| `--joint` | 갈라지기 전의 단계를 함께 판정하고(아래 "갈라지는 경로"), `eval`에서는 threshold마다 그 판정의 줄을 더한다 | 경로마다 판정 |
+| `--limits FILE` | `eval`에서 제한을 만들지 않고 `build`가 쓴 파일의 chain, deadline, 제한으로 CSV의 모든 instance를 판정한다 | 없음 |
 | `--bin-us US` | 분포의 칸 크기 | 100 |
 | `--train SHARE` | `eval`에서 제한을 만드는 데 쓸 앞쪽 몫. 나머지로 평가한다 | 0.5 |
 | `-o FILE` | `build`의 결과 파일 | 필수 |
@@ -590,9 +593,27 @@ orma deadline watch plan.json
 3. 단계 k부터 끝까지 남은 시간의 분포를 합성곱으로 구한다. 단계 시간은 서로 독립이라고 가정한다.
 4. 단계 k의 제한은 그 시각에 시작해도 남은 시간이 deadline 안에 들 확률이 그 단계의 threshold 이상인 가장 늦은 시각이다. 0보다 작으면 그 threshold로는 처음부터 deadline을 지킬 수 없다는 뜻이다.
 
-`eval`의 출력은 threshold마다 한 줄이다. `TP`(경보, 실제로 늦음), `FP`(경보, 늦지 않음), `TN`, `FN`(경보 없이 늦음), accuracy, precision, recall, F-measure, 맞은 경보가 chain 끝보다 얼마나 앞섰는지(p50, 최소), 이미 deadline이 지난 뒤에 난 맞은 경보 수, 단계별 제한(ms)과 단계별 첫 경보 수다. 이 표는 끝까지 이어진 instance만으로 계산한다.
+`eval`의 출력은 chain마다 threshold마다 한 줄이다. `--joint`가 있으면 `TH joint` 줄이 뒤따른다. `--limits`로 판정하면 파일의 threshold가 한 줄 나오고, 파일이 `--joint`로 만든 것이면 `TH joint`로 나온다. `TP`(경보, 실제로 늦음), `FP`(경보, 늦지 않음), `TN`, `FN`(경보 없이 늦음), accuracy, precision, recall, F-measure, 맞은 경보가 chain 끝보다 얼마나 앞섰는지(p50, 최소), 이미 deadline이 지난 뒤에 난 맞은 경보 수, 단계별 제한(ms)과 단계별 첫 경보 수다. 이 표는 끝까지 이어진 instance만으로 계산한다.
 
-끝까지 이어지지 않은 instance는 그 아래 `incomplete` 표에 따로 나온다. 제한을 만든 앞쪽보다 뒤에 있고, deadline이 CSV의 마지막 발행보다 앞선 것만 센다. 기록이 끝나서 이어지지 못한 instance를 빼기 위해서다. 이런 instance는 모두 miss로 본다. 시작하지 않은 첫 단계에서 그 단계의 제한이 지날 때 경보가 난 것으로 판정한다. 그보다 앞 단계가 늦게 시작했으면 그 단계의 경보다. 경보가 있으면 `TP`, 없으면(모든 단계가 제때 시작하고 끝 발행만 없음) `FN`이다. `ahead`는 맞은 경보가 deadline보다 얼마나 앞섰는지다.
+끝까지 이어지지 않은 instance는 그 아래 `incomplete` 표에 따로 나온다. 제한을 만든 앞쪽보다 뒤에 있고(`--limits`이면 모두), deadline이 CSV의 마지막 발행보다 앞선 것만 센다. 기록이 끝나서 이어지지 못한 instance를 빼기 위해서다. 이런 instance는 모두 miss로 본다. 시작하지 않은 첫 단계에서 그 단계의 제한이 지날 때 경보가 난 것으로 판정한다. 그보다 앞 단계가 늦게 시작했으면 그 단계의 경보다. 경보가 있으면 `TP`, 없으면(모든 단계가 제때 시작하고 끝 발행만 없음) `FN`이다. `ahead`는 맞은 경보가 deadline보다 얼마나 앞섰는지다.
+
+갈라지는 경로(`--joint`):
+
+```bash
+orma deadline build <directory>/analysis/chains.csv --chain track=/image,/objects,/tracks,/brake \
+     --chain path=/image,/objects,/path,/steer --deadline-ms 60 --deadline-ms 40 --threshold 0.9 --joint -o split.json
+orma deadline eval <directory>/analysis/chains.csv --limits split.json
+```
+
+- 방식이 같고 첫 토픽부터 `topics[k]`까지가 같은 chain들은 단계 k를 공유한다. 단계 k의 시작은 그 chain들에서 같은 발행이다.
+- 공유하는 단계의 제한은 그 시각에 시작해도 각 chain의 남은 시간이 그 chain의 deadline 안에 들 확률을 chain마다 구해 곱한 값이 threshold 이상인 가장 늦은 시각이다. 경로들의 시간은 서로 독립이라고 가정한다. 단계를 공유하는 chain은 그 단계에서 같은 제한을 받는다.
+- threshold는 그 단계를 공유하는 chain들의 threshold 중 가장 큰 값이다. 그래서 `--joint`의 제한은 그 chain들 중 어느 chain의 경로마다 제한보다도 늦지 않다.
+- 갈라진 뒤의 단계와 다른 chain과 공유하지 않는 단계는 `--joint`가 없을 때와 같다.
+- threshold 1.0이면 공유하는 단계의 제한은 그 chain들의 경로마다 제한 중 가장 이른 것이다.
+- 방식과 토픽이 모두 같은 chain 둘을 `--joint`에 주면 거절한다.
+- 결과 파일의 맨 위에 `"joint": true`가 있다. 이 필드가 없는 파일은 경로마다 만든 제한이다. chain이 둘 이상이면 `instances`와 `thresholds`가 chain 순서의 목록이다. `thresholds`는 제한에 사용한 값이다.
+- orma-collectd는 두 방식의 파일을 같게 다룬다. 단계마다 시작을 제한과 비교한다. 공유하는 단계에서 늦으면 그 단계를 공유하는 chain마다 경보가 하나씩 난다.
+- `eval`에서 방식과 첫 토픽이 같은 chain이 둘 이상이면 `by source` 표가 더해진다. 첫 토픽의 발행마다 그 chain 중 하나라도 deadline을 넘기거나 끝나지 않으면 miss이고, 경보는 그 chain들의 경보 중 첫 것이다. 끝나지 않은 instance도 이 표에 들어간다.
 
 실시간:
 
