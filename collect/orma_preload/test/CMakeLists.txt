@@ -41,9 +41,11 @@ ament_add_test(preload_collect
   GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 60)
 
 add_library(cyclone11_stub SHARED cyclone11_stub.c)
+# librcl's constructor loads the rmw that RMW_IMPLEMENTATION names; a Cyclone 0.10 libddsc in the
+# process would make the shim take the stub for 0.10 (design 20.16.1).
 ament_add_test(preload_cyclone11
   COMMAND $<TARGET_FILE:orma_preload_caller> cyclone11 $<TARGET_FILE:cyclone11_stub>
-  ENV ${preload} ORMA_THREADS=8
+  ENV ${preload} ORMA_THREADS=8 RMW_IMPLEMENTATION=
   GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 60)
 
 # Fails the build, not a test, when a caught function's type differs from this distro's headers.
