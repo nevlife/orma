@@ -861,10 +861,9 @@ types! {
         /// orma did not see them made. Proto 1.20.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub qos: Vec<Qos>,
-        /// How `lost` was counted: `flux` its own drops, `sequence` skipped
-        /// publication numbers, `count` publishes minus takes in the window (rcl ABI), `pairing`
-        /// publishes no connected subscription took within 5 s, counted 5 s late. Null with
-        /// `lost`. Proto 1.20.
+        /// How `lost` was counted: `flux` its own drops, `sequence` skipped publication numbers,
+        /// `count` publishes minus takes in the window (rcl ABI), `pairing` publishes no connected
+        /// subscription took within 5 s, counted 5 s late. Null with `lost`. Proto 1.20.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub lost_by: Option<LostBy>,
     }
@@ -908,8 +907,7 @@ types! {
         pub early: Option<ChainEarly>,
     }
 
-    /// Over the window: `misses` instances whose end came after the deadline, and per stage the
-    /// publishes on its first topic that came after its constraint.
+    /// Over the window: the instances that ended after the deadline (`misses`), and late stages.
     pub struct ChainEarly {
         pub deadline_ns: u64,
         /// With `overdue`, also the instances whose deadline passed before their end was handled.
@@ -918,8 +916,7 @@ types! {
         /// Of `misses`, those counted when the deadline passed without the end. Proto 1.23.
         #[serde(default)]
         pub unfinished: u64,
-        /// Ends handled after their instance was counted `unfinished` that came by the deadline:
-        /// their records reached orma-collectd late. Proto 1.23.
+        /// Of `unfinished`, those whose end was on time but was read late. Proto 1.23.
         #[serde(default)]
         pub unfinished_on_time: u64,
     }
@@ -949,14 +946,12 @@ types! {
         pub constraint_ns: i64,
         /// Alarms, the overdue ones included.
         pub alarms: u64,
-        /// The latest of those publishes, from the source's publish. With `overdue`, the latest
-        /// start handled after its overdue alarm.
+        /// The latest of those publishes from the source's publish, late-read overdue ones too.
         pub worst_ns: Option<u64>,
         /// Alarms raised when the constraint passed with no start. Proto 1.23.
         #[serde(default)]
         pub overdue: u64,
-        /// Starts handled after their overdue alarm that came by the constraint: their records
-        /// reached orma-collectd late. Proto 1.23.
+        /// Of `overdue`, those whose start was on time but was read late. Proto 1.23.
         #[serde(default)]
         pub overdue_on_time: u64,
     }
@@ -1020,10 +1015,9 @@ types! {
         pub dev_shm: Option<DevShm>,
     }
 
-    /// The files of `/dev/shm` at the window's end. `bytes` is their size,
-    /// `allocated_bytes` the pages they hold (`st_blocks`); a segment mapped but not written
-    /// holds fewer. At most 4096 files are looked at; `truncated` says there were
-    /// more.
+    /// The files of `/dev/shm` at the window's end. `bytes` is their size, `allocated_bytes` the
+    /// pages they hold (`st_blocks`); a segment mapped but not written holds fewer. At most 4096
+    /// files are looked at; `truncated` says there were more.
     pub struct DevShm {
         pub files: u64,
         pub bytes: u64,
