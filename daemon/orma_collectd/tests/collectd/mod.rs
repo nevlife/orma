@@ -427,7 +427,11 @@ impl Client {
     pub fn until(&mut self, mut done: impl FnMut(&ServerMessage) -> bool) -> ServerMessage {
         let start = Instant::now();
         loop {
-            assert!(start.elapsed() < WAIT, "timed out waiting for a message");
+            assert!(
+                start.elapsed() < WAIT,
+                "timed out waiting for a message: {}",
+                self.waiting_for
+            );
             let m = self.recv();
             if done(&m) {
                 return m;
@@ -487,15 +491,13 @@ impl Client {
 
     /// Reads states until recording `id` has ended.
     pub fn ended(&mut self, id: &str) -> Recording {
-        loop {
-            if let Some(r) = self
-                .recording(id)
-                .filter(|r| r.state != RecordState::Recording)
-            {
-                return r;
-            }
-            self.recv();
-        }
+        self.waiting_for = format!("recording {id} to end");
+        self.until_state(|s| {
+            s.recordings
+                .iter()
+                .any(|r| r.id == id && r.state != RecordState::Recording)
+        });
+        self.recording(id).unwrap()
     }
 }
 

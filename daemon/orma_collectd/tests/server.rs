@@ -2,6 +2,7 @@
 
 mod collectd;
 
+use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -194,16 +195,13 @@ fn the_host_stream_does_not_monitor() {
         streams: vec![Stream::State, Stream::Host],
     })
     .unwrap();
-    let mut seen = Vec::new();
-    let usage = loop {
-        match list.recv() {
-            ServerMessage::Host(h) => break h,
-            other => seen.push(other),
-        }
+    list.waiting_for = "a host message".into();
+    let ServerMessage::Host(usage) = list.until(|m| matches!(m, ServerMessage::Host(_))) else {
+        unreachable!()
     };
     assert!(usage.usage.cpu_pct.is_some() && !usage.usage.cpus.is_empty());
     assert!(usage.usage.memory.is_some());
-    assert!(!seen.iter().any(|m| matches!(m, ServerMessage::Window(_))));
+    assert!(list.windows.is_empty());
     assert!(!list.state.as_ref().unwrap().monitor.running);
 }
 
@@ -519,13 +517,9 @@ fn replay_and_export_read_windows() {
         kind: Some(RecordKind::Windows),
         ..options(&dir)
     });
-    std::thread::sleep(Duration::from_millis(500));
+    recorded(&rec, 5);
     c.stop(&id);
-    let frames = std::fs::read_to_string(rec.join("windows.jsonl"))
-        .unwrap()
-        .lines()
-        .count();
-    assert!(frames >= 5, "{frames}");
+    let frames = recorded(&rec, 5).len();
 
     let opened = c.request(ClientOp::ReplayOpen {
         dir: rec.display().to_string(),
@@ -536,9 +530,11 @@ fn replay_and_export_read_windows() {
     c.windows.clear();
     c.waiting_for = format!("{frames} replayed windows (lines of windows.jsonl)");
     let before = Instant::now();
-    while c.windows.len() < frames {
-        c.recv();
-    }
+    let mut replayed = 0;
+    c.until(|m| {
+        replayed += usize::from(matches!(m, ServerMessage::Window(_)));
+        replayed == frames
+    });
     assert!(c.windows.iter().all(|w| w.replay && w.hists.is_none()));
     assert!(before.elapsed() >= Duration::from_millis(150), "paced");
     let seqs: Vec<u64> = c.windows.iter().map(|w| w.seq).collect();
@@ -632,12 +628,28 @@ fn a_slow_client_is_dropped_not_waited_for() {
         kind: Some(RecordKind::Windows),
         ..options(&dir)
     });
-    let deadline = Instant::now() + Duration::from_secs(8);
-    while Instant::now() < deadline && server.seen.0.lock().unwrap().windows < 800 {
+    // The drop comes after a number of frames, which instrumentation takes longer to send. An
+    // empty write sends nothing and fails once the server has shut the connection down.
+    let started = Instant::now();
+    while matches!((&slow.stream).write(&[]), Ok(0)) {
+        let windows = server.seen.0.lock().unwrap().windows;
+        assert!(
+            windows < 800,
+            "the slow client, which read none of {windows} windows, is still connected"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(120),
+            "{windows} windows in 120 s did not fill the slow client's queue"
+        );
         c.recv();
     }
     c.stop(&id);
+    let reading = Instant::now();
     let end = loop {
+        assert!(
+            reading.elapsed() < WAIT,
+            "the slow client's stream did not end in {WAIT:?}"
+        );
         match frame::read(&mut slow.stream) {
             Ok(Some(_)) => continue,
             end => break end,
@@ -690,7 +702,7 @@ fn out_of_range_values_are_refused_and_the_server_lives_on() {
         kind: Some(RecordKind::Windows),
         ..options(&dir)
     });
-    std::thread::sleep(Duration::from_millis(300));
+    let second = recorded(&rec, 2)[1].snap.seq;
     c.stop(&id);
     let opened = c.request(ClientOp::ReplayOpen {
         dir: rec.display().to_string(),
@@ -710,7 +722,11 @@ fn out_of_range_values_are_refused_and_the_server_lives_on() {
         frame: 1,
     })
     .unwrap();
-    c.until(|m| matches!(m, ServerMessage::Window(_)));
+    // The window may come before the seek's ok, after the frame 0 that the play sent again.
+    c.waiting_for = "the window the seek to frame 1 shows".into();
+    if !c.windows.iter().any(|w| w.seq == second) {
+        c.until(|m| matches!(m, ServerMessage::Window(w) if w.seq == second));
+    }
     c.request(window(1.0)).unwrap();
 }
 
@@ -972,6 +988,31 @@ fn export_reaches_every_recorded_value() {
     // Zero buckets and lists of ids are not rows.
     assert!(!has(",duration.0,0"), "{csv}");
     assert!(!csv.contains(",publishers."), "{csv}");
+}
+
+/// The windows recording `rec` has written, once it has `n`. A window lasts as long as the host's
+/// sampling, which instrumentation makes longer than the window.
+fn recorded(rec: &Path, n: usize) -> Vec<WindowLine> {
+    let started = Instant::now();
+    loop {
+        let text = std::fs::read_to_string(rec.join("windows.jsonl")).unwrap();
+        // The last line may still be partly written.
+        let lines: Vec<WindowLine> = text
+            .split_inclusive('\n')
+            .filter(|l| l.ends_with('\n'))
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        if lines.len() >= n {
+            return lines;
+        }
+        assert!(
+            started.elapsed() < WAIT,
+            "{} of {n} windows in {} after {WAIT:?}",
+            lines.len(),
+            rec.display()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// The bytes an unprivileged writer may still use on the file system of `path`.

@@ -716,13 +716,15 @@ fn the_state_holds_each_life_before_the_window_that_lists_it() {
     server.seen.0.lock().unwrap().processes = vec![me()];
     let life = |s: &State, ended| s.lives.iter().any(|l| l.id == entity() && l.ended == ended);
     let mut lived = false;
-    loop {
-        match c.recv() {
-            ServerMessage::State(s) => lived |= life(&s, false),
-            ServerMessage::Window(w) if !w.processes.is_empty() => break,
-            _ => {}
+    c.waiting_for = "a window that lists this process".into();
+    c.until(|m| match m {
+        ServerMessage::State(s) => {
+            lived |= life(s, false);
+            false
         }
-    }
+        ServerMessage::Window(w) => !w.processes.is_empty(),
+        _ => false,
+    });
     assert!(lived, "the window came first");
     server.seen.0.lock().unwrap().processes.clear();
     let windows = server.seen.0.lock().unwrap().windows;
