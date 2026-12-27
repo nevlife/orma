@@ -6,7 +6,6 @@ import sys
 
 import session
 
-# A call every 1 ms; method b stamps each 3 us after method a.
 calls = [i * 1_000_000 for i in range(1, 10)]
 a = [(t, "orma:callback_start") for t in calls]
 b = [(t + 3_000, "orma:callback_start") for t in calls]
