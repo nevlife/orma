@@ -9,6 +9,7 @@
 //     caller flux-local STUB      the same loaded RTLD_LOCAL, as Python loads libflux_ffi
 //     caller flux-none STUB       a stub without flux_trace_contract_3: no events
 //     caller nofile                the first event with every descriptor in use: no file, no crash
+//     caller rclcpp-local STUB     rclcpp in a library of another name, loaded RTLD_LOCAL
 //     caller cyclone11 STUB       the arguments of Cyclone DDS 11, which the shim does not read
 //     caller collect CUDA DDS DELIVERY  spans, stub CUDA and DDS calls with their options off and
 //                                  on, and the delivery points: stub anchors, librcl's loan calls
@@ -470,6 +471,16 @@ static void check_nofile(void)
   snprintf(pattern, sizeof pattern, "/dev/shm/orma.%d.*", (int)getpid());
   glob_t g;
   CHECK(glob(pattern, 0, NULL, &g) == GLOB_NOMATCH);
+}
+
+static void check_rclcpp_local(const char * stub)
+{
+  void * lib = dlopen(stub, RTLD_NOW | RTLD_LOCAL);
+  CHECK(lib != NULL);
+  int (*stub_run)(void) = (int (*)(void))dlsym(lib, "stub_run");
+  CHECK(stub_run() == 0);
+  const orma_thread_slot * own = slot_of((uint32_t)gettid());
+  CHECK(records(own, ORMA_EV_RCLCPP_GROUP_ADD_TIMER, 0) == 1);
 }
 
 static uint64_t flux_count(uint16_t kind, uint32_t entry, uint64_t key)
@@ -1089,6 +1100,8 @@ int main(int argc, char ** argv)
     check_collect(argv[2], argv[3], argv[4]);
   } else if (argc == 3 && strcmp(argv[1], "cyclone11") == 0) {
     check_cyclone11(argv[2]);
+  } else if (argc == 3 && strcmp(argv[1], "rclcpp-local") == 0) {
+    check_rclcpp_local(argv[2]);
   } else if (argc == 3) {
     check_flux(argv[1], argv[2]);
   } else {

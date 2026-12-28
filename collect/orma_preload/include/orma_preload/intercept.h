@@ -10,7 +10,7 @@
 #define ORMA_EXPORT __attribute__((visibility("default")))
 #define ORMA_U64(p) ((uint64_t)(uintptr_t)(p))
 
-// The next definition of `name`: RTLD_NEXT, else in the loaded `lib`, else (`lib` NULL) in any
+// The next definition of `name`: RTLD_NEXT, else in the loaded `lib` (NULL for none), else in any
 // loaded object, since Python loads librcl, libtracetools and libflux_ffi RTLD_LOCAL. Cached in
 // `cache`; ORMA_MISSING after marking `event` missing.
 void * orma_resolve(void ** cache, const char * name, const char * lib, uint16_t event);

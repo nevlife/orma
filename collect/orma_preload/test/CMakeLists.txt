@@ -52,6 +52,13 @@ ament_add_test(preload_nofile
   COMMAND $<TARGET_FILE:orma_preload_caller> nofile
   ENV ${preload} ORMA_THREADS=8
   GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 60)
+add_library(rclcpp_stub SHARED rclcpp_stub.c)
+target_include_directories(rclcpp_stub PRIVATE ${generated})
+add_dependencies(rclcpp_stub orma_preload_symbols)
+ament_add_test(preload_rclcpp_local
+  COMMAND $<TARGET_FILE:orma_preload_caller> rclcpp-local $<TARGET_FILE:rclcpp_stub>
+  ENV ${preload} ORMA_THREADS=8
+  GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 60)
 
 # Fails the build, not a test, when a caught function's type differs from this distro's headers.
 find_package(CycloneDDS QUIET)

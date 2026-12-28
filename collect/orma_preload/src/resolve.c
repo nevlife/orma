@@ -98,9 +98,12 @@ bool orma_loaded(const char * name)
 
 void * orma_resolve(void ** cache, const char * name, const char * lib, uint16_t event)
 {
-  void * f = lib != NULL ? dlsym(RTLD_NEXT, name) : orma_find(name);
+  void * f = dlsym(RTLD_NEXT, name);
   if (f == NULL && lib != NULL) {
     f = lookup(lib, name);
+  }
+  if (f == NULL) {
+    f = search_loaded(name);
   }
   if (f == NULL) {
     orma_backend_missing(event);
