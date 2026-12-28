@@ -48,6 +48,11 @@ ament_add_test(preload_cyclone11
   ENV ${preload} ORMA_THREADS=8 RMW_IMPLEMENTATION=
   GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 60)
 
+ament_add_test(preload_nofile
+  COMMAND $<TARGET_FILE:orma_preload_caller> nofile
+  ENV ${preload} ORMA_THREADS=8
+  GENERATE_RESULT_FOR_RETURN_CODE_ZERO TIMEOUT 60)
+
 # Fails the build, not a test, when a caught function's type differs from this distro's headers.
 find_package(CycloneDDS QUIET)
 add_library(signatures OBJECT signatures.c)

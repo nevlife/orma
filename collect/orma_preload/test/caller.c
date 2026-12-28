@@ -8,6 +8,7 @@
 //     caller flux-global STUB     flux events of a stub loaded RTLD_GLOBAL
 //     caller flux-local STUB      the same loaded RTLD_LOCAL, as Python loads libflux_ffi
 //     caller flux-none STUB       a stub without flux_trace_contract_3: no events
+//     caller nofile                the first event with every descriptor in use: no file, no crash
 //     caller cyclone11 STUB       the arguments of Cyclone DDS 11, which the shim does not read
 //     caller collect CUDA DDS DELIVERY  spans, stub CUDA and DDS calls with their options off and
 //                                  on, and the delivery points: stub anchors, librcl's loan calls
@@ -28,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -453,6 +455,21 @@ static void check_fork(void)
   snprintf(path, sizeof path, "/dev/shm/orma.%d.*", (int)child);
   glob_t g;
   CHECK(glob(path, 0, NULL, &g) == GLOB_NOMATCH);
+}
+
+static void check_nofile(void)
+{
+  struct rlimit was;
+  CHECK(getrlimit(RLIMIT_NOFILE, &was) == 0);
+  const struct rlimit none = {.rlim_cur = 0, .rlim_max = was.rlim_max};
+  CHECK(setrlimit(RLIMIT_NOFILE, &none) == 0);
+  ros_trace_callback_start(K(0x1), false);
+  ros_trace_callback_end(K(0x1));
+  CHECK(setrlimit(RLIMIT_NOFILE, &was) == 0);
+  char pattern[64];
+  snprintf(pattern, sizeof pattern, "/dev/shm/orma.%d.*", (int)getpid());
+  glob_t g;
+  CHECK(glob(pattern, 0, NULL, &g) == GLOB_NOMATCH);
 }
 
 static uint64_t flux_count(uint16_t kind, uint32_t entry, uint64_t key)
@@ -1056,6 +1073,11 @@ static void check_collect(const char * cuda_stub, const char * dds_stub, const c
 
 int main(int argc, char ** argv)
 {
+  if (argc == 2 && strcmp(argv[1], "nofile") == 0) {
+    check_nofile();
+    printf("ok\n");
+    return 0;
+  }
   ros_trace_rcl_init(NULL);
   ros_trace_rcl_publish(K(0x1), NULL);
   open_own_file();

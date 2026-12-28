@@ -29,13 +29,17 @@ static int failed;
 static int registered;
 static pthread_mutex_t creating = PTHREAD_MUTEX_INITIALIZER;
 
-// Field 22 of /proc/self/stat, counted after the command name's closing parenthesis.
+// Field 22 of /proc/self/stat, counted after the command name's closing parenthesis; 0 when it
+// cannot be read, as in a process with no free descriptor.
 static uint64_t starttime(void)
 {
   char buf[1024];
   int fd = open("/proc/self/stat", O_RDONLY | O_CLOEXEC);
   ssize_t n = read(fd, buf, sizeof buf - 1);
   close(fd);
+  if (n <= 0) {
+    return 0;
+  }
   buf[n] = '\0';
   char * p = strrchr(buf, ')');
   for (int field = 3; field <= 22; field++) {
@@ -103,6 +107,9 @@ static orma_shm_header * create(void)
   proc.size = ORMA_SHM_HEADER_SIZE + (size_t)proc.n_threads * proc.thread_size;
   proc.pid = getpid();
   uint64_t start = starttime();
+  if (start == 0) {
+    return NULL;
+  }
   snprintf(
     proc.path, sizeof proc.path, "/dev/shm/orma.%d.%llu%s", (int)proc.pid,
     (unsigned long long)start, orma_layout.suffix);
