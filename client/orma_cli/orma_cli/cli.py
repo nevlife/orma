@@ -1081,6 +1081,7 @@ def cmd_record_show(args):
 
 def cmd_analyze(args):
     options = [a for spec in args.chain for a in ("--chain", spec)]
+    options += [a for node in args.latest_nodes for a in ("--latest-node", node)]
     options += ["--json"] if args.json else []
     options += ["--summary"] if args.summary else []
     for name, value in (("--only", args.only), ("--node", args.node)):
@@ -1092,7 +1093,8 @@ def cmd_compare(args):
     from . import compare
 
     sides = compare.groups(args.before, args.after)
-    body = compare.compare(*([compare.summarize(r, args.chain) for r in side] for side in sides))
+    chosen = (args.chain, args.latest_nodes)
+    body = compare.compare(*([compare.summarize(r, *chosen) for r in side] for side in sides))
     if args.json:
         print(json.dumps(body, ensure_ascii=False))
     else:
@@ -1416,6 +1418,24 @@ def add_monitor_options(p, chains=True):
     )
 
 
+def analyze_chain_options(p):
+    p.add_argument(
+        "--chain",
+        action="append",
+        default=[],
+        metavar="NAME=T1,T2,...[:first]",
+        help="instead of the recording's own chains",
+    )
+    p.add_argument(
+        "--latest-node",
+        dest="latest_nodes",
+        action="append",
+        default=[],
+        metavar="REGEX",
+        help="link this node's outputs to its latest inputs, instead of the recording's own",
+    )
+
+
 INFRA_HELP = "also /rosout, /parameter_events, ros_discovery_info, parameter services"
 
 
@@ -1618,7 +1638,7 @@ def parser():
         "analyze", help="split a recording into transport, wakeup, dispatch and callback intervals"
     )
     a.add_argument("dir", help="a recording's directory, or one that holds a single recording")
-    a.add_argument("--chain", action="append", default=[], metavar="NAME=T1,T2,...[:first]")
+    analyze_chain_options(a)
     a.add_argument("--json", action="store_true", help="one JSON object, times in ns")
     parts = a.add_mutually_exclusive_group()
     parts.add_argument(
@@ -1645,7 +1665,7 @@ def parser():
             metavar="DIR",
             help="recordings, or directories whose every recording is a run",
         )
-    c.add_argument("--chain", action="append", default=[], metavar="NAME=T1,T2,...[:first]")
+    analyze_chain_options(c)
     c.add_argument("--json", action="store_true", help="one JSON object, times in ns")
     c.set_defaults(run=cmd_compare)
 

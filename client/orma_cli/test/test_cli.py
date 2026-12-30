@@ -823,6 +823,10 @@ def test_analyze_passes_chains(env, runtime, monkeypatch):
     subprocess.run(orma(*argv), check=True, cwd=runtime)
     args = (runtime / "args").read_text()
     assert args == f"{runtime}/rec --chain a=/x,/y:first --chain b=/p,/q\n"
+    argv = ["analyze", "rec", "--latest-node", "/a", "--latest-node", "/b.*", "--summary"]
+    subprocess.run(orma(*argv), check=True, cwd=runtime)
+    args = (runtime / "args").read_text()
+    assert args == f"{runtime}/rec --latest-node /a --latest-node /b.* --summary\n"
     argv = ["analyze", "rec", "--json", "--only", "chains,callbacks", "--node", "/a.*"]
     subprocess.run(orma(*argv), check=True, cwd=runtime)
     args = (runtime / "args").read_text()

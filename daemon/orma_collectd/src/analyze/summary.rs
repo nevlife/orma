@@ -11,6 +11,8 @@ use super::{CALLBACK, CHAIN, CHAIN_FIRST, Row, Tables, View, topic_name, us};
 
 /// Rows of each list, and topics named in one entry.
 const TOP: usize = 5;
+/// More of the threads: those of a chain's nodes are often not the busiest.
+const TOP_THREADS: usize = 15;
 
 pub fn build(
     meta: &RecordMeta,
@@ -251,7 +253,7 @@ fn cpu(meta: &RecordMeta, lines: &[WindowLine], t: &Tables) -> Value {
     let none = Seen::default();
     let busiest: Vec<Value> = all
         .iter()
-        .take(TOP)
+        .take(TOP_THREADS)
         .map(|(tid, (pid, name, run, wait))| {
             let seen = threads.get(tid).unwrap_or(&none);
             json!({

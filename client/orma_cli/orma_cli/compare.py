@@ -39,8 +39,9 @@ def groups(before, after):
     return sides
 
 
-def summarize(recording, chains):
+def summarize(recording, chains, latest_nodes=()):
     options = [a for spec in chains for a in ("--chain", spec)]
+    options += [a for node in latest_nodes for a in ("--latest-node", node)]
     argv = ["orma-analyze", recording, "--summary", "--json", *options]
     done = subprocess.run(argv, stdout=subprocess.PIPE, text=True)
     if done.returncode != 0:

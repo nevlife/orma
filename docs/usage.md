@@ -406,8 +406,8 @@ orma-20261008-153012/
 ## 6. 분석과 내보내기
 
 ```bash
-orma analyze <directory> [--chain NAME=T1,T2,...[:first]]... [--json] [--summary | --only SECTION,...] [--node REGEX]
-orma compare --before DIR... --after DIR... [--chain NAME=T1,T2,...[:first]]... [--json]
+orma analyze <directory> [--chain NAME=T1,T2,...[:first]]... [--latest-node REGEX]... [--json] [--summary | --only SECTION,...] [--node REGEX]
+orma compare --before DIR... --after DIR... [--chain NAME=T1,T2,...[:first]]... [--latest-node REGEX]... [--json]
 orma capa-draft <directory> [--chain NAME=T1,T2,...[:first]]... [-o FILE]
 orma export <directory> -o out.csv [--metric M]...
 orma report <directory> [-o report.html]
@@ -434,7 +434,7 @@ orma report <directory> [-o report.html]
   | `callbacks` | `total`(콜백 수), `slowest_by_p99`(벽시계 시간의 p99가 큰 콜백 5개까지의 `name`, `entity`, `n`, `hz`(기록 전체의 평균 빈도), `busy_pct`(콜백 안에 있던 시간의 비율)와 시간) |
   | `subscription_loss` | `subscriptions`(구독 수), `measured`(유실을 센 구독 수), `lost`(유실의 합), `with_loss`(유실이 있는 구독 수), `most_lost`(유실이 많은 구독 5개까지) |
   | `subscription_loss.most_lost[]` | `topic`, `node`, `entity`, `taken`, `lost`, `windows_measured`(유실을 센 window 수), `windows`(구독이 있던 window 수) |
-  | `cpu` | `cpus`(CPU 수), `cpus_over_90_pct`(평균 90%를 넘은 CPU 수), `host_pct`, `busiest_cpus`(`cpu`, `busy_pct`), `busiest_processes`(`pid`, `name`, `cpu_pct`), `busiest_threads`. 목록은 5개까지이고 %는 CPU 하나를 100으로 센 값의 기록 전체 평균이다 |
+  | `cpu` | `cpus`(CPU 수), `cpus_over_90_pct`(평균 90%를 넘은 CPU 수), `host_pct`, `busiest_cpus`(`cpu`, `busy_pct`), `busiest_processes`(`pid`, `name`, `cpu_pct`), `busiest_threads`. 목록은 5개(`busiest_threads`는 15개)까지이고 %는 CPU 하나를 100으로 센 값의 기록 전체 평균이다 |
   | `cpu.busiest_threads[]` | `pid`, `tid`, `name`, `nodes`(이 스레드가 콜백을 실행하는 노드), `schedule`(정책과 우선순위), `cpus`(실행된 것을 본 CPU), `callback_pct`(콜백 안에 있던 시간), `run_pct`(실행된 시간), `wait_pct`(실행할 준비가 됐지만 CPU를 받지 못한 시간) |
   | `measurement` | `state`(기록의 `state`), `duration_s`, `events`, `events_lost`(`total`과 `shm_ring`, `ormad_ring`, `lttng`), `takes_not_paired`, `options_off`, `not_measured` |
   | `measurement.options_off` | 기록 시 활성화하지 않은 옵션(`sched`, `rmw`, `loss`, `dds`, `futex`, `gpu`) |
@@ -572,7 +572,7 @@ orma path /camera_node /control_node --via /tracker --max-nodes 8 --skip-node /d
 chain을 잇는 방식은 둘이다.
 
 - `lineage`(기본): 메시지마다 첫 토픽의 시각을 붙여 전달한다. 노드 안에서는 stamp, 콜백 입력, 최신 입력 순서로 잇는다. stamp를 이어 주는 pipeline에 사용한다.
-- `first`(`:first`): 첫 토픽의 발행마다 다음 토픽의 첫 발행을 차례로 찾는다. 다 끝나기 전에 첫 토픽이 다시 발행되면 앞 것은 broken이다. stamp를 잇지 않는 노드(planning 등)에 사용하고, 첫 토픽의 주기가 chain latency보다 길어야 한다.
+- `first`(마지막 토픽 뒤에 `:first`를 한 번 적는다): 첫 토픽의 발행마다 다음 토픽의 첫 발행을 차례로 찾는다. 입력을 받기 전에 시작한 콜백의 출력도 그 입력의 결과로 센다. 다 끝나기 전에 첫 토픽이 다시 발행되면 앞 것은 broken이다. stamp를 잇지 않는 노드(planning 등)에 사용하고, 첫 토픽의 주기가 chain latency보다 길어야 한다.
 
 측정 조건:
 
@@ -583,6 +583,7 @@ chain을 잇는 방식은 둘이다.
 `--latest-node RE`:
 
 - 입력이 여럿인 노드의 출력을 각 입력 토픽에서 가장 최근에 받은 메시지와 잇는다. RE는 노드 이름 전체에 맞춘다.
+- 이벤트 기록이면 기록한 뒤에도 `orma analyze`와 `orma compare`의 `--latest-node`로 지정 가능하다. 기록할 때 준 값 대신 사용한다.
 - stamp로 입력 하나가 정해지면 그 연결을 먼저 사용하고, stamp가 모호하거나 맞지 않는 경우에만 최신 입력으로 잇는다.
 - 입력을 모았다가 나중에 처리하는 노드에서는 연결이 틀리므로, 고른 노드에만 사용한다.
 

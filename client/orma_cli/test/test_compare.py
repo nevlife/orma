@@ -90,14 +90,14 @@ def run(cwd, *argv):
 
 
 def test_every_recording_under_a_directory_is_a_run(runs):
-    argv = ["--before", "old", "--after", "new/r1", "--chain", "c=/in,/out"]
+    argv = ["--before", "old", "--after", "new/r1", "--chain", "c=/in,/out", "--latest-node", "/n"]
     done = run(runs, *argv, "--json")
     assert done.returncode == 0, done.stderr
     body = json.loads(done.stdout)
     assert body["chains"][0]["steps"][0]["p50_ns"]["before"]["median"] == 2_000_000
     calls = (runs / "args").read_text().splitlines()
     assert len(calls) == 3
-    assert calls[0].endswith("/old/r1 --summary --json --chain c=/in,/out")
+    assert calls[0].endswith("/old/r1 --summary --json --chain c=/in,/out --latest-node /n")
     assert body["after"]["runs"][0]["host_cpu_pct"] == 35.5
     text = run(runs, *argv).stdout
     assert "host CPU 36 % of one, 1 CPUs over 90 %" in text

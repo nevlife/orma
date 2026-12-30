@@ -3508,6 +3508,8 @@ fn analyze_writes_chain_steps_from_the_meta_or_the_argument() {
     );
     assert_eq!(rows.lines().count(), 1 + 3 + 3);
     assert!(orma_collectd::analyze::parse_chain("one=/a").is_err());
+    let inside = orma_collectd::analyze::parse_chain("x=/a,/b:first,/c").unwrap_err();
+    assert!(inside.contains("after the last topic"), "{inside}");
     assert_eq!(
         orma_collectd::analyze::parse_chain("p=/a,/b").unwrap().mode,
         ChainMode::Lineage
@@ -3755,6 +3757,33 @@ fn analyze_json_splits_a_chain_row_into_chain_step_and_topic() {
     }
     let others = rows.iter().filter(|r| r["table"] != "chain step");
     assert!(others.clone().count() > 0 && others.into_iter().all(|r| r.get("chain").is_none()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// D's timer publishes from its latest `/c`: linked only by naming D, in the recording or later.
+#[test]
+fn analyze_links_the_latest_nodes_it_is_given() {
+    let dir = scratch("latest_nodes");
+    let mut h = H::offline();
+    pipeline(&mut h, 3);
+    let pids = [100, 200, 300, 400];
+    write_recording(&dir, &h, &pids, &live_window(&h, &pids));
+    let complete = |nodes: &[&str]| {
+        let spec = chain("p", &["/a", "/b", "/c", "/d"], ChainMode::Lineage);
+        let mut view = View {
+            json: true,
+            summary: true,
+            ..View::default()
+        };
+        view.latest_nodes = nodes.iter().map(|n| (*n).to_string()).collect();
+        let r = orma_collectd::analyze::run(&dir, vec![spec], &view)?;
+        let v: serde_json::Value = serde_json::from_str(&r.text).unwrap();
+        Ok::<_, String>(v["chains"][0]["complete"].as_u64())
+    };
+    assert_eq!(complete(&[]), Ok(Some(0)));
+    assert_eq!(complete(&["/d"]), Ok(Some(3)));
+    assert!(complete(&["("]).is_err());
+    assert!(complete(&["d"]).unwrap_err().contains("no whole node name"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

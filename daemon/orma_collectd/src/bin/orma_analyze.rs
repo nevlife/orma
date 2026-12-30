@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use orma_collectd::analyze::{View, parse_chain, recording_dir, run};
 
 const USAGE: &str = "usage: orma-analyze RECORDING_DIR [--chain NAME=t1,t2,...[:first]]... \
-                     [--json] [--summary | --only SECTION,...] [--node REGEX]";
+                     [--latest-node REGEX]... [--json] [--summary | --only SECTION,...] [--node REGEX]";
 
 fn main() -> ExitCode {
     let mut dir = None;
@@ -32,6 +32,10 @@ fn main() -> ExitCode {
         };
         let set = match (name.as_str(), value) {
             ("--chain", Some(v)) => parse_chain(&v).map(|c| chains.push(c)),
+            ("--latest-node", Some(v)) => {
+                view.latest_nodes.push(v);
+                Ok(())
+            }
             ("--only", Some(v)) => view.set_only(&v),
             ("--node", Some(v)) => view.set_node(&v),
             _ => Err(USAGE.into()),

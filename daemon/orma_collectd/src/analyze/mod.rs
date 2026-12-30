@@ -181,6 +181,8 @@ pub struct View {
     pub only: Vec<String>,
     /// Of the rows that belong to a node, those of the nodes it matches.
     pub node: Option<Regex>,
+    /// As `orma record --latest-node`, in place of the recording's own when not empty.
+    pub latest_nodes: Vec<String>,
 }
 
 impl View {
@@ -521,7 +523,21 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>, view: &View) -> Result<Report, St
         chains
     };
     chain::check(&chains)?;
-    let latest = chain::latest_nodes(o.latest_nodes.as_deref().unwrap_or_default())?;
+    let latest = if view.latest_nodes.is_empty() {
+        o.latest_nodes.as_deref().unwrap_or_default()
+    } else {
+        &view.latest_nodes
+    };
+    let latest = chain::latest_nodes(latest)?;
+    // The recording's own may name nodes that never came; one typed now is a mistake.
+    for (re, given) in latest.iter().zip(&view.latest_nodes) {
+        let mut nodes = lines.iter().flat_map(|l| &l.snap.nodes);
+        if !nodes.any(|n| re.is_match(&n.fqn)) {
+            return Err(format!(
+                "--latest-node {given:?} matches no whole node name in the recording"
+            ));
+        }
+    }
     let mut model = Model::offline();
     // The ids of the events carry it, as those of the windows do.
     for p in lines.iter().flat_map(|l| &l.snap.processes) {

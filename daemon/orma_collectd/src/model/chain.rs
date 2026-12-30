@@ -23,6 +23,13 @@ pub fn check(chains: &[ChainSpec]) -> Result<(), String> {
         if c.topics.len() < 2 {
             return Err(format!("chain {:?} needs at least two topics", c.name));
         }
+        if let Some(t) = c.topics.iter().find(|t| t.ends_with(":first")) {
+            return Err(format!(
+                "chain {:?}: {t:?} is not a topic: :first is of the whole chain and goes after \
+                 the last topic",
+                c.name
+            ));
+        }
         if c.deadline.as_ref().is_some_and(|d| d.overdue) && c.topics.len() > OVERDUE_TOPICS {
             return Err(format!(
                 "chain {:?} with overdue has more than {OVERDUE_TOPICS} topics",
