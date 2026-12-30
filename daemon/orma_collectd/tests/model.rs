@@ -3679,6 +3679,179 @@ fn analyze_shows_the_chosen_sections_and_nodes_as_text_or_json() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+fn edit_meta(dir: &std::path::Path, edit: impl Fn(&mut serde_json::Value)) {
+    let path = dir.join("meta.json");
+    let mut m = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    edit(&mut m);
+    std::fs::write(&path, m.to_string()).unwrap();
+}
+
+#[test]
+fn analyze_json_splits_a_chain_row_into_chain_step_and_topic() {
+    let dir = scratch("chain_fields");
+    let mut h = H::offline();
+    pipeline(&mut h, 3);
+    let pids = [100, 200, 300, 400];
+    write_recording(&dir, &h, &pids, &live_window(&h, &pids));
+    // A name with the separator of the id in it.
+    let spec = chain("p:x", &["/a", "/b", "/c"], ChainMode::Lineage);
+    let view = View {
+        json: true,
+        ..View::default()
+    };
+    let text = orma_collectd::analyze::run(&dir, vec![spec], &view)
+        .unwrap()
+        .text;
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let rows = v["latency"].as_array().unwrap();
+    let step = |k: usize| {
+        let id = format!("p:x:{k}:topic:ros:/{}", ["a", "b", "c"][k]);
+        rows.iter().find(|r| r["entity"] == id).unwrap()
+    };
+    for (k, topic) in [(1, "/b"), (2, "/c")] {
+        let r = step(k);
+        assert_eq!(
+            (&r["chain"], &r["step"], &r["topic"]),
+            (&"p:x".into(), &k.into(), &topic.into())
+        );
+        assert_eq!((&r["table"], &r["n"]), (&"chain step".into(), &3.into()));
+    }
+    let others = rows.iter().filter(|r| r["table"] != "chain step");
+    assert!(others.clone().count() > 0 && others.into_iter().all(|r| r.get("chain").is_none()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// D publishes twice from its latest input, one step is never published, and nothing says what
+/// was lost: the first output's time, a 0 with no times, and null.
+#[test]
+fn analyze_summary_tells_a_zero_from_a_value_it_does_not_have() {
+    let dir = scratch("summary");
+    let pids = [100, 200, 300, 400];
+    let mut h = H::offline();
+    pipeline(&mut h, 1);
+    let again = T0 + 60 * MS;
+    h.publish(400, 401, again, 0xb0, 0xb1, 5000, wall(again));
+    write_recording(&dir, &h, &pids, &live_window(&h, &pids));
+    edit_meta(&dir, |m| {
+        m["options"]["latest_nodes"] = serde_json::json!(["/d"]);
+        m["options"]["loss"] = true.into();
+        m["options"]["gpu"] = false.into();
+        m["state"] = "finalized".into();
+        m["gaps"] = serde_json::json!([]);
+        m["counts"] = serde_json::json!({"p:100:1": {"events": 9, "lost": 4}});
+        m["drops"] = serde_json::json!({"shm_ring": 4, "ormad_ring": 0, "lttng": 0});
+        m["probes_missing"] = [100, 200]
+            .map(|pid| {
+                serde_json::json!({
+                    "pid": pid, "method": "preload", "point": "rmw_take", "reason": "not seen",
+                })
+            })
+            .to_vec()
+            .into();
+    });
+    let run = |json, chains| {
+        let view = View {
+            json,
+            summary: true,
+            ..View::default()
+        };
+        orma_collectd::analyze::run(&dir, chains, &view)
+            .unwrap()
+            .text
+    };
+    let specs = || {
+        vec![
+            chain("p", &["/a", "/b", "/c", "/d"], ChainMode::Lineage),
+            chain("q", &["/a", "/never"], ChainMode::Lineage),
+        ]
+    };
+    let v: serde_json::Value = serde_json::from_str(&run(true, specs())).unwrap();
+    let last = &v["chains"][0]["steps"][2];
+    assert_eq!(
+        (&last["step"], &last["topic"], &last["n"], &last["outputs"]),
+        (&3.into(), &"/d".into(), &1.into(), &2.into())
+    );
+    assert_eq!(last["max_ns"], 20 * MS);
+    let never = &v["chains"][1];
+    assert_eq!(
+        (&never["complete"], &never["broken"]),
+        (&0.into(), &0.into())
+    );
+    let step = &never["steps"][0];
+    assert_eq!((&step["topic"], &step["n"]), (&"/never".into(), &0.into()));
+    assert!(step["p50_ns"].is_null() && step["max_ns"].is_null(), "{v}");
+
+    let slowest = v["callbacks"]["slowest_by_p99"].as_array().unwrap();
+    let p99: Vec<u64> = slowest
+        .iter()
+        .map(|r| r["p99_ns"].as_u64().unwrap())
+        .collect();
+    assert!(!p99.is_empty() && p99.is_sorted_by(|a, b| a >= b), "{v}");
+    let m = &v["measurement"];
+    assert_eq!(
+        (&m["events_lost"]["total"], &m["events_lost"]["shm_ring"]),
+        (&4.into(), &4.into())
+    );
+    let off = m["options_off"].as_array().unwrap();
+    assert!(
+        off.contains(&"gpu".into()) && !off.contains(&"loss".into()),
+        "{m}"
+    );
+    let missing = m["not_measured"].as_array().unwrap();
+    let probe = missing.iter().find(|r| r["item"] == "rmw_take").unwrap();
+    assert_eq!((&probe["n"], &probe["processes"]), (&2.into(), &2.into()));
+    for item in ["chains", "callbacks", "events_lost"] {
+        assert!(missing.iter().all(|r| r["item"] != item), "{item}: {m}");
+    }
+
+    let text = run(false, specs());
+    assert!(
+        text.contains("chain p (lineage) from /a: 2 complete")
+            && text.contains("4 lost")
+            && text.contains("not measured: rmw_take (2): not seen"),
+        "{text}"
+    );
+
+    edit_meta(&dir, |m| {
+        m["state"] = "truncated".into();
+        m["options"]["chains"] = serde_json::Value::Null;
+    });
+    let v: serde_json::Value = serde_json::from_str(&run(true, Vec::new())).unwrap();
+    let missing = v["measurement"]["not_measured"].as_array().unwrap();
+    for item in ["chains", "events_lost"] {
+        assert!(missing.iter().any(|r| r["item"] == item), "{item}: {v}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A window without a loss count is not a loss of 0, and a subscription without any is named.
+#[test]
+fn analyze_summary_counts_the_subscriptions_without_a_loss_count() {
+    let dir = scratch("summary_loss");
+    let pids = [100, 200, 300, 400];
+    let mut h = H::offline();
+    pipeline(&mut h, 3);
+    write_recording(&dir, &h, &pids, &live_window(&h, &pids));
+    let view = View {
+        json: true,
+        summary: true,
+        ..View::default()
+    };
+    let text = orma_collectd::analyze::run(&dir, Vec::new(), &view)
+        .unwrap()
+        .text;
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let l = &v["subscription_loss"];
+    let count = |k: &str| l[k].as_u64().unwrap();
+    let missing = v["measurement"]["not_measured"].as_array().unwrap();
+    let named = missing.iter().find(|r| r["item"] == "subscription loss");
+    let unknown = count("subscriptions") - count("measured");
+    assert!(unknown > 0 && count("measured") > 0, "{v}");
+    assert_eq!(named.unwrap()["n"], unknown, "{v}");
+    assert_eq!(l["lost"], 0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn analyze_finds_the_recording_in_the_directory_given_to_record() {
     use orma_collectd::analyze::recording_dir;

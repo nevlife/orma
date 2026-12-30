@@ -23,6 +23,8 @@ use serde_json::{Value, json};
 use crate::model::{Model, Sample, chain};
 use crate::sources::ormad::Sel;
 
+mod summary;
+
 /// Windows run after the last record, so pending pairs and callbacks resolve.
 const DRAIN_WINDOWS: u64 = 3;
 /// Samples per entity in `tails.csv`: the largest, down to its p99.
@@ -53,8 +55,12 @@ type Lat = BTreeMap<String, Vec<(u64, At)>>;
 /// counted as measured.
 #[derive(Default)]
 struct SubTakes {
+    /// The topic's id.
+    topic: String,
     taken: u64,
     lost: Option<u64>,
+    /// Windows with a loss count.
+    lost_measured: u32,
     measured: u32,
     present: u32,
 }
@@ -86,6 +92,8 @@ struct Tables {
     names: BTreeMap<String, String>,
     /// Node id, and callback id, to the node's name.
     node_of: BTreeMap<String, String>,
+    /// The entity id of a chain step to its chain, step and topic id.
+    steps: BTreeMap<String, (String, usize, String)>,
     /// Per chain step and source publish: the first publish made from it.
     first: BTreeMap<(String, u64), u64>,
 }
@@ -165,6 +173,8 @@ fn section(table: &str) -> &'static str {
 #[derive(Default)]
 pub struct View {
     pub json: bool,
+    /// The chains, the slowest callbacks, the losses and what the numbers rest on, and no more.
+    pub summary: bool,
     /// Of `SECTIONS`; all when empty.
     pub only: Vec<String>,
     /// Of the rows that belong to a node, those of the nodes it matches.
@@ -210,6 +220,11 @@ impl View {
     }
 }
 
+/// The name in a topic's id: `topic:ros:/name`, `topic:flux:/name:<key>`.
+fn topic_name(id: &str) -> &str {
+    id.split(':').nth(2).unwrap_or(id)
+}
+
 /// `/node sub /topic`, `/node service /name`, or the kind and the function of another callback.
 fn callback_name(c: &Callback, nodes: &BTreeMap<&str, &str>) -> String {
     let kind = match c.kind {
@@ -219,8 +234,7 @@ fn callback_name(c: &Callback, nodes: &BTreeMap<&str, &str>) -> String {
         CallbackKind::Flux => "flux",
         CallbackKind::Unknown => "callback",
     };
-    // topic:ros:/name, topic:flux:/name:<key>
-    let topic = c.topic.as_deref().and_then(|t| t.split(':').nth(2));
+    let topic = c.topic.as_deref().map(topic_name);
     let node = c.node.as_deref().and_then(|n| nodes.get(n).copied());
     [
         node,
@@ -307,6 +321,7 @@ impl Tables {
         self.duration_ns += w.window_ns;
         for s in &w.subscriptions {
             let e = self.sub_takes.entry(s.id.clone()).or_default();
+            e.topic.clone_from(&s.topic);
             e.present += 1;
             if let Some(hz) = s.recv_hz {
                 e.taken += (hz * w.window_ns as f64 / 1e9).round() as u64;
@@ -314,6 +329,7 @@ impl Tables {
             }
             if let Some(l) = s.lost {
                 *e.lost.get_or_insert(0) += l;
+                e.lost_measured += 1;
             }
         }
         for t in &w.topics {
@@ -520,7 +536,7 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>, view: &View) -> Result<Report, St
     };
     model.set_probes(o.gpu == Some(true), futex);
     let has_chains = !chains.is_empty();
-    model.set_flows(chains, latest);
+    model.set_flows(chains.clone(), latest);
     let out = dir.join("analysis");
     fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let mut deliveries = String::from(
@@ -687,6 +703,10 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>, view: &View) -> Result<Report, St
                         let at = Some((t_source_ns + latency_ns, None));
                         let id = format!("{name}:{step}:{topic}");
                         tables.add(CHAIN, &id, latency_ns, at);
+                        tables
+                            .steps
+                            .entry(id.clone())
+                            .or_insert_with(|| (name.clone(), step, topic.clone()));
                         let first = tables.first.entry((id, t_source_ns)).or_insert(latency_ns);
                         *first = latency_ns.min(*first);
                     }
@@ -746,12 +766,20 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>, view: &View) -> Result<Report, St
     let rows = tables.rows();
     write_summary(&out, &tables, &rows)?;
     let mut text = String::new();
-    if view.json {
-        let mut v = render_json(&tables, &rows, view);
+    if view.json || view.summary {
+        let mut v = if view.summary {
+            summary::build(&meta, &chains, &tables, &rows, view)
+        } else {
+            render_json(&tables, &rows, view)
+        };
         v["recording"] = json!(dir);
         v["records"] = json!(records);
         v["windows"] = json!(windows);
-        let _ = writeln!(text, "{v}");
+        if view.json {
+            let _ = writeln!(text, "{v}");
+        } else {
+            text = summary::render(&v);
+        }
     } else {
         text = render(&tables, &rows, view);
     }
@@ -759,7 +787,7 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>, view: &View) -> Result<Report, St
     if !hosts.0.is_empty() {
         let (tails, context) = tails(&tables, &hosts, view);
         write(&out.join("tails.csv"), &tails)?;
-        if !view.json {
+        if !view.json && !view.summary {
             text.push_str(&context);
         }
     }
@@ -845,11 +873,19 @@ fn render_json(t: &Tables, rows: &[Row], view: &View) -> Value {
         .filter(|r| view.latency(t, r.table, r.id))
         .map(|r| {
             let [p50, p90, p99, p999, max] = r.q;
-            json!({
+            let mut row = json!({
                 "table": r.table.split(" (").next(), "entity": r.id, "name": t.names.get(r.id),
                 "node": t.node(r.id), "n": r.n, "p50_ns": p50, "p90_ns": p90, "p99_ns": p99,
                 "p999_ns": p999, "max_ns": max,
-            })
+            });
+            if let Some((chain, step, topic)) = t.steps.get(r.id)
+                && section(r.table) == "chains"
+            {
+                row["chain"] = json!(chain);
+                row["step"] = json!(step);
+                row["topic"] = json!(topic_name(topic));
+            }
+            row
         })
         .collect();
     v["latency"] = latency.into();

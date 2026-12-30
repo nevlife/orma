@@ -1027,6 +1027,7 @@ def cmd_record_show(args):
 def cmd_analyze(args):
     options = [a for spec in args.chain for a in ("--chain", spec)]
     options += ["--json"] if args.json else []
+    options += ["--summary"] if args.summary else []
     for name, value in (("--only", args.only), ("--node", args.node)):
         options += [name, value] if value else []
     os.execvp("orma-analyze", ["orma-analyze", os.path.abspath(args.dir)] + options)
@@ -1523,7 +1524,13 @@ def parser():
     a.add_argument("dir", help="a recording's directory, or one that holds a single recording")
     a.add_argument("--chain", action="append", default=[], metavar="NAME=T1,T2,...[:first]")
     a.add_argument("--json", action="store_true", help="one JSON object, times in ns")
-    a.add_argument(
+    parts = a.add_mutually_exclusive_group()
+    parts.add_argument(
+        "--summary",
+        action="store_true",
+        help="chain steps, slowest callbacks, subscription loss, and what was not measured",
+    )
+    parts.add_argument(
         "--only",
         metavar="SECTION,...",
         help="of transport, callbacks, executors, subscriptions, flows, spans, chains, nodes",

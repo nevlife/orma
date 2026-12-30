@@ -405,7 +405,7 @@ orma-20261008-153012/
 ## 6. 분석과 내보내기
 
 ```bash
-orma analyze <directory> [--chain NAME=T1,T2,...[:first]]... [--json] [--only SECTION,...] [--node REGEX]
+orma analyze <directory> [--chain NAME=T1,T2,...[:first]]... [--json] [--summary | --only SECTION,...] [--node REGEX]
 orma export <directory> -o out.csv [--metric M]...
 orma report <directory> [-o report.html]
 ```
@@ -417,10 +417,28 @@ orma report <directory> [-o report.html]
   | 옵션 | 출력 |
   | --- | --- |
   | `--json` | 표 대신 JSON 객체 하나를 한 줄로 출력한다. 시간은 ns다 |
+  | `--summary` | chain의 단계별 지연, 느린 콜백, 구독 유실, 측정의 신뢰도만 담은 요약(아래). `--json`이 없으면 짧은 표로 출력한다. `--only`와 함께 사용 불가능하다 |
   | `--only SECTION,...` | `transport`, `callbacks`, `executors`, `subscriptions`, `flows`, `spans`, `chains`, `nodes` 중 고른 부분 |
   | `--node REGEX` | 이름 전체가 정규식에 맞는 노드의 행. 토픽과 chain의 행은 노드에 속하지 않으므로 그대로 출력한다 |
 
-- `--json`의 `latency`는 시간 표의 행 목록이다. 행마다 `table`, `entity`, `name`, `node`, `n`, `p50_ns`, `p90_ns`, `p99_ns`, `p999_ns`, `max_ns`가 있다. `recording`에는 기록 디렉터리가 있고, 나머지 키는 고른 부분의 이름(`chains`, `nodes` 등)이다. `tail context`는 JSON에 없으므로 `tails.csv`를 읽는다.
+- `--json`의 `latency`는 시간 표의 행 목록이다. 행마다 `table`, `entity`, `name`, `node`, `n`, `p50_ns`, `p90_ns`, `p99_ns`, `p999_ns`, `max_ns`가 있다. `recording`에는 기록 디렉터리가 있고, 나머지 키는 고른 부분의 이름(`chains`, `nodes` 등)이다. `table`이 `chain step`과 `chain first output`인 행에는 `chain`(chain 이름), `step`(단계 번호, 1부터), `topic`(토픽 이름)도 있다. `tail context`는 JSON에 없으므로 `tails.csv`를 읽는다.
+- `--summary --json`은 아래 키를 가진 JSON 객체 하나를 한 줄로 출력한다. `null`은 측정하지 않은 값이고, `0`은 측정한 결과가 0인 값이다. 원인은 판정하지 않는다.
+
+  | 키 | 값 |
+  | --- | --- |
+  | `chains[]` | `name`, `mode`, `source`(첫 토픽), `complete`(마지막 토픽의 발행 중 첫 토픽까지 이어진 수), `broken`(이어지지 않은 수), `steps` |
+  | `chains[].steps[]` | `step`, `topic`, `n`, `outputs`, `p50_ns`, `p90_ns`, `p99_ns`, `max_ns` |
+  | `callbacks` | `total`(콜백 수), `slowest_by_p99`(실행 시간의 p99가 큰 콜백 5개까지의 `name`, `entity`, `n`과 시간) |
+  | `subscription_loss` | `subscriptions`(구독 수), `measured`(유실을 센 구독 수), `lost`(유실의 합), `with_loss`(유실이 있는 구독 수), `most_lost`(유실이 많은 구독 5개까지) |
+  | `subscription_loss.most_lost[]` | `topic`, `node`, `entity`, `taken`, `lost`, `windows_measured`(유실을 센 window 수), `windows`(구독이 있던 window 수) |
+  | `measurement` | `state`(기록의 `state`), `events`, `events_lost`(`total`과 `shm_ring`, `ormad_ring`, `lttng`), `takes_not_paired`, `options_off`, `not_measured` |
+  | `measurement.options_off` | 기록 시 활성화하지 않은 옵션(`sched`, `rmw`, `loss`, `dds`, `futex`, `gpu`) |
+  | `measurement.not_measured[]` | 측정하지 못한 항목 `item`과 이유 `reason`. 항목에 따라 개수 `n`, `processes`, `topics`, `gap_ns`가 있다 |
+  | `recording`, `records`, `windows` | 기록 디렉터리, 읽은 이벤트 수, window 수 |
+
+  - 단계의 시간은 첫 토픽의 발행에서 그 발행으로 만든 첫 출력까지다. `n`은 그런 첫 출력의 수, `outputs`는 이후의 출력까지 센 수다.
+  - 도달한 발행이 없는 단계는 `n`이 `0`이고 시간이 `null`이다.
+  - `not_measured`에는 유실을 센 window가 없는 구독, 부착되지 않은 수집 지점(`probes_missing`), 값이 빈 구간(`gaps`), chain이나 콜백 이벤트가 없는 기록, 마무리되지 않은 기록이 들어간다.
 - 콜백은 `/node timer Symbol`, `/node sub /topic`처럼 노드, 종류, 토픽(없으면 서비스나 함수 이름)으로 표시된다. `callbacks.csv`와 `summary.csv`의 `name` 열에도 같은 이름을 기록한다. `callback` 열의 id는 `windows.jsonl`의 id와 같다.
 - 메시지별 표(`deliveries.csv`)에는 전달 경로(`path`), take에서 콜백 시작까지(`deliver_ns`), rclpy 변환(`py_convert_ns`) 열이 있다. 요약에는 경로별 transport latency, take -> callback start, rclpy 변환, hold 표가 있다([instrumentation.md](instrumentation.md) 2.13).
 - `--gpu`, `--futex`로 기록했으면 `callbacks.csv`에 콜백 한 번마다 CUDA driver 호출 시간(`cuda_ns`), 그중 synchronize 시간(`cuda_sync_ns`), futex 대기(`futex_ns`) 열이 추가되고, 요약에도 같은 tail 표가 추가된다.
