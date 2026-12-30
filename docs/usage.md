@@ -406,6 +406,7 @@ orma-20261008-153012/
 
 ```bash
 orma analyze <directory> [--chain NAME=T1,T2,...[:first]]... [--json] [--summary | --only SECTION,...] [--node REGEX]
+orma compare --before DIR... --after DIR... [--chain NAME=T1,T2,...[:first]]... [--json]
 orma export <directory> -o out.csv [--metric M]...
 orma report <directory> [-o report.html]
 ```
@@ -439,6 +440,20 @@ orma report <directory> [-o report.html]
   - 단계의 시간은 첫 토픽의 발행에서 그 발행으로 만든 첫 출력까지다. `n`은 그런 첫 출력의 수, `outputs`는 이후의 출력까지 센 수다.
   - 도달한 발행이 없는 단계는 `n`이 `0`이고 시간이 `null`이다.
   - `not_measured`에는 유실을 센 window가 없는 구독, 부착되지 않은 수집 지점(`probes_missing`), 값이 빈 구간(`gaps`), chain이나 콜백 이벤트가 없는 기록, 마무리되지 않은 기록이 들어간다.
+- `compare`는 기록을 두 묶음으로 나눠 chain의 단계별 지연을 비교한다. 같은 코드도 실행마다 지연이 다르므로 묶음마다 여러 번 실행해 기록한다.
+  - `--before`와 `--after`에는 기록을 여러 개 지정한다. 기록이 아닌 디렉터리를 지정하면 바로 아래의 기록을 전부 사용한다. `orma record -o DIR`을 실행마다 같은 `DIR`로 반복하면 `DIR` 하나가 묶음이 된다.
+  - 기록마다 `analyze --summary`로 단계의 p50과 p99를 구하고, 묶음마다 그 값들의 중앙값과 범위(최소, 최대)를 출력한다. 차이는 `after`의 중앙값에서 `before`의 중앙값을 뺀 값이다.
+  - 이름, 방식, 토픽이 모두 같은 chain끼리 비교한다. 한 묶음에만 있는 chain은 차이 없이 출력한다.
+  - `ranges overlap`은 두 범위가 겹치는지다. 실행이 적으면 바꾸지 않은 단계도 우연히 겹치지 않을 가능성이 있다. 묶음에 값이 있는 실행이 하나면 `-`다.
+  - `--json`은 아래 키를 가진 JSON 객체 하나를 한 줄로 출력한다. `null`은 측정하지 않은 값이다.
+
+  | 키 | 값 |
+  | --- | --- |
+  | `chains[]` | `name`, `mode`, `source`, 묶음별 합 `complete`와 `broken`(`before`, `after`), `steps` |
+  | `chains[].steps[]` | `step`, `topic`, 묶음별 표본 수의 합 `n`, `p50_ns`, `p99_ns` |
+  | `p50_ns`, `p99_ns` | `before`와 `after`(각각 `runs`, `median`, `min`, `max`), `diff_ns`, `diff_pct`, `ranges_overlap` |
+  | `before`, `after` | `runs[]`(기록마다 `recording`, `state`, `events_lost`, `not_measured`, `options_off`), `subscription_loss`(`lost`, `measured`, `subscriptions`의 합) |
+  | `options_differ` | 일부 기록에서만 활성화한 옵션. 옵션마다 관측 비용이 다르므로 비어 있어야 같은 조건이다 |
 - 콜백은 `/node timer Symbol`, `/node sub /topic`처럼 노드, 종류, 토픽(없으면 서비스나 함수 이름)으로 표시된다. `callbacks.csv`와 `summary.csv`의 `name` 열에도 같은 이름을 기록한다. `callback` 열의 id는 `windows.jsonl`의 id와 같다.
 - 메시지별 표(`deliveries.csv`)에는 전달 경로(`path`), take에서 콜백 시작까지(`deliver_ns`), rclpy 변환(`py_convert_ns`) 열이 있다. 요약에는 경로별 transport latency, take -> callback start, rclpy 변환, hold 표가 있다([instrumentation.md](instrumentation.md) 2.13).
 - `--gpu`, `--futex`로 기록했으면 `callbacks.csv`에 콜백 한 번마다 CUDA driver 호출 시간(`cuda_ns`), 그중 synchronize 시간(`cuda_sync_ns`), futex 대기(`futex_ns`) 열이 추가되고, 요약에도 같은 tail 표가 추가된다.

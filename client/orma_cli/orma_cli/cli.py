@@ -1033,6 +1033,18 @@ def cmd_analyze(args):
     os.execvp("orma-analyze", ["orma-analyze", os.path.abspath(args.dir)] + options)
 
 
+def cmd_compare(args):
+    from . import compare
+
+    sides = compare.groups(args.before, args.after)
+    body = compare.compare(*([compare.summarize(r, args.chain) for r in side] for side in sides))
+    if args.json:
+        print(json.dumps(body, ensure_ascii=False))
+    else:
+        compare.show(body, table)
+    return 0
+
+
 def cmd_deadline(args):
     from orma_cli import deadline
 
@@ -1537,6 +1549,21 @@ def parser():
     )
     a.add_argument("--node", metavar="REGEX", help="of the rows of nodes, those of these nodes")
     a.set_defaults(run=cmd_analyze)
+
+    c = sub.add_parser(
+        "compare", help="the chains' latency of two groups of recordings, over each group's runs"
+    )
+    for side in ("before", "after"):
+        c.add_argument(
+            f"--{side}",
+            nargs="+",
+            required=True,
+            metavar="DIR",
+            help="recordings, or directories whose every recording is a run",
+        )
+    c.add_argument("--chain", action="append", default=[], metavar="NAME=T1,T2,...[:first]")
+    c.add_argument("--json", action="store_true", help="one JSON object, times in ns")
+    c.set_defaults(run=cmd_compare)
 
     x = sub.add_parser("deadline", help="early deadline miss constraints of a chain")
     dsub = x.add_subparsers(dest="deadline_command", required=True)
