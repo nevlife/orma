@@ -122,6 +122,8 @@ pub struct Core {
 
     window_seq: u64,
     window_start: u64,
+    /// Neither monitoring nor recording since the last window.
+    unused: bool,
     last_window: Option<Window>,
     lives: lives::Lives,
     last_hists: BTreeMap<String, BTreeMap<String, Hist>>,
@@ -262,6 +264,7 @@ impl Core {
             lt: lttng::Src::default(),
             window_seq: 0,
             window_start: now,
+            unused: true,
             last_window: None,
             lives: lives::Lives::default(),
             last_hists: BTreeMap::new(),
@@ -526,6 +529,11 @@ impl Core {
     /// memory file, ormad's probes and streams, and the guard's list.
     fn refresh(&mut self) {
         let monitor = self.monitoring();
+        let busy = monitor || !self.active.is_empty();
+        if busy && self.unused {
+            self.forget_window();
+        }
+        self.unused = !busy;
         // The LTTng files whose records monitoring or a recording takes, and whether monitoring
         // does.
         let lttng: BTreeMap<u32, bool> = self
@@ -1002,6 +1010,22 @@ impl Core {
         let name = catalog::info(event).map_or("unknown", |i| i.name);
         let text = format!("{name}: {reason}");
         self.event_line(Level::Warn, "probe_missing", text, vec![id]);
+    }
+
+    /// Leaves out of the coming window what came after the last one: the end of an earlier
+    /// recording, of processes that may be gone.
+    fn forget_window(&mut self) {
+        let mut rows = std::mem::take(&mut self.shm.closed_rows);
+        for f in self.shm.files.values_mut() {
+            let mut lost = 0;
+            f.tables(&mut rows, &mut |_, n| lost += n);
+            if lost > 0 {
+                self.shm.closed_drops.push((f.pid, f.entity(), lost));
+            }
+        }
+        let now = sys::mono_ns();
+        self.ingest.window(now, sys::real_ns(), 1, false);
+        self.window_start = now;
     }
 
     fn window(&mut self, now: u64) {

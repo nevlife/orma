@@ -838,6 +838,66 @@ fn next_alarm(c: &mut Client) -> ChainAlarm {
     a
 }
 
+/// What came after the last window of a recording is not in the first of the next one.
+#[test]
+fn a_recordings_first_window_holds_nothing_from_before_it() {
+    let dir = scratch("two_recordings");
+    let shm = writer(&dir);
+    let model = orma_collectd::model::Model::live();
+    let server = Server::with(&dir, config(&dir), model, Counting::default());
+    let mut c = server.client("orma");
+    let window_s = |c: &mut Client, s| {
+        c.request(ClientOp::Configure(Configure {
+            window_s: Some(s),
+            ..no_change()
+        }))
+        .unwrap();
+    };
+    window_s(&mut c, 60.0);
+    let (id, _) = c.start(pid_only(&dir, RecordMethod::Preload));
+    until(|| armed(&shm));
+    let slots = [4321, 4322].map(|tid| shm.claim(tid).unwrap());
+    let begin = orma_collectd::sys::mono_ns();
+    let names: [&[u8]; 2] = [b"n", b"/"];
+    let node = orma_ev_rcl_node_init {
+        node: 0xa0,
+        rmw_node: 0,
+    };
+    assert!(shm.push(slots[0], ORMA_EV_RCL_NODE_INIT, begin, &node, &names));
+    let publisher = orma_ev_rcl_topic_init {
+        handle: 0x10,
+        node: 0xa0,
+        rmw_handle: 0x20,
+        queue_depth: 10,
+    };
+    let event = ORMA_EV_RCL_PUBLISHER_INIT;
+    assert!(shm.push(slots[0], event, begin + 1, &publisher, &[b"/a"]));
+    for i in 0..5 {
+        publish_on(&shm, slots, 0, begin + 2 + i);
+        assert!(shm.add(slots[0], ORMA_AGG_CALLBACK, ORMA_SRC_ROS, 0, 0x77, 100));
+    }
+    c.stop(&id);
+    until(|| !armed(&shm));
+
+    window_s(&mut c, 0.3);
+    let (id, rec) = c.start(pid_only(&dir, RecordMethod::Preload));
+    until(|| armed(&shm));
+    publish_on(&shm, slots, 0, orma_collectd::sys::mono_ns());
+    let line = || {
+        let text = std::fs::read_to_string(rec.join("windows.jsonl")).unwrap_or_default();
+        let whole = text.split_inclusive('\n').find(|l| l.ends_with('\n'));
+        whole.map(|l| serde_json::from_str::<WindowLine>(l).unwrap())
+    };
+    until(|| line().is_some());
+    let w = line().unwrap().snap;
+    let a = w.topics.iter().find(|t| t.id == "topic:ros:/a").unwrap();
+    // As in the first recording, a window the process was armed in has no rate.
+    assert_eq!(a.pub_hz, None);
+    let ran = |c: &&Callback| c.duration.as_ref().is_some_and(|d| d.n > 0);
+    assert_eq!(w.callbacks.iter().filter(ran).count(), 0);
+    c.stop(&id);
+}
+
 /// Two late starts of stage 1 around one in time, in windows of a minute: each alarm comes
 /// without waiting for its window, and a client that takes only alarms arms the process.
 #[test]
