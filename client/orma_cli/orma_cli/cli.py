@@ -897,13 +897,29 @@ def cmd_topic_watch(args):
 
 
 def cmd_path(args):
-    """Each way from one node to another, written so that it can be given to --chain."""
-    with orma_client.connect() as c:
-        select(c, args)
-        w = view.visible(next_window(c), None, args.infra)
+    """Each way from one node to another, written so that it can be given to --chain; of a
+    recording also every chain that its measured links make."""
+    if (args.source is None) != (args.target is None):
+        raise OrmaError("give both FROM and TO, or with --record neither")
+    if args.record:
+        from . import capa_draft
+
+        _, windows = capa_draft.load(one_recording(args.record))
+        w = view.merged([view.visible(s, None, args.infra) for s in windows])
+        if args.source is None:
+            return print_chains(w, args)
+    elif args.source is None:
+        raise OrmaError("give FROM and TO, or a recording with --record")
+    else:
+        with orma_client.connect() as c:
+            select(c, args)
+            w = view.visible(next_window(c), None, args.infra)
     paths, complete = view.find_paths(
         w, args.source, args.target, args.via, args.max_nodes, args.skip_node, args.skip_topic
     )
+    if args.json:
+        print(json.dumps({"paths": paths, "complete": complete}, ensure_ascii=False))
+        return 0 if paths else 1
     if not paths:
         if not complete:
             raise OrmaError("search stopped before a path: narrow with --max-nodes or --skip-node")
@@ -915,6 +931,33 @@ def cmd_path(args):
             print(f"   {p['unknown']} node(s) with no measured link from input to output")
     if not complete:
         print(f"more paths exist: only {len(paths)} shown, narrow with --via or --skip-node")
+    return 0
+
+
+def print_chains(w, args):
+    chains, complete = view.linked_chains(w)
+    if args.json:
+        print(json.dumps({"chains": chains, "complete": complete}, ensure_ascii=False))
+        return 0 if chains else 1
+    if not chains:
+        raise OrmaError("no node's input was seen to lead to its output: give FROM and TO")
+    for i, c in enumerate(chains, 1):
+        print(f"{i}. {','.join(c['topics'])}")
+        print(f"   {' -> '.join(c['nodes'])}, {c['messages']} messages")
+        for u in c["unlinked"]:
+            print(
+                f"   {u['node']} takes {c['topics'][-1]} and publishes {', '.join(u['publishes'])}: "
+                "no link was measured, so the chain may go on there"
+            )
+    if not complete:
+        print(f"more chains exist: only {len(chains)} shown, narrow with FROM and TO")
+    return 0
+
+
+def cmd_guide(_args):
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "diagnosis.md")
+    with open(path, encoding="utf-8") as f:
+        print(f.read(), end="")
     return 0
 
 
@@ -1012,11 +1055,23 @@ def cmd_record_stop(args):
     return 0
 
 
+def one_recording(path):
+    """The recording at `path`, or the only one under it."""
+    from . import compare
+
+    found = compare.recordings(path)
+    if len(found) > 1:
+        raise OrmaError(f"{path}: give one of its recordings:\n  " + "\n  ".join(found))
+    return found[0]
+
+
 def cmd_record_show(args):
     """A record id has no `/`; anything with one, or an existing directory, is a directory."""
     target = args.target
     if os.sep in target or os.path.isdir(target):
-        fields = {"dir": os.path.abspath(target)}
+        fields = {
+            "dir": one_recording(target) if os.path.isdir(target) else os.path.abspath(target)
+        }
     else:
         fields = {"record_id": target}
     with orma_client.connect() as c:
@@ -1042,6 +1097,21 @@ def cmd_compare(args):
         print(json.dumps(body, ensure_ascii=False))
     else:
         compare.show(body, table)
+    return 0
+
+
+def cmd_capa_draft(args):
+    from . import capa_draft
+
+    recording = one_recording(args.dir)
+    text = capa_draft.draft(recording, *capa_draft.load(recording), args.chain)
+    if args.output is None:
+        print(text, end="")
+        return 0
+    # "x": a finished chain file is not lost to a new draft.
+    with open(args.output, "x") as f:
+        f.write(text)
+    print(f"{args.output}: {text.count(': TODO')} values to decide")
     return 0
 
 
@@ -1401,12 +1471,20 @@ def add_target_options(p, window=True):
 
 
 def parser():
-    p = argparse.ArgumentParser(prog="orma", description="orma: ROS 2 and flux observation")
+    p = argparse.ArgumentParser(
+        prog="orma",
+        description="orma: ROS 2 and flux observation",
+        epilog="To find why a system is slow or loses frames, read `orma guide` first.",
+    )
     sub = p.add_subparsers(dest="command", required=True)
 
     sub.add_parser("status", help="orma-collectd, ormad, selection, recordings").set_defaults(
         run=cmd_status
     )
+
+    sub.add_parser(
+        "guide", help="how to find why a system is slow or loses frames, step by step"
+    ).set_defaults(run=cmd_guide)
 
     m = sub.add_parser(
         "top", help="the machine: CPU clocks, memory bus, temperatures, network, GPUs, engines"
@@ -1485,8 +1563,14 @@ def parser():
     x.set_defaults(run=cmd_topic_info)
 
     x = sub.add_parser("path", help="the ways from one node to another, for --chain")
-    x.add_argument("source", metavar="FROM").completer = NODES
-    x.add_argument("target", metavar="TO").completer = NODES
+    x.add_argument("source", nargs="?", metavar="FROM").completer = NODES
+    x.add_argument("target", nargs="?", metavar="TO").completer = NODES
+    x.add_argument(
+        "--record",
+        metavar="DIR",
+        help="in a recording; without FROM and TO, every chain its measured links make",
+    )
+    x.add_argument("--json", action="store_true", help="one JSON object")
     x.add_argument("--via", action="append", default=[], metavar="NODE", help="must pass this node")
     x.add_argument("--max-nodes", type=int, default=16, metavar="N", help="longest path, in nodes")
     x.add_argument("--skip-node", action="append", default=[], metavar="NODE")
@@ -1564,6 +1648,21 @@ def parser():
     c.add_argument("--chain", action="append", default=[], metavar="NAME=T1,T2,...[:first]")
     c.add_argument("--json", action="store_true", help="one JSON object, times in ns")
     c.set_defaults(run=cmd_compare)
+
+    f = sub.add_parser(
+        "capa-draft", help="the start of a capa chain file, with the values to decide as TODO"
+    )
+    f.add_argument("dir", help="a recording's directory, or one that holds a single recording")
+    f.add_argument(
+        "--chain",
+        type=chain_arg,
+        action="append",
+        default=[],
+        metavar="NAME=T1,T2,...[:first]",
+        help="instead of the recording's own chains",
+    )
+    f.add_argument("-o", "--output", metavar="FILE", help="a new file (default: stdout)")
+    f.set_defaults(run=cmd_capa_draft)
 
     x = sub.add_parser("deadline", help="early deadline miss constraints of a chain")
     dsub = x.add_subparsers(dest="deadline_command", required=True)

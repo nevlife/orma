@@ -16,6 +16,7 @@ def summary(p50, *, lost=0, name="c", topic="/out", off=(), measured=1):
     return {
         "recording": "/r",
         "chains": [{**chain, "steps": [step]}],
+        "cpu": {"host_pct": 35.5, "cpus_over_90_pct": 1},
         "subscription_loss": {"subscriptions": 2, "measured": measured, "lost": lost},
         "measurement": {
             "state": "finalized",
@@ -97,7 +98,9 @@ def test_every_recording_under_a_directory_is_a_run(runs):
     calls = (runs / "args").read_text().splitlines()
     assert len(calls) == 3
     assert calls[0].endswith("/old/r1 --summary --json --chain c=/in,/out")
+    assert body["after"]["runs"][0]["host_cpu_pct"] == 35.5
     text = run(runs, *argv).stdout
+    assert "host CPU 36 % of one, 1 CPUs over 90 %" in text
     assert "2.000 [1.000, 3.000] 2" in text and "-1.500" in text and "-75.0%" in text
 
 

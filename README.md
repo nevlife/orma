@@ -21,6 +21,7 @@ orma는 ROS 2 시스템의 트레이싱과 모니터링 도구다. flux를 사�
 | --- | --- |
 | [`docs/install.md`](docs/install.md) | 빌드, ormad 서비스, orma-collectd |
 | [`docs/usage.md`](docs/usage.md) | 명령별 사용법과 출력 |
+| [`docs/diagnosis.md`](docs/diagnosis.md) | 느려지거나 끊기는 원인을 찾는 순서. LLM과 스크립트용. `orma guide`로도 출력된다 |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | 증상별 원인과 조치 |
 | [`docs/instrumentation.md`](docs/instrumentation.md) | 실행 흐름별 수집 지점, latency 구간, 배포판과 방식별 차이 |
 

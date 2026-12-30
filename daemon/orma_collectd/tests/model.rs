@@ -3731,13 +3731,49 @@ fn analyze_summary_tells_a_zero_from_a_value_it_does_not_have() {
     pipeline(&mut h, 1);
     let again = T0 + 60 * MS;
     h.publish(400, 401, again, 0xb0, 0xb1, 5000, wall(again));
-    write_recording(&dir, &h, &pids, &live_window(&h, &pids));
+    let mut snap = live_window(&h, &pids);
+    // One thread for two nodes.
+    let ids = snap
+        .nodes
+        .iter()
+        .filter(|n| ["/b", "/c"].contains(&&*n.fqn));
+    let nodes: Vec<String> = ids.map(|n| n.id.clone()).collect();
+    snap.executors = vec![Executor {
+        id: "e:200:1:x".into(),
+        kind: ExecutorKind::Rclcpp,
+        nodes,
+        groups: Vec::new(),
+        callbacks: Vec::new(),
+        busy_pct: None,
+        oncpu_pct: None,
+        wait: None,
+        dispatch: None,
+    }];
+    snap.threads = vec![Thread {
+        id: "t:200:1:201".into(),
+        tid: 201,
+        name: "b".into(),
+        policy: "other".into(),
+        prio: 0,
+        cpu_pct: Some(12.5),
+        in_callback_cpu_pct: None,
+        cpu_wait: None,
+        futex: None,
+        bucket: "executor:e:200:1:x".into(),
+        cpus: vec![0],
+    }];
+    write_recording(&dir, &h, &pids, &snap);
     edit_meta(&dir, |m| {
         m["options"]["latest_nodes"] = serde_json::json!(["/d"]);
         m["options"]["loss"] = true.into();
         m["options"]["gpu"] = false.into();
         m["state"] = "finalized".into();
         m["gaps"] = serde_json::json!([]);
+        m["ended"] = serde_json::json!({"mono_ns": T0 + 10_000 * MS, "real_ns": 1});
+        m["interference"]["threads"] = serde_json::json!([{
+            "pid": 200, "tid": 201, "comm": "b", "minflt": 0, "majflt": 0, "slices": 1,
+            "run_ns": 3_000 * MS, "wait_ns": 550 * MS,
+        }]);
         m["counts"] = serde_json::json!({"p:100:1": {"events": 9, "lost": 4}});
         m["drops"] = serde_json::json!({"shm_ring": 4, "ormad_ring": 0, "lttng": 0});
         m["probes_missing"] = [100, 200]
@@ -3774,8 +3810,8 @@ fn analyze_summary_tells_a_zero_from_a_value_it_does_not_have() {
     assert_eq!(last["max_ns"], 20 * MS);
     let never = &v["chains"][1];
     assert_eq!(
-        (&never["complete"], &never["broken"]),
-        (&0.into(), &0.into())
+        (&never["published"], &never["complete"], &never["broken"]),
+        (&1.into(), &0.into(), &0.into())
     );
     let step = &never["steps"][0];
     assert_eq!((&step["topic"], &step["n"]), (&"/never".into(), &0.into()));
@@ -3797,6 +3833,18 @@ fn analyze_summary_tells_a_zero_from_a_value_it_does_not_have() {
         off.contains(&"gpu".into()) && !off.contains(&"loss".into()),
         "{m}"
     );
+    let c = &v["cpu"];
+    let thread = &c["busiest_threads"][0];
+    assert_eq!(
+        (&thread["tid"], &thread["run_pct"], &thread["wait_pct"]),
+        (&201.into(), &30.0.into(), &5.5.into())
+    );
+    assert_eq!(thread["nodes"], serde_json::json!(["/b", "/c"]));
+    assert_eq!(thread["cpus"], serde_json::json!([0]));
+    // One run in 10 s: 2 ms less the time to its start.
+    let b = slowest.iter().find(|r| r["name"] == "/b sub /a").unwrap();
+    assert_eq!((&b["hz"], &b["busy_pct"]), (&0.1.into(), &0.0.into()));
+    assert_eq!(m["duration_s"], 10.0);
     let missing = m["not_measured"].as_array().unwrap();
     let probe = missing.iter().find(|r| r["item"] == "rmw_take").unwrap();
     assert_eq!((&probe["n"], &probe["processes"]), (&2.into(), &2.into()));
@@ -3806,7 +3854,7 @@ fn analyze_summary_tells_a_zero_from_a_value_it_does_not_have() {
 
     let text = run(false, specs());
     assert!(
-        text.contains("chain p (lineage) from /a: 2 complete")
+        text.contains("chain p (lineage) from /a: 1 published, 2 complete")
             && text.contains("4 lost")
             && text.contains("not measured: rmw_take (2): not seen"),
         "{text}"
@@ -3815,10 +3863,18 @@ fn analyze_summary_tells_a_zero_from_a_value_it_does_not_have() {
     edit_meta(&dir, |m| {
         m["state"] = "truncated".into();
         m["options"]["chains"] = serde_json::Value::Null;
+        m["interference"]["threads"] = serde_json::json!([]);
     });
     let v: serde_json::Value = serde_json::from_str(&run(true, Vec::new())).unwrap();
     let missing = v["measurement"]["not_measured"].as_array().unwrap();
-    for item in ["chains", "events_lost"] {
+    // Without the kernel's counters the windows still have the thread's CPU, but not its wait.
+    let thread = &v["cpu"]["busiest_threads"][0];
+    assert_eq!(
+        (&thread["run_pct"], &thread["tid"]),
+        (&12.5.into(), &201.into())
+    );
+    assert!(thread["wait_pct"].is_null(), "{v}");
+    for item in ["chains", "events_lost", "threads' wait_pct"] {
         assert!(missing.iter().any(|r| r["item"] == item), "{item}: {v}");
     }
     std::fs::remove_dir_all(&dir).unwrap();

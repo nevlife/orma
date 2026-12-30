@@ -87,6 +87,8 @@ struct Tables {
     node_cpu: BTreeMap<String, NodeCpu>,
     /// Per chain: instances that reached the end, and publishes that did not reach the source.
     chains: BTreeMap<String, (u64, u64)>,
+    /// Per chain: publishes of its first topic.
+    sources: BTreeMap<String, u64>,
     duration_ns: u64,
     /// Callback id to `callback_name`.
     names: BTreeMap<String, String>,
@@ -699,7 +701,9 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>, view: &View) -> Result<Report, St
                 } => {
                     // Step 0 is the source's publish: a row so an instance that went no further
                     // shows, but no latency.
-                    if step > 0 {
+                    if step == 0 {
+                        *tables.sources.entry(name.clone()).or_default() += 1;
+                    } else {
                         let at = Some((t_source_ns + latency_ns, None));
                         let id = format!("{name}:{step}:{topic}");
                         tables.add(CHAIN, &id, latency_ns, at);
@@ -771,7 +775,7 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>, view: &View) -> Result<Report, St
     let mut text = String::new();
     if view.json || view.summary {
         let mut v = if view.summary {
-            summary::build(&meta, &chains, &tables, &rows, view)
+            summary::build(&meta, &lines, &chains, &tables, &rows, view)
         } else {
             render_json(&tables, &rows, view)
         };

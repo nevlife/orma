@@ -116,6 +116,8 @@ def _group(runs):
                 "events_lost": run["measurement"]["events_lost"]["total"],
                 "not_measured": [m["item"] for m in run["measurement"]["not_measured"]],
                 "options_off": run["measurement"]["options_off"],
+                "host_cpu_pct": run["cpu"]["host_pct"],
+                "cpus_over_90_pct": run["cpu"]["cpus_over_90_pct"],
             }
             for run in runs
         ],
@@ -178,11 +180,15 @@ def show(body, table):
         lost = "-" if loss["lost"] is None else loss["lost"]
         print(
             f"{name}: {len(g['runs'])} runs, {sum(r['events_lost'] for r in g['runs'])} events "
-            f"lost; {lost} messages lost in {loss['measured']} of {loss['subscriptions']} "
-            "subscriptions with a loss count"
+            f"lost; {lost} messages lost, counted for {loss['measured']} of "
+            f"{loss['subscriptions']} subscriptions"
         )
         for r in g["runs"]:
             missing = ", ".join(dict.fromkeys(r["not_measured"])) or "-"
-            print(f"  {r['recording']}: {r['state']}; not measured: {missing}")
+            host = "-" if r["host_cpu_pct"] is None else f"{r['host_cpu_pct']:.0f}"
+            print(
+                f"  {r['recording']}: {r['state']}; host CPU {host} % of one, "
+                f"{r['cpus_over_90_pct']} CPUs over 90 %; not measured: {missing}"
+            )
     if body["options_differ"]:
         print(f"recorded with different options: {' '.join(body['options_differ'])}")

@@ -263,6 +263,78 @@ def _certain(flow):
     return not flow["ambiguous"] and flow["kind"] != "blind"
 
 
+def merged(windows):
+    """The nodes, topics and flows of all windows as one, for a graph of what was ever connected."""
+    nodes, topics, flows = {}, {}, {}
+    for w in windows:
+        nodes.update((n["id"], n) for n in w["nodes"])
+        for t in w["topics"]:
+            seen = topics.setdefault(t["id"], {**t, "publishers": [], "subscribers": []})
+            for side in ("publishers", "subscribers"):
+                seen[side] = list(dict.fromkeys(seen[side] + t[side]))
+        for f in w["flows"]:
+            key = (f["node"], f["input"], f["output"], f["kind"])
+            seen = flows.setdefault(key, {**f, "count": 0, "ambiguous": 0})
+            seen["count"] += f["count"]
+            seen["ambiguous"] += f["ambiguous"]
+    return {"nodes": [*nodes.values()], "topics": [*topics.values()], "flows": [*flows.values()]}
+
+
+def linked_chains(w):
+    """The chains of topics that measured links make, from a topic no link leads to up to one no
+    link leaves, longest first: `(chains, complete)`. A chain is `{"topics", "nodes", "messages",
+    "unlinked"}`: the first node publishes the first topic, `messages` is of the link with the
+    fewest, and `unlinked` are the nodes that take the last topic and publish without a measured
+    link between the two, where the chain may go on. `complete` is as in find_paths."""
+    names = {n["id"]: n["fqn"] for n in w["nodes"]}
+    topics = {t["id"]: t for t in w["topics"]}
+    after, inputs, outputs = {}, set(), set()
+    for f in w["flows"]:
+        known = f["input"] in topics and f["output"] in topics and f["node"] in names
+        if known and f["input"] != f["output"] and _certain(f):
+            link = (f["output"], names[f["node"]])
+            links = after.setdefault(f["input"], {})
+            links[link] = max(links.get(link, 0), f.get("count", 0))
+            inputs.add(f["input"])
+            outputs.add(f["output"])
+    published = {}
+    for t in w["topics"]:
+        for node in t["publishers"]:
+            published.setdefault(node, []).append(t["name"])
+
+    def unlinked(topic):
+        linked = {node for _, node in after.get(topic, {})}
+        found = {names[n]: published[n] for n in topics[topic]["subscribers"]
+                 if n in names and n in published and names[n] not in linked}  # fmt: skip
+        return [{"node": n, "publishes": sorted(p)} for n, p in sorted(found.items())]
+
+    # In a graph that is only a cycle no topic is first, so any may be.
+    first = sorted(inputs - outputs) or sorted(inputs)
+    stack = []
+    for t in first:
+        owners = {names.get(p, p) for p in topics[t]["publishers"]}
+        stack.append(((t,), ("|".join(sorted(owners)) or "?",), None))
+    found, steps = [], 0
+    while stack and len(found) < MAX_PATHS and steps < MAX_STEPS:
+        steps += 1
+        path, nodes, messages = stack.pop()
+        ahead = [(o, n, c) for (o, n), c in after.get(path[-1], {}).items() if o not in path]
+        for topic, node, count in ahead:
+            fewest = count if messages is None else min(messages, count)
+            stack.append(((*path, topic), (*nodes, node), fewest))
+        if not ahead and len(path) > 1:
+            found.append(
+                {
+                    "topics": [topics[t]["name"] for t in path],
+                    "nodes": list(nodes),
+                    "messages": messages,
+                    "unlinked": unlinked(path[-1]),
+                }
+            )
+    found.sort(key=lambda c: (-len(c["topics"]), -c["messages"], c["topics"]))
+    return found, not stack
+
+
 def find_paths(w, start, end, via=(), max_nodes=16, skip_nodes=(), skip_topics=()):
     """The ways from node `start` to node `end` over the topics of `w`, each node once, as
     `(paths, complete)`. A path is `{"nodes", "topics", "unknown"}`, names in flow order;

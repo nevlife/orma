@@ -6,7 +6,7 @@ setup(
     name=package_name,
     version="0.1.0",
     packages=[package_name, "orma_client"],
-    package_data={package_name: ["report.html", "fields.json"]},
+    package_data={package_name: ["report.html", "fields.json", "diagnosis.md"]},
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml"]),

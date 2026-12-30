@@ -361,6 +361,7 @@ orma record [--pid PID]... [--method M] [--kind events|windows] [options]
 
 - `--full`은 이 호스트에서 동작하지 않는 수집도 켠다. 기록은 실패하지 않는다. ormad가 없으면 `sched`, `futex`, `bandwidth`의 값은 비어(`-`) 기록되고, `preload`가 아닌 프로세스의 `malloc`도 비어 기록된다. 이때 경고는 나오지 않고 `meta.json`의 `options`에는 켠 값(`true`)으로 남는다.
 - 기록에는 한도가 늘 있다. 주지 않으면 위 표의 기본값이고, 0이나 무한은 받지 않는다. 길이의 상한은 `~/.config/orma/collectd.toml`의 `max_duration_s`다(기본 7일). 기본 길이도 이 상한을 넘지 않고, 기본 크기는 디스크 하한 위의 여유 공간을 넘지 않는다.
+- 이벤트 기록은 `orma analyze`가 전부 메모리에 올린다. 필요한 메모리는 기록 디렉터리 크기의 약 3배이므로, 분석할 기록은 `--max-duration`으로 짧게 끝낸다.
 - 디스크 여유 공간이 하한(기본 max(2 GiB, 파일 시스템의 5%), `disk_floor_bytes`) 아래로 내려가면 기록은 `disk_floor`로 종료된다. 시작 시 여유 공간이 하한 + 1 GiB보다 적으면 시작하지 않는다.
 - 기록은 동시에 4개까지 실행 가능하다.
 - `--node`, `--topic`, `--exclude`는 이름 전체에 맞는 정규식이고, rqt Selection tab의 같은 칸과 뜻이 같다. 기록 중에 새로 시작된 노드도 이름이 맞으면 들어가고, 한 번 들어간 프로세스는 끝까지 남는다.
@@ -394,7 +395,7 @@ orma-20261008-153012/
   - 커널 버전과 설정(`HZ`, preempt), cmdline, clocksource, `clock_gettime` 한 번의 비용, scheduler와 sched_ext, 격리 CPU, cpufreq governor와 EPP, 비활성화한 idle state, THP, 취약점 완화, lockdown, 가상화, 시계 동기 상태, 대상 프로세스의 Seccomp와 `cpu.max`를 담는다.
   - root만 읽기 가능한 값(debugfs)은 제외된다.
   - 다른 장비나 다른 날의 값과 비교하기 전에 이 상태부터 맞춘다.
-- `interference`: 기록 시작부터 끝까지 늘어난 커널 counter다. CPU별 interrupt(`LOC`, `RES`, `CAL`, `TLB`, device interrupt 합 `dev`)와 softirq, vmstat의 reclaim, compaction, major fault, TLB flush, PSI, steal, 대상 스레드별 minor fault와 major fault, 실행 시간과 대기 시간을 담는다.
+- `interference`: 기록 시작부터 끝까지 늘어난 커널 counter다. CPU별 interrupt(`LOC`, `RES`, `CAL`, `TLB`, device interrupt 합 `dev`)와 softirq, vmstat의 reclaim, compaction, major fault, TLB flush, PSI, steal, 기록이 끝날 때 살아 있던 대상 스레드별 minor fault와 major fault, 실행 시간과 대기 시간을 담는다.
 - `realtime_steps`: 기록 중에 CLOCK_REALTIME이 점프한 시각이다. 그 근처의 `header.stamp` 나이와 timestamp matching은 신뢰하지 않는다.
 - `probe_changes`: ormad가 probe를 부착하거나 해제한 구간이다. 그동안 커널이 코드를 고치고 TLB를 비우므로, 그 구간의 tail은 orma가 만든 것으로 본다.
 - `probes_missing`의 `shm_reader`: 같은 사용자의 다른 orma-collectd(다른 `XDG_RUNTIME_DIR`)가 그 프로세스의 공유 메모리 파일을 읽고 있어, 이 기록에는 그 프로세스의 값이 없다. 한 사용자에 orma-collectd 하나를 쓴다.
@@ -407,6 +408,7 @@ orma-20261008-153012/
 ```bash
 orma analyze <directory> [--chain NAME=T1,T2,...[:first]]... [--json] [--summary | --only SECTION,...] [--node REGEX]
 orma compare --before DIR... --after DIR... [--chain NAME=T1,T2,...[:first]]... [--json]
+orma capa-draft <directory> [--chain NAME=T1,T2,...[:first]]... [-o FILE]
 orma export <directory> -o out.csv [--metric M]...
 orma report <directory> [-o report.html]
 ```
@@ -418,7 +420,7 @@ orma report <directory> [-o report.html]
   | 옵션 | 출력 |
   | --- | --- |
   | `--json` | 표 대신 JSON 객체 하나를 한 줄로 출력한다. 시간은 ns다 |
-  | `--summary` | chain의 단계별 지연, 느린 콜백, 구독 유실, 측정의 신뢰도만 담은 요약(아래). `--json`이 없으면 짧은 표로 출력한다. `--only`와 함께 사용 불가능하다 |
+  | `--summary` | chain의 단계별 지연, 느린 콜백, 구독 유실, CPU 사용, 측정의 신뢰도만 담은 요약(아래). 읽는 순서는 [diagnosis.md](diagnosis.md)에 있고, `orma guide`로도 출력된다. `--json`이 없으면 짧은 표로 출력한다. `--only`와 함께 사용 불가능하다 |
   | `--only SECTION,...` | `transport`, `callbacks`, `executors`, `subscriptions`, `flows`, `spans`, `chains`, `nodes` 중 고른 부분 |
   | `--node REGEX` | 이름 전체가 정규식에 맞는 노드의 행. 토픽과 chain의 행은 노드에 속하지 않으므로 그대로 출력한다 |
 
@@ -427,12 +429,14 @@ orma report <directory> [-o report.html]
 
   | 키 | 값 |
   | --- | --- |
-  | `chains[]` | `name`, `mode`, `source`(첫 토픽), `complete`(마지막 토픽의 발행 중 첫 토픽까지 이어진 수), `broken`(이어지지 않은 수), `steps` |
+  | `chains[]` | `name`, `mode`, `source`(첫 토픽), `published`(첫 토픽의 발행 수), `complete`(마지막 토픽의 발행 중 첫 토픽까지 이어진 수), `broken`(이어지지 않은 수), `steps` |
   | `chains[].steps[]` | `step`, `topic`, `n`, `outputs`, `p50_ns`, `p90_ns`, `p99_ns`, `max_ns` |
-  | `callbacks` | `total`(콜백 수), `slowest_by_p99`(실행 시간의 p99가 큰 콜백 5개까지의 `name`, `entity`, `n`과 시간) |
+  | `callbacks` | `total`(콜백 수), `slowest_by_p99`(벽시계 시간의 p99가 큰 콜백 5개까지의 `name`, `entity`, `n`, `hz`(기록 전체의 평균 빈도), `busy_pct`(콜백 안에 있던 시간의 비율)와 시간) |
   | `subscription_loss` | `subscriptions`(구독 수), `measured`(유실을 센 구독 수), `lost`(유실의 합), `with_loss`(유실이 있는 구독 수), `most_lost`(유실이 많은 구독 5개까지) |
   | `subscription_loss.most_lost[]` | `topic`, `node`, `entity`, `taken`, `lost`, `windows_measured`(유실을 센 window 수), `windows`(구독이 있던 window 수) |
-  | `measurement` | `state`(기록의 `state`), `events`, `events_lost`(`total`과 `shm_ring`, `ormad_ring`, `lttng`), `takes_not_paired`, `options_off`, `not_measured` |
+  | `cpu` | `cpus`(CPU 수), `cpus_over_90_pct`(평균 90%를 넘은 CPU 수), `host_pct`, `busiest_cpus`(`cpu`, `busy_pct`), `busiest_processes`(`pid`, `name`, `cpu_pct`), `busiest_threads`. 목록은 5개까지이고 %는 CPU 하나를 100으로 센 값의 기록 전체 평균이다 |
+  | `cpu.busiest_threads[]` | `pid`, `tid`, `name`, `nodes`(이 스레드가 콜백을 실행하는 노드), `schedule`(정책과 우선순위), `cpus`(실행된 것을 본 CPU), `callback_pct`(콜백 안에 있던 시간), `run_pct`(실행된 시간), `wait_pct`(실행할 준비가 됐지만 CPU를 받지 못한 시간) |
+  | `measurement` | `state`(기록의 `state`), `duration_s`, `events`, `events_lost`(`total`과 `shm_ring`, `ormad_ring`, `lttng`), `takes_not_paired`, `options_off`, `not_measured` |
   | `measurement.options_off` | 기록 시 활성화하지 않은 옵션(`sched`, `rmw`, `loss`, `dds`, `futex`, `gpu`) |
   | `measurement.not_measured[]` | 측정하지 못한 항목 `item`과 이유 `reason`. 항목에 따라 개수 `n`, `processes`, `topics`, `gap_ns`가 있다 |
   | `recording`, `records`, `windows` | 기록 디렉터리, 읽은 이벤트 수, window 수 |
@@ -440,6 +444,7 @@ orma report <directory> [-o report.html]
   - 단계의 시간은 첫 토픽의 발행에서 그 발행으로 만든 첫 출력까지다. `n`은 그런 첫 출력의 수, `outputs`는 이후의 출력까지 센 수다.
   - 도달한 발행이 없는 단계는 `n`이 `0`이고 시간이 `null`이다.
   - `not_measured`에는 유실을 센 window가 없는 구독, 부착되지 않은 수집 지점(`probes_missing`), 값이 빈 구간(`gaps`), chain이나 콜백 이벤트가 없는 기록, 마무리되지 않은 기록이 들어간다.
+  - `run_pct`와 `wait_pct`는 커널의 카운터다. 기록이 끝나기 전에 종료된 스레드는 `run_pct`를 window의 CPU 사용률로 구하고 `wait_pct`는 `null`이다.
 - `compare`는 기록을 두 묶음으로 나눠 chain의 단계별 지연을 비교한다. 같은 코드도 실행마다 지연이 다르므로 묶음마다 여러 번 실행해 기록한다.
   - `--before`와 `--after`에는 기록을 여러 개 지정한다. 기록이 아닌 디렉터리를 지정하면 바로 아래의 기록을 전부 사용한다. `orma record -o DIR`을 실행마다 같은 `DIR`로 반복하면 `DIR` 하나가 묶음이 된다.
   - 기록마다 `analyze --summary`로 단계의 p50과 p99를 구하고, 묶음마다 그 값들의 중앙값과 범위(최소, 최대)를 출력한다. 차이는 `after`의 중앙값에서 `before`의 중앙값을 뺀 값이다.
@@ -452,8 +457,15 @@ orma report <directory> [-o report.html]
   | `chains[]` | `name`, `mode`, `source`, 묶음별 합 `complete`와 `broken`(`before`, `after`), `steps` |
   | `chains[].steps[]` | `step`, `topic`, 묶음별 표본 수의 합 `n`, `p50_ns`, `p99_ns` |
   | `p50_ns`, `p99_ns` | `before`와 `after`(각각 `runs`, `median`, `min`, `max`), `diff_ns`, `diff_pct`, `ranges_overlap` |
-  | `before`, `after` | `runs[]`(기록마다 `recording`, `state`, `events_lost`, `not_measured`, `options_off`), `subscription_loss`(`lost`, `measured`, `subscriptions`의 합) |
+  | `before`, `after` | `runs[]`(기록마다 `recording`, `state`, `events_lost`, `not_measured`, `options_off`, `host_cpu_pct`, `cpus_over_90_pct`), `subscription_loss`(`lost`, `measured`, `subscriptions`의 합) |
   | `options_differ` | 일부 기록에서만 활성화한 옵션. 옵션마다 관측 비용이 다르므로 비어 있어야 같은 조건이다 |
+- `capa-draft`는 기록의 chain으로 capa 체인 파일의 초안을 만든다. capa는 스레드의 우선순위와 CPU를 정하는 별도 패키지다.
+  - 기록에서 본 것만 채운다. 토픽마다 발행한 노드를 stage로 적고, 그 콜백의 빈도와 가장 긴 벽시계 시간, 스레드의 정책과 실행된 CPU를 주석으로 적는다.
+  - 기록으로 알 수 없는 값은 `TODO`다. `target`, `policy`, `priority`, `cpus`와, 발행 노드가 하나로 정해지지 않은 stage의 `node`가 해당한다. `TODO`가 남은 파일은 capa가 거절한다.
+  - `criticality`, `deadline_ms`, 콜백 그룹의 라벨은 파일 맨 위의 주석에 설명만 적는다.
+  - 여러 노드가 스레드 하나를 공유하면 주석으로 알린다. capa는 스레드마다 스케줄을 하나만 적용한다.
+  - 기록에 chain이 없고 `--chain`도 없으면, 기록에서 본 노드별 입력과 출력의 연결을 출력하고 종료 코드 1로 끝난다.
+  - `-o`가 가리키는 파일이 이미 있으면 덮어쓰지 않고 실패한다.
 - 콜백은 `/node timer Symbol`, `/node sub /topic`처럼 노드, 종류, 토픽(없으면 서비스나 함수 이름)으로 표시된다. `callbacks.csv`와 `summary.csv`의 `name` 열에도 같은 이름을 기록한다. `callback` 열의 id는 `windows.jsonl`의 id와 같다.
 - 메시지별 표(`deliveries.csv`)에는 전달 경로(`path`), take에서 콜백 시작까지(`deliver_ns`), rclpy 변환(`py_convert_ns`) 열이 있다. 요약에는 경로별 transport latency, take -> callback start, rclpy 변환, hold 표가 있다([instrumentation.md](instrumentation.md) 2.13).
 - `--gpu`, `--futex`로 기록했으면 `callbacks.csv`에 콜백 한 번마다 CUDA driver 호출 시간(`cuda_ns`), 그중 synchronize 시간(`cuda_sync_ns`), futex 대기(`futex_ns`) 열이 추가되고, 요약에도 같은 tail 표가 추가된다.
@@ -539,6 +551,7 @@ orma analyze <directory> --chain reaction=/obstacle,/trajectory,/control_cmd:fir
 
 ```bash
 orma path /camera_node /control_node
+orma path --record <directory>                  # every chain its measured links make
 orma path /camera_node /control_node --via /tracker --max-nodes 8 --skip-node /debug --skip-topic /viz
 ```
 
@@ -550,6 +563,8 @@ orma path /camera_node /control_node --via /tracker --max-nodes 8 --skip-node /d
    2 node(s) with no measured link from input to output
 ```
 
+- `--record DIR`은 실행 중인 시스템 대신 기록을 읽는다. 시작 노드와 끝 노드를 주지 않으면, 노드 안의 입력과 출력이 이어진 것이 측정된 연결만 따라 chain을 모두 찾아 긴 것부터 보여 준다. 마지막 토픽을 받아 다른 토픽을 발행하지만 연결이 측정되지 않은 노드도 함께 적는다.
+- `--json`은 JSON 객체 하나를 출력한다. 시작과 끝을 주면 `paths`(`nodes`, `topics`, `unknown`), 주지 않으면 `chains`(`topics`, `nodes`, `messages`, `unlinked`)이고, `complete`가 `false`면 일부만 찾은 것이다.
 - 입력에서 출력으로 이어진다는 flow가 측정되지 않은 노드 수를 함께 적고, 그 수가 적은 경로를 먼저 보여 준다. 같은 노드가 받고 내보내도 서로 무관할 가능성이 있으므로, 잴 경로는 사용자가 고른다.
 - flow는 트래픽이 있어야 측정된다. 트래픽이 없던 경로는 후보로만 나온다.
 - 경로는 100개까지 보여 준다. 더 있으면 그렇게 알리므로 `--via`나 `--skip-node`로 좁힌다.

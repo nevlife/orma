@@ -255,6 +255,18 @@ def test_record_ctrl_c_stops(fake, env, capsys):
     assert recording_states(capsys)["r-fake-1"] == "finalized"
 
 
+def test_record_show_takes_the_directory_given_to_record(fake, env, runtime, capsys):
+    one = runtime / "out" / "orma-1"
+    one.mkdir(parents=True)
+    (one / "meta.json").write_text("{}")
+    assert main(["record", "show", str(runtime / "out")]) == 0
+    asked = next(r for r in fake.requests() if r["op"] == "record_show")
+    assert asked["dir"] == str(one)
+    (runtime / "none").mkdir()
+    assert main(["record", "show", str(runtime / "none")]) == 1
+    assert "no recording" in capsys.readouterr().err
+
+
 def test_record_show_prints_the_recordings_event_lines(fake, env, capsys):
     assert main(["record", "show", "r-fake-1"]) == 0
     shown = json.loads((GOLDEN / "server" / "reply_record_show.json").read_text())["table"]

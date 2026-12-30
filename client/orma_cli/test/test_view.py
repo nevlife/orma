@@ -180,6 +180,52 @@ def test_a_link_measured_in_two_ways_is_a_link():
     assert view.find_paths(graph(flows), "/cam", "/ctl")[0][0]["unknown"] == 0
 
 
+FLOWS = [
+    ("/det", "/image", "/objects", "sync", 0),
+    ("/depth", "/image", "/points", "stamp", 0),
+    ("/map", "/points", "/grid", "stamp", 0),
+]
+
+
+def test_chains_are_the_measured_links_from_end_to_end():
+    w = graph(FLOWS)
+    for f, count in zip(w["flows"], (30, 20, 10)):
+        f["count"] = count
+    chains, complete = view.linked_chains(w)
+    assert complete
+    assert [(c["topics"], c["nodes"], c["messages"]) for c in chains] == [
+        (["/image", "/points", "/grid"], ["/cam", "/depth", "/map"], 10),
+        (["/image", "/objects"], ["/cam", "/det"], 30),
+    ]
+    # /ctl takes the last topic of both and publishes, but nothing shows the one leads to the other.
+    for c in chains:
+        assert c["unlinked"] == [{"node": "/ctl", "publishes": ["/back"]}]
+
+
+def test_chains_follow_a_cycle_once_and_say_when_they_are_cut(monkeypatch):
+    loop = [("/ctl", "/objects", "/back", "sync", 0), ("/cam", "/back", "/image", "sync", 0)]
+    chains, _ = view.linked_chains(graph([*FLOWS, *loop]))
+    # No topic starts it; each chain still ends, and no topic is in one twice.
+    assert all(len(set(c["topics"])) == len(c["topics"]) for c in chains)
+    monkeypatch.setattr(view, "MAX_PATHS", 1)
+    chains, complete = view.linked_chains(graph(FLOWS))
+    assert (len(chains), complete) == (1, False)
+
+
+def test_windows_merge_into_one_graph():
+    first, second = graph(FLOWS[:1]), graph(FLOWS)
+    for w in (first, second):
+        w["callbacks"] = []
+        for f in w["flows"]:
+            f["count"] = 5
+    second["topics"] = [t for t in second["topics"] if t["name"] != "/back"]
+    w = view.merged([first, second])
+    assert {t["name"] for t in w["topics"]} >= {"/back", "/grid"}
+    counts = {(f["input"], f["output"]): f["count"] for f in w["flows"]}
+    assert counts == {("t/image", "t/objects"): 10, ("t/image", "t/points"): 5,
+                      ("t/points", "t/grid"): 5}  # fmt: skip
+
+
 def test_an_ambiguous_or_blind_flow_is_no_link():
     for flow in [
         ("/det", "/image", "/objects", "sync", 3),
