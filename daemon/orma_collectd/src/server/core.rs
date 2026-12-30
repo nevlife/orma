@@ -273,7 +273,7 @@ impl Core {
                 hostname: sys::hostname(),
                 kernel: sys::proc_text("/proc/sys/kernel/osrelease"),
                 arch: std::env::consts::ARCH.into(),
-                cpus: std::thread::available_parallelism().map_or(1, |n| n.get() as u32),
+                cpus: crate::host::cpus(&std::fs::read_to_string("/proc/stat").unwrap_or_default()),
             },
             devices: Devices::new("/"),
             usage: Sampler::new("/"),
@@ -1973,8 +1973,8 @@ impl Core {
 }
 
 /// Why a held shared memory file leaves its process's values empty (design 20.17.4).
-const HELD: &str = "another orma-collectd of this user reads this file, so this one gets none of \
-                    the process's records";
+const HELD: &str = "another orma-collectd of this user reads this file: while it does, this one \
+                    gets none of the process's records";
 
 /// `--bandwidth` reads the serialized size with uprobes only (design 13.7): a process recorded
 /// another way has no `bw_bps`, and the window says why.

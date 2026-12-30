@@ -3852,6 +3852,19 @@ fn analyze_summary_counts_the_subscriptions_without_a_loss_count() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A recording that nothing was observed in has an event file with only its header.
+#[test]
+fn analyze_says_that_a_recording_has_no_events() {
+    let dir = scratch("no_events");
+    let h = H::offline();
+    write_recording(&dir, &h, &[100], &live_window(&h, &[100]));
+    let e = orma_collectd::analyze::run(&dir, Vec::new(), &View::default())
+        .err()
+        .unwrap();
+    assert!(e.contains("no events"), "{e}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn analyze_finds_the_recording_in_the_directory_given_to_record() {
     use orma_collectd::analyze::recording_dir;

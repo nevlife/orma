@@ -745,7 +745,10 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>, view: &View) -> Result<Report, St
             records += 1;
         }
     }
-    let mut e = end.expect("at least one file");
+    let mut e = end.ok_or(
+        "the recording has no events: no process was observed (orma record show says what was \
+         missing)",
+    )?;
     for _ in 0..DRAIN_WINDOWS {
         close(&mut model, e, &mut tables);
         windows += 1;

@@ -162,6 +162,32 @@ fn armed_follows_clients_selection_and_recordings() {
     assert!(header_u32(shm.path(), offset_of!(orma_shm_header, reader_gen)) >= 3);
 }
 
+/// The targets of a recording of every process name no pid: its processes are those it took.
+#[test]
+fn a_recording_of_every_process_counts_the_threads_of_those_it_took() {
+    let dir = scratch("all_threads");
+    let shm = writer(&dir);
+    let server = Server::start(&dir, config(&dir));
+    let mut c = server.client("orma");
+    let mut o = pid_only(&dir, RecordMethod::Preload);
+    o.targets.as_mut().unwrap().all = true;
+    o.targets.as_mut().unwrap().pids.clear();
+    let (id, rec) = c.start(o);
+    until(|| armed(&shm));
+    let slot = shm.claim(4321).unwrap();
+    assert!(shm.push(slot, ORMA_EV_CALLBACK_START, 1000, &callback_start(7), &[]));
+    let me = std::process::id();
+    until(|| !server.seen.0.lock().unwrap().records.is_empty());
+    c.stop(&id);
+    let m = meta(&rec);
+    let threads = m.interference.unwrap().threads;
+    let mine = threads.iter().find(|t| (t.pid, t.tid) == (me, me)).unwrap();
+    // Counted from when the recording took the process, not from its start.
+    let whole = std::fs::read_to_string(format!("/proc/{me}/schedstat")).unwrap();
+    let whole: u64 = whole.split_whitespace().next().unwrap().parse().unwrap();
+    assert!(mine.run_ns < whole, "{} {whole}", mine.run_ns);
+}
+
 #[test]
 fn records_reach_the_model_and_the_recording() {
     let dir = scratch("rings");

@@ -535,6 +535,10 @@ impl Active {
         };
         if ok {
             self.meta.methods_by_pid.insert(pid.to_string(), from);
+            // Named targets were counted from the start.
+            if every_process(self.targets()) {
+                self.counters.add_threads(pid);
+            }
         }
         ok
     }
@@ -756,7 +760,10 @@ impl Active {
                 detail = Some(e.to_string());
             }
         }
-        let pids = self.targets().pids.clone();
+        // The targets of a recording of every process name none.
+        let mut pids = self.targets().pids.clone();
+        let taken = self.meta.methods_by_pid.keys();
+        pids.extend(taken.filter_map(|p| p.parse::<u32>().ok()));
         self.meta.interference = Some(self.counters.until(&host::Counters::take(&pids)));
         self.meta.system_end = host::system(&pids);
         self.meta.state = RecordState::Finalized;

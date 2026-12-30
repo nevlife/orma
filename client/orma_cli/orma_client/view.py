@@ -251,13 +251,16 @@ def callbacks_in_order(w):
 
 
 def _linked(flows, node, input_topic, output_topic):
-    """Whether the window measured `input_topic` leading to `output_topic` inside `node`."""
-    found = [
-        f
+    """Whether the window measured `input_topic` leading to `output_topic` inside `node`: one way of
+    linking them is enough, and several may have seen it."""
+    return any(
+        (f["node"], f["input"], f["output"]) == (node, input_topic, output_topic) and _certain(f)
         for f in flows
-        if (f["node"], f["input"], f["output"]) == (node, input_topic, output_topic)
-    ]
-    return len(found) == 1 and not found[0]["ambiguous"] and found[0]["kind"] != "blind"
+    )
+
+
+def _certain(flow):
+    return not flow["ambiguous"] and flow["kind"] != "blind"
 
 
 def find_paths(w, start, end, via=(), max_nodes=16, skip_nodes=(), skip_topics=()):

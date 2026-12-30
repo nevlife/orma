@@ -251,6 +251,13 @@ fn pressure() -> BTreeMap<String, u64> {
     out
 }
 
+/// The CPUs online, from `/proc/stat`. `available_parallelism` has only those this process may use.
+pub fn cpus(stat: &str) -> u32 {
+    let lines = stat.lines();
+    let cpus = lines.filter(|l| l.starts_with("cpu") && !l.starts_with("cpu "));
+    u32::try_from(cpus.count()).unwrap_or(0)
+}
+
 /// The eighth value of each `cpuN` line of `/proc/stat`.
 fn steal(text: &str) -> Vec<u64> {
     text.lines()
@@ -370,6 +377,11 @@ fn minus(b: &[u64], a: &[u64]) -> Vec<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cpus_are_the_hosts_and_not_those_of_this_process() {
+        assert_eq!(cpus("cpu  1 2\ncpu0 1 2\ncpu5 1 2\nintr 5\n"), 2);
+    }
 
     const INTERRUPTS: &str = "           CPU0       CPU1
    0:         21          3   IO-APIC   2-edge      timer

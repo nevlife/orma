@@ -175,6 +175,11 @@ def test_a_measured_path_comes_before_a_shorter_unknown_one():
     assert paths[0]["nodes"][1] == "/depth"
 
 
+def test_a_link_measured_in_two_ways_is_a_link():
+    flows = [("/det", "/image", "/objects", kind, 0) for kind in ("sync", "stamp")]
+    assert view.find_paths(graph(flows), "/cam", "/ctl")[0][0]["unknown"] == 0
+
+
 def test_an_ambiguous_or_blind_flow_is_no_link():
     for flow in [
         ("/det", "/image", "/objects", "sync", 3),
