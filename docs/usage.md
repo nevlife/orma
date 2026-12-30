@@ -344,8 +344,8 @@ orma record [--pid PID]... [--method M] [--kind events|windows] [options]
 | `--method auto\|uprobe\|preload\|lttng` | `auto`는 프로세스마다 `preload`, `lttng`, `uprobe` 순 | `auto` |
 | `--kind events\|windows` | 이벤트 전부 또는 window snapshot만 | `events` |
 | `-o DIR`, `--name NAME` | 기록 디렉터리를 만들 상위 디렉터리와 기록 디렉터리 이름 | `~/.local/share/orma/records`, `orma-<시작 시각, UTC>` |
-| `--max-duration S` | 길이 한도 | events 30분, windows 24시간 |
-| `--max-size BYTES` | 크기 한도 | events 8 GiB, windows 1 GiB |
+| `--max-duration S` | 길이 한도 | events 3시간, windows 24시간 |
+| `--max-size BYTES` | 크기 한도 | 100 GiB |
 | `--split-size BYTES`, `--split-duration S` | 이벤트 파일 분할 | 1 GiB, 미분할 |
 | `--cache BYTES` | write buffer | 16 MiB |
 | `--compression none\|zstd` | 이벤트 파일 압축 | `none` |

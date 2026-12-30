@@ -224,11 +224,11 @@ fn a_recording_outlives_its_client_and_any_client_stops_it() {
     assert_eq!(r.state, RecordState::Recording);
     assert_eq!(r.owner.client, "rqt_orma");
     assert_eq!(r.owner.pid, std::process::id());
-    assert_eq!(r.limits.max_duration_s, 1800);
-    // 8 GiB, or the free space over the disk floor where that is less (a small /tmp).
+    assert_eq!(r.limits.max_duration_s, 3 * 3600);
+    // 100 GiB, or the free space over the disk floor where that is less (a small /tmp).
     let free = free_bytes(&records);
     let cap = free.saturating_sub(r.limits.disk_floor_bytes);
-    let want = (8u64 << 30).min(cap);
+    let want = (100u64 << 30).min(cap);
     assert!(
         r.limits.max_bytes.abs_diff(want) < 64 << 20,
         "{} {want}",

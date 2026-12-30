@@ -68,10 +68,11 @@ fn the_disk_floor_refuses_and_ends_recordings() {
         ..options(&dir)
     });
     let limits = c.recording(&id).unwrap().limits;
-    assert_eq!(limits.max_bytes, GIB);
+    // The default is more than the 10 GiB over the floor.
+    assert_eq!(limits.max_bytes, 10 * GIB);
     assert_eq!(limits.disk_floor_bytes, 10 * GIB);
     let (events, _) = c.start(options(&dir));
-    assert_eq!(c.recording(&events).unwrap().limits.max_bytes, 8 * GIB);
+    assert_eq!(c.recording(&events).unwrap().limits.max_bytes, 10 * GIB);
 
     AVAIL.store(9 * GIB, Ordering::Relaxed);
     let r = c.ended(&id);

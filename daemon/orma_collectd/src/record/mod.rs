@@ -226,7 +226,7 @@ pub fn start(options: RecordOptions, cx: Context<'_>) -> Result<Active, String> 
         }
         Some(s) => s,
         None => cap_s.min(match kind {
-            RecordKind::Events => 1800,
+            RecordKind::Events => 3 * 3600,
             RecordKind::Windows => 86400,
         }),
     };
@@ -252,10 +252,7 @@ pub fn start(options: RecordOptions, cx: Context<'_>) -> Result<Active, String> 
             ));
         }
         Some(b) => b,
-        None => cap.min(match kind {
-            RecordKind::Events => 8 * GIB,
-            RecordKind::Windows => GIB,
-        }),
+        None => cap.min(100 * GIB),
     };
     let split_bytes = nonzero("split_bytes", options.split_bytes)?.unwrap_or(GIB);
     let split_duration_s = nonzero("split_duration_s", options.split_duration_s)?;

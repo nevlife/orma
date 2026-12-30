@@ -35,8 +35,8 @@ SIZES = (("KiB", 1 << 10), ("MiB", 1 << 20), ("GiB", 1 << 30))
 # nothing, as `orma record` without the option.
 LIMITS = (
     ("max_duration_s", "Max duration (--max-duration)", "min", DURATIONS,
-     "events 30 min, windows 24 h"),
-    ("max_bytes", "Max size (--max-size)", "GiB", SIZES, "events 8 GiB, windows 1 GiB"),
+     "events 3 h, windows 24 h"),
+    ("max_bytes", "Max size (--max-size)", "GiB", SIZES, "100 GiB"),
     ("split_bytes", "Split size (--split-size)", "GiB", SIZES, "1 GiB"),
     ("split_duration_s", "Split duration (--split-duration)", "min", DURATIONS, "not split"),
     ("cache_bytes", "Write buffer (--cache)", "MiB", SIZES, "16 MiB"),
