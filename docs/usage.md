@@ -386,6 +386,8 @@ orma-20261008-153012/
 `meta.json`:
 
 - `state: truncated`: 마무리 전에 orma-collectd가 죽은 기록이다. orma-collectd의 자식 프로세스 `orma-collectd --guard`가 그 즉시 개수를 다시 세어 복구한다. guard도 함께 죽었으면 orma-collectd의 다음 시작이나 `orma record show`가 복구한다.
+- `orma_version`: 기록한 orma-collectd의 버전과 커밋이다. 예: `0.1.0+0123456789ab`. 커밋하지 않은 변경이 있는 소스로 빌드했으면 `.dirty`가 추가된다.
+- `ros`: 관측한 ROS 프로세스마다 배포판, 사용한 rmw(`rmw_fastrtps_cpp` 등), 값을 얻는 라이브러리의 경로와 build id다.
 - `probes_missing`: 부착되지 않은 수집 지점 목록이다. 빈 열이 "호출이 없었다"인지 "볼 수 없었다"인지 가리는 데 사용한다.
 - `gaps`: ormad 연결이 끊긴 구간처럼 값이 빈 구간이다.
 - `system_start`, `system_end`: 시작과 끝의 장비 상태.
@@ -403,12 +405,23 @@ orma-20261008-153012/
 ## 6. 분석과 내보내기
 
 ```bash
-orma analyze <directory> [--chain NAME=T1,T2,...[:first]]...
+orma analyze <directory> [--chain NAME=T1,T2,...[:first]]... [--json] [--only SECTION,...] [--node REGEX]
 orma export <directory> -o out.csv [--metric M]...
 orma report <directory> [-o report.html]
 ```
 
-- `analyze`는 이벤트 기록을 transport, wakeup, dispatch, callback 구간으로 나누고, 메시지별, 콜백별 표와 tail 요약(p50, p90, p99, max)을 출력한다. CSV는 `<directory>/analysis/`에 기록한다. `summary.csv`에는 p99.9도 있다(`n,p50_ns,p90_ns,p99_ns,p999_ns,max_ns`).
+- `analyze`는 이벤트 기록을 transport, wakeup, dispatch, callback 구간으로 나누고, 메시지별, 콜백별 표와 tail 요약(p50, p90, p99, max)을 출력한다. CSV는 `<directory>/analysis/`에 기록한다. `summary.csv`에는 p99.9도 있다(`n,p50_ns,p90_ns,p99_ns,p999_ns,max_ns,name`).
+- `analyze`의 `<directory>`에는 `orma record -o DIR`의 `DIR`도 사용 가능하다. 그 아래에 기록이 하나면 그 기록을 분석하고, 여러 개면 목록을 출력하고 종료한다.
+- 출력은 아래 옵션으로 좁힌다. CSV에는 옵션과 관계없이 전부 기록한다.
+
+  | 옵션 | 출력 |
+  | --- | --- |
+  | `--json` | 표 대신 JSON 객체 하나를 한 줄로 출력한다. 시간은 ns다 |
+  | `--only SECTION,...` | `transport`, `callbacks`, `executors`, `subscriptions`, `flows`, `spans`, `chains`, `nodes` 중 고른 부분 |
+  | `--node REGEX` | 이름 전체가 정규식에 맞는 노드의 행. 토픽과 chain의 행은 노드에 속하지 않으므로 그대로 출력한다 |
+
+- `--json`의 `latency`는 시간 표의 행 목록이다. 행마다 `table`, `entity`, `name`, `node`, `n`, `p50_ns`, `p90_ns`, `p99_ns`, `p999_ns`, `max_ns`가 있다. `recording`에는 기록 디렉터리가 있고, 나머지 키는 고른 부분의 이름(`chains`, `nodes` 등)이다. `tail context`는 JSON에 없으므로 `tails.csv`를 읽는다.
+- 콜백은 `/node timer Symbol`, `/node sub /topic`처럼 노드, 종류, 토픽(없으면 서비스나 함수 이름)으로 표시된다. `callbacks.csv`와 `summary.csv`의 `name` 열에도 같은 이름을 기록한다. `callback` 열의 id는 `windows.jsonl`의 id와 같다.
 - 메시지별 표(`deliveries.csv`)에는 전달 경로(`path`), take에서 콜백 시작까지(`deliver_ns`), rclpy 변환(`py_convert_ns`) 열이 있다. 요약에는 경로별 transport latency, take -> callback start, rclpy 변환, hold 표가 있다([instrumentation.md](instrumentation.md) 2.13).
 - `--gpu`, `--futex`로 기록했으면 `callbacks.csv`에 콜백 한 번마다 CUDA driver 호출 시간(`cuda_ns`), 그중 synchronize 시간(`cuda_sync_ns`), futex 대기(`futex_ns`) 열이 추가되고, 요약에도 같은 tail 표가 추가된다.
 - `--dds`로 기록했으면 `publishes.csv`에 발행마다 발행에서 DDS write 시작까지 걸린 시간과 write 시간을 기록한다.
@@ -545,7 +558,7 @@ orma record --max-duration 60 \
 | stamp가 다른 입력을 묶는다(`ApproximateTime` 등) | 콜백을 실행시킨 입력만 잇는다. 나머지 chain은 broken이 된다 |
 
 - `Join`이 어떤 입력 없이 실행되면 그 출력은 그 입력의 chain에서 broken으로 센다.
-- `latest` 입력과 `--latest-node`로 이은 chain의 e2e는 출력할 때 그 입력이 얼마나 오래됐는지를 뜻한다. 입력 하나가 여러 출력에 쓰이면 출력마다 센다.
+- `latest` 입력과 `--latest-node`로 이은 chain의 e2e는 출력할 때 그 입력이 얼마나 오래됐는지를 뜻한다. 입력 하나가 여러 출력에 쓰이면 출력마다 센다. 그런 단계가 있으면 `orma analyze`는 첫 토픽의 발행마다 가장 먼저 나온 출력만 센 `chain first output` 표를 추가한다. 입력이 출력에 처음 반영되기까지의 시간은 이 표에서 본다.
 - 마감은 chain마다 준다. 어느 경로가 늦어도 그 경로의 chain에서 경보가 난다.
 
 ### 조기 deadline miss 탐지

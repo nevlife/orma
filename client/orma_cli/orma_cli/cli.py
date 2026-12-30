@@ -1025,8 +1025,11 @@ def cmd_record_show(args):
 
 
 def cmd_analyze(args):
-    chains = [a for spec in args.chain for a in ("--chain", spec)]
-    os.execvp("orma-analyze", ["orma-analyze", os.path.abspath(args.dir)] + chains)
+    options = [a for spec in args.chain for a in ("--chain", spec)]
+    options += ["--json"] if args.json else []
+    for name, value in (("--only", args.only), ("--node", args.node)):
+        options += [name, value] if value else []
+    os.execvp("orma-analyze", ["orma-analyze", os.path.abspath(args.dir)] + options)
 
 
 def cmd_deadline(args):
@@ -1487,7 +1490,9 @@ def parser():
     r.add_argument("--topic", metavar="REGEX").completer = TOPICS
     r.add_argument("--exclude", metavar="REGEX")
     r.add_argument("--kind", choices=("events", "windows"))
-    r.add_argument("-o", dest="dir", metavar="DIR")
+    r.add_argument(
+        "-o", dest="dir", metavar="DIR", help="create the recording's directory under DIR"
+    )
     r.add_argument("--name")
     r.add_argument("--max-duration", dest="max_duration_s", type=int, metavar="S")
     r.add_argument("--max-size", dest="max_bytes", type=int, metavar="BYTES")
@@ -1515,8 +1520,15 @@ def parser():
     a = sub.add_parser(
         "analyze", help="split a recording into transport, wakeup, dispatch and callback intervals"
     )
-    a.add_argument("dir")
+    a.add_argument("dir", help="a recording's directory, or one that holds a single recording")
     a.add_argument("--chain", action="append", default=[], metavar="NAME=T1,T2,...[:first]")
+    a.add_argument("--json", action="store_true", help="one JSON object, times in ns")
+    a.add_argument(
+        "--only",
+        metavar="SECTION,...",
+        help="of transport, callbacks, executors, subscriptions, flows, spans, chains, nodes",
+    )
+    a.add_argument("--node", metavar="REGEX", help="of the rows of nodes, those of these nodes")
     a.set_defaults(run=cmd_analyze)
 
     x = sub.add_parser("deadline", help="early deadline miss constraints of a chain")

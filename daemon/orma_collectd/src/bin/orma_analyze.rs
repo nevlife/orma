@@ -1,44 +1,52 @@
-//! `orma-analyze DIR [--chain NAME=t1,t2,...[:first]]...`: the analysis behind `orma analyze`.
+//! `orma-analyze DIR`: the analysis behind `orma analyze`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: orma-analyze RECORDING_DIR [--chain NAME=t1,t2,...[:first]]...";
+use orma_collectd::analyze::{View, parse_chain, recording_dir, run};
+
+const USAGE: &str = "usage: orma-analyze RECORDING_DIR [--chain NAME=t1,t2,...[:first]]... \
+                     [--json] [--only SECTION,...] [--node REGEX]";
 
 fn main() -> ExitCode {
     let mut dir = None;
     let mut chains = Vec::new();
+    let mut view = View::default();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
-        let spec = match a.strip_prefix("--chain") {
-            Some("") => args.next(),
-            Some(v) if v.starts_with('=') => Some(v[1..].to_string()),
-            Some(_) => None,
-            None if dir.is_none() => {
-                dir = Some(PathBuf::from(a));
-                continue;
-            }
-            None => None,
+        if a == "--json" {
+            view.json = true;
+            continue;
+        }
+        if !a.starts_with("--") && dir.is_none() {
+            dir = Some(PathBuf::from(a));
+            continue;
+        }
+        let (name, value) = match a.split_once('=') {
+            Some((name, value)) => (name.to_string(), Some(value.to_string())),
+            None => (a, args.next()),
         };
-        match spec.map(|s| orma_collectd::analyze::parse_chain(&s)) {
-            Some(Ok(c)) => chains.push(c),
-            Some(Err(e)) => {
-                eprintln!("orma-analyze: {e}");
-                return ExitCode::from(2);
-            }
-            None => {
-                eprintln!("{USAGE}");
-                return ExitCode::from(2);
-            }
+        let set = match (name.as_str(), value) {
+            ("--chain", Some(v)) => parse_chain(&v).map(|c| chains.push(c)),
+            ("--only", Some(v)) => view.set_only(&v),
+            ("--node", Some(v)) => view.set_node(&v),
+            _ => Err(USAGE.into()),
+        };
+        if let Err(e) = set {
+            eprintln!("orma-analyze: {e}");
+            return ExitCode::from(2);
         }
     }
     let Some(dir) = dir else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    match orma_collectd::analyze::run(&dir, chains) {
-        Ok(report) => {
+    match recording_dir(&dir).and_then(|dir| Ok((run(&dir, chains, &view)?, dir))) {
+        Ok((report, dir)) => {
             print!("{}", report.text);
+            if view.json {
+                return ExitCode::SUCCESS;
+            }
             println!(
                 "\n{} records, {} windows; per-message and per-callback CSV in {}",
                 report.records,

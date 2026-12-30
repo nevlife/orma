@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use orma_collectd::analyze::View;
 use orma_collectd::model::symbols::{Resolver, shorten};
 use orma_collectd::model::{Model, Sample, procfs};
 use orma_collectd::sources::ormad::Sel;
@@ -1660,7 +1661,7 @@ fn analyze_reads_a_recording_and_reports_exact_tails() {
     file.extend_from_slice(&h.batch);
     std::fs::write(dir.join("events/000.ormaev"), file).unwrap();
 
-    let report = orma_collectd::analyze::run(&dir, Vec::new()).unwrap();
+    let report = orma_collectd::analyze::run(&dir, Vec::new(), &View::default()).unwrap();
     assert!(report.text.contains("transport hop"), "{}", report.text);
     let deliveries = std::fs::read_to_string(dir.join("analysis/deliveries.csv")).unwrap();
     assert_eq!(deliveries.lines().count(), 1 + 3000);
@@ -1672,14 +1673,14 @@ fn analyze_reads_a_recording_and_reports_exact_tails() {
     let f: Vec<&str> = hop.split(',').collect();
     assert_eq!(
         f[2..],
-        ["3000", "40000", "50000", "50000", "50000", "50000"]
+        ["3000", "40000", "50000", "50000", "50000", "50000", ""]
     );
     let wake = summary
         .lines()
         .find(|l| l.starts_with("wake latency") && l.contains("#n:300:"))
         .unwrap();
     assert!(
-        wake.ends_with(",1000,35000,35000,35000,35000,35000"),
+        wake.ends_with(",1000,35000,35000,35000,35000,35000,"),
         "{wake}"
     );
     let callbacks = std::fs::read_to_string(dir.join("analysis/callbacks.csv")).unwrap();
@@ -3424,7 +3425,7 @@ fn analyze_writes_chain_steps_from_the_meta_or_the_argument() {
     file.extend_from_slice(&h.batch);
     std::fs::write(dir.join("events/000.ormaev"), file).unwrap();
 
-    let report = orma_collectd::analyze::run(&dir, Vec::new()).unwrap();
+    let report = orma_collectd::analyze::run(&dir, Vec::new(), &View::default()).unwrap();
     let rows = std::fs::read_to_string(dir.join("analysis/chains.csv")).unwrap();
     let rows: Vec<&str> = rows.lines().collect();
     assert_eq!(rows[0], "chain,mode,step,topic,t_source_ns,latency_ns");
@@ -3455,12 +3456,12 @@ fn analyze_writes_chain_steps_from_the_meta_or_the_argument() {
     let summary = std::fs::read_to_string(dir.join("analysis/summary.csv")).unwrap();
     assert!(
         summary.lines().any(|l| l.starts_with("chain step")
-            && l.ends_with(",2,8000000,30000000,30000000,30000000,30000000")),
+            && l.ends_with(",2,8000000,30000000,30000000,30000000,30000000,")),
         "{summary}"
     );
 
     let only = orma_collectd::analyze::parse_chain("plan=/trajectory,/cmd:first").unwrap();
-    orma_collectd::analyze::run(&dir, vec![only]).unwrap();
+    orma_collectd::analyze::run(&dir, vec![only], &View::default()).unwrap();
     let rows = std::fs::read_to_string(dir.join("analysis/chains.csv")).unwrap();
     assert!(
         rows.lines()
@@ -3475,6 +3476,227 @@ fn analyze_writes_chain_steps_from_the_meta_or_the_argument() {
         ChainMode::Lineage
     );
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Writes the recording of `h`'s records into `dir`, with `snap` as its one window.
+fn write_recording(dir: &std::path::Path, h: &H, pids: &[u32], snap: &Window) {
+    let golden = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../common/orma_proto/golden");
+    let read = |name: &str| -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(golden.join(name)).unwrap()).unwrap()
+    };
+    let mut meta = read("meta/meta.json");
+    meta["ros"] = serde_json::json!([]);
+    meta["started"] = serde_json::json!({"mono_ns": T0, "real_ns": T0 + REAL});
+    meta["methods_by_pid"] = pids
+        .iter()
+        .map(|p| (p.to_string(), serde_json::json!("preload")))
+        .collect();
+    std::fs::write(dir.join("meta.json"), meta.to_string()).unwrap();
+    let mut line = read("window_line/line.json");
+    line["snap"] = serde_json::to_value(snap).unwrap();
+    std::fs::write(dir.join("windows.jsonl"), format!("{line}\n")).unwrap();
+    let header = orma_evfile_header {
+        magic: ORMA_EVFILE_MAGIC,
+        version: orma_common::shm::ORMA_SHM_VERSION,
+        pad: 0,
+    };
+    let mut file = orma_common::bytes_of(&header).to_vec();
+    file.extend_from_slice(&h.batch);
+    std::fs::write(dir.join("events/000.ormaev"), file).unwrap();
+}
+
+/// The window of `h`'s records as orma-collectd writes it, with the processes' starttimes.
+fn live_window(h: &H, pids: &[u32]) -> Window {
+    let mut live = H::offline();
+    for &pid in pids {
+        live.m.set_starttime(pid, 7000 + u64::from(pid));
+    }
+    live.batch.clone_from(&h.batch);
+    live.window(T0 + W)
+}
+
+#[test]
+fn analyze_names_each_callback_by_its_id_in_the_windows() {
+    let dir = scratch("names");
+    let pids = [100, 200, 300, 400];
+    let mut h = H::offline();
+    fan_out(&mut h, 10);
+    let snap = live_window(&h, &pids);
+    write_recording(&dir, &h, &pids, &snap);
+    let report = orma_collectd::analyze::run(&dir, Vec::new(), &View::default()).unwrap();
+
+    let rows = std::fs::read_to_string(dir.join("analysis/callbacks.csv")).unwrap();
+    let mut rows = rows.lines().map(|l| l.split(',').collect::<Vec<_>>());
+    assert_eq!(rows.next().unwrap().last(), Some(&"name"));
+    let mut seen = 0;
+    for r in rows {
+        let c = snap.callbacks.iter().find(|c| c.id == r[0]);
+        let c = c.unwrap_or_else(|| panic!("{} is in no window", r[0]));
+        assert_eq!(c.node.as_deref(), Some(r[1]));
+        assert_eq!(r.last(), Some(&"/listener sub /chatter"));
+        seen += 1;
+    }
+    assert_eq!(seen, 30);
+    let id = &snap
+        .callbacks
+        .iter()
+        .find(|c| c.id.contains(":200:"))
+        .unwrap()
+        .id;
+    let named = format!("/listener sub /chatter  {id}");
+    assert!(report.text.contains(&named), "{}", report.text);
+    let summary = std::fs::read_to_string(dir.join("analysis/summary.csv")).unwrap();
+    assert!(
+        summary
+            .lines()
+            .any(|l| l.starts_with(&format!("callback duration,{id},"))
+                && l.ends_with(",/listener sub /chatter")),
+        "{summary}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// D publishes twice from its latest input: the second publish is an older message's age, not
+/// how long the source's publish took to reach `/d`.
+#[test]
+fn analyze_tells_the_first_output_of_a_source_from_the_later_ones() {
+    let dir = scratch("first_output");
+    let pids = [100, 200, 300, 400];
+    let mut h = H::offline();
+    pipeline(&mut h, 1);
+    let again = T0 + 60 * MS;
+    h.publish(400, 401, again, 0xb0, 0xb1, 5000, wall(again));
+    let snap = live_window(&h, &pids);
+    write_recording(&dir, &h, &pids, &snap);
+    let meta = dir.join("meta.json");
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(&meta).unwrap()).unwrap();
+    m["options"]["latest_nodes"] = serde_json::json!(["/d"]);
+    std::fs::write(&meta, m.to_string()).unwrap();
+    let spec = chain("p", &["/a", "/b", "/c", "/d"], ChainMode::Lineage);
+    orma_collectd::analyze::run(&dir, vec![spec], &View::default()).unwrap();
+    let summary = std::fs::read_to_string(dir.join("analysis/summary.csv")).unwrap();
+    let rows = |table: &str| -> Vec<Vec<&str>> {
+        summary
+            .lines()
+            .filter(|l| l.starts_with(table))
+            .map(|l| l.split(',').collect())
+            .collect()
+    };
+    let steps = rows("chain step");
+    let last = steps.iter().find(|r| r[1] == "p:3:topic:ros:/d").unwrap();
+    assert_eq!((last[2], last[7]), ("2", "60000000"));
+    // Only the step where a source has several outputs: the others would repeat the table above.
+    let first = rows("chain first output");
+    assert_eq!(first.len(), 1, "{summary}");
+    assert_eq!(
+        (first[0][1], first[0][2], first[0][7]),
+        ("p:3:topic:ros:/d", "1", "20000000")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn analyze_shows_the_chosen_sections_and_nodes_as_text_or_json() {
+    let dir = scratch("view");
+    let pids = [100, 200, 300, 400];
+    let mut h = H::offline();
+    pipeline(&mut h, 3);
+    let snap = live_window(&h, &pids);
+    write_recording(&dir, &h, &pids, &snap);
+    let run = |view: &View| {
+        let spec = chain("p", &["/a", "/b"], ChainMode::Lineage);
+        orma_collectd::analyze::run(&dir, vec![spec], view)
+            .unwrap()
+            .text
+    };
+    let mut view = View::default();
+    view.set_only("chains,callbacks").unwrap();
+    view.set_node("/b").unwrap();
+    let text = run(&view);
+    assert!(
+        text.contains("/b sub /a") && text.contains("p:1:topic:ros:/b"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("/d timer") && !text.contains("transport hop"),
+        "{text}"
+    );
+    let summary = std::fs::read_to_string(dir.join("analysis/summary.csv")).unwrap();
+    assert!(
+        summary.contains("/d timer") && summary.contains("transport hop"),
+        "{summary}"
+    );
+
+    view.json = true;
+    let v: serde_json::Value = serde_json::from_str(&run(&view)).unwrap();
+    let rows = v["latency"].as_array().unwrap();
+    let row = |table: &str| rows.iter().find(|r| r["table"] == table).unwrap();
+    let c = row("callback duration");
+    assert_eq!(
+        (&c["name"], &c["node"]),
+        (&"/b sub /a".into(), &"/b".into())
+    );
+    assert_eq!((&c["n"], &c["max_ns"]), (&3.into(), &(2 * MS - US).into()));
+    assert_eq!(row("chain step")["max_ns"], 2 * MS);
+    assert_eq!(v["chains"][0]["complete"], 3);
+    assert!(
+        v.get("subscriptions").is_none() && v.get("nodes").is_none(),
+        "{v}"
+    );
+
+    let all: serde_json::Value = serde_json::from_str(&run(&View {
+        json: true,
+        ..View::default()
+    }))
+    .unwrap();
+    assert_eq!(
+        all["latency"].as_array().unwrap().len(),
+        summary.lines().count() - 1
+    );
+    // A subscription and a flow name their node inside their id.
+    let mut c = View::default();
+    c.set_node("/c").unwrap();
+    c.json = true;
+    let of_c: serde_json::Value = serde_json::from_str(&run(&c)).unwrap();
+    for part in ["subscriptions", "flows", "nodes"] {
+        let rows = of_c[part].as_array().unwrap();
+        assert!(
+            !rows.is_empty() && rows.iter().all(|r| r["node"] == "/c"),
+            "{part}: {rows:?}"
+        );
+    }
+
+    assert!(
+        view.set_only("chain")
+            .unwrap_err()
+            .contains("not one of transport,")
+    );
+    view.set_node("/nope").unwrap();
+    let e = orma_collectd::analyze::run(&dir, Vec::new(), &view)
+        .err()
+        .unwrap();
+    assert!(e.ends_with("no such node"), "{e}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn analyze_finds_the_recording_in_the_directory_given_to_record() {
+    use orma_collectd::analyze::recording_dir;
+    let out = scratch("parent");
+    let err = recording_dir(&out).unwrap_err();
+    assert!(err.ends_with("no recording in this directory"), "{err}");
+    let one = out.join("orma-1");
+    std::fs::create_dir(&one).unwrap();
+    std::fs::write(one.join("meta.json"), "{}").unwrap();
+    assert_eq!(recording_dir(&out).unwrap(), one);
+    assert_eq!(recording_dir(&one).unwrap(), one);
+    let two = out.join("orma-2");
+    std::fs::create_dir(&two).unwrap();
+    std::fs::write(two.join("meta.json"), "{}").unwrap();
+    let err = recording_dir(&out).unwrap_err();
+    let list = format!("\n  {}\n  {}", one.display(), two.display());
+    assert!(err.ends_with(&list), "{err}");
+    std::fs::remove_dir_all(&out).unwrap();
 }
 
 #[test]
@@ -3563,17 +3785,17 @@ fn analyze_times_cuda_futex_and_dds_per_run_with_the_host_around_the_tail() {
     file.extend_from_slice(&h.batch);
     std::fs::write(dir.join("events/000.ormaev"), file).unwrap();
 
-    let report = orma_collectd::analyze::run(&dir, Vec::new()).unwrap();
+    let report = orma_collectd::analyze::run(&dir, Vec::new(), &View::default()).unwrap();
     let callbacks = std::fs::read_to_string(dir.join("analysis/callbacks.csv")).unwrap();
     let rows: Vec<&str> = callbacks.lines().collect();
     assert!(
-        rows[0].ends_with(",cuda_ns,cuda_sync_ns,futex_ns"),
+        rows[0].ends_with(",cuda_ns,cuda_sync_ns,futex_ns,name"),
         "{}",
         rows[0]
     );
     assert_eq!(rows.len(), 1 + 15);
     assert!(
-        rows[1].ends_with(&format!(",{},{},{}", 10 * US + MS, MS, 2 * MS)),
+        rows[1].ends_with(&format!(",{},{},{},", 10 * US + MS, MS, 2 * MS)),
         "{}",
         rows[1]
     );

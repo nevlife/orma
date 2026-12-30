@@ -6,18 +6,19 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
-use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use orma_common::events::{ORMA_EVFILE_MAGIC, orma_evfile_header};
 use orma_common::read;
 use orma_common::shm::ORMA_SHM_VERSION;
 use orma_proto::Ingest;
 use orma_proto::msg::{
-    ChainMode, ChainSpec, DeliveryPath, FlowKind, HostWindow, Method, RecordMeta, RecordMethod,
-    Window, WindowLine,
+    Callback, CallbackKind, ChainMode, ChainSpec, DeliveryPath, FlowKind, HostWindow, Method,
+    RecordMeta, RecordMethod, Window, WindowLine,
 };
 use orma_proto::records;
+use regex::Regex;
+use serde_json::{Value, json};
 
 use crate::model::{Model, Sample, chain};
 use crate::sources::ormad::Sel;
@@ -81,6 +82,12 @@ struct Tables {
     /// Per chain: instances that reached the end, and publishes that did not reach the source.
     chains: BTreeMap<String, (u64, u64)>,
     duration_ns: u64,
+    /// Callback id to `callback_name`.
+    names: BTreeMap<String, String>,
+    /// Node id, and callback id, to the node's name.
+    node_of: BTreeMap<String, String>,
+    /// Per chain step and source publish: the first publish made from it.
+    first: BTreeMap<(String, u64), u64>,
 }
 
 const HOP: &str = "transport hop (publish -> take)";
@@ -93,6 +100,8 @@ const CPU_WAIT: &str = "CPU wait (wakeup -> on CPU)";
 const DWELL: &str = "flow dwell (take -> publish)";
 const SPAN: &str = "span duration";
 const CHAIN: &str = "chain step (source publish -> publish on the step's topic)";
+const CHAIN_FIRST: &str =
+    "chain first output (source publish -> first publish made from it on the step's topic)";
 const CUDA: &str = "callback CUDA driver calls";
 const CUDA_SYNC: &str = "callback CUDA synchronize";
 const FUTEX: &str = "callback futex wait";
@@ -104,7 +113,7 @@ const PATH_HOP: &str = "transport hop by delivery path";
 const DELIVER: &str = "take -> callback start";
 const PY_CONVERT: &str = "rclpy take -> converted";
 const HOLD: &str = "message hold (take -> release, borrow -> publish)";
-const TABLES: [&str; 21] = [
+const TABLES: [&str; 22] = [
     HOP,
     PATH_HOP,
     WAKE,
@@ -126,7 +135,103 @@ const TABLES: [&str; 21] = [
     DWELL,
     SPAN,
     CHAIN,
+    CHAIN_FIRST,
 ];
+
+/// The parts of the output, as `--only` names them.
+pub const SECTIONS: [&str; 8] = [
+    "transport",
+    "callbacks",
+    "executors",
+    "subscriptions",
+    "flows",
+    "spans",
+    "chains",
+    "nodes",
+];
+
+fn section(table: &str) -> &'static str {
+    match table {
+        DISPATCH | CALLBACK | ONCPU | CUDA | CUDA_SYNC | FUTEX => "callbacks",
+        WAIT | CPU_WAIT => "executors",
+        DWELL => "flows",
+        SPAN => "spans",
+        CHAIN | CHAIN_FIRST => "chains",
+        _ => "transport",
+    }
+}
+
+/// What the output shows; the CSV files hold everything.
+#[derive(Default)]
+pub struct View {
+    pub json: bool,
+    /// Of `SECTIONS`; all when empty.
+    pub only: Vec<String>,
+    /// Of the rows that belong to a node, those of the nodes it matches.
+    pub node: Option<Regex>,
+}
+
+impl View {
+    pub fn set_only(&mut self, list: &str) -> Result<(), String> {
+        for name in list.split(',') {
+            if !SECTIONS.contains(&name) {
+                return Err(format!(
+                    "--only {name:?}: not one of {}",
+                    SECTIONS.join(", ")
+                ));
+            }
+            self.only.push(name.into());
+        }
+        Ok(())
+    }
+
+    /// `re` matches whole node names, as in `orma record --node`.
+    pub fn set_node(&mut self, re: &str) -> Result<(), String> {
+        let whole = Regex::new(&format!("^(?:{re})$"));
+        self.node = Some(whole.map_err(|e| format!("--node {re:?}: {e}"))?);
+        Ok(())
+    }
+
+    fn section(&self, name: &str) -> bool {
+        self.only.is_empty() || self.only.iter().any(|o| o == name)
+    }
+
+    /// Topics and chains belong to no node and stay; an executor or a thread does not.
+    fn row(&self, t: &Tables, id: &str) -> bool {
+        let Some(re) = &self.node else { return true };
+        match t.node(id) {
+            Some(node) => re.is_match(node),
+            None => id.starts_with("topic:") || t.is_chain(id),
+        }
+    }
+
+    fn latency(&self, t: &Tables, table: &str, id: &str) -> bool {
+        self.section(section(table)) && self.row(t, id)
+    }
+}
+
+/// `/node sub /topic`, `/node service /name`, or the kind and the function of another callback.
+fn callback_name(c: &Callback, nodes: &BTreeMap<&str, &str>) -> String {
+    let kind = match c.kind {
+        CallbackKind::Sub => "sub",
+        CallbackKind::Timer => "timer",
+        CallbackKind::Service => "service",
+        CallbackKind::Flux => "flux",
+        CallbackKind::Unknown => "callback",
+    };
+    // topic:ros:/name, topic:flux:/name:<key>
+    let topic = c.topic.as_deref().and_then(|t| t.split(':').nth(2));
+    let node = c.node.as_deref().and_then(|n| nodes.get(n).copied());
+    [
+        node,
+        Some(kind),
+        topic.or(c.service.as_deref()).or(c.symbol.as_deref()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" ")
+}
 
 impl Tables {
     fn add(&mut self, table: &'static str, id: &str, ns: u64, at: At) {
@@ -136,6 +241,66 @@ impl Tables {
             .entry(id.to_string())
             .or_default()
             .push((ns, at));
+    }
+
+    /// The names from the recording's windows: orma-collectd read them while the processes lived.
+    fn name_callbacks(&mut self, lines: &[WindowLine]) {
+        for l in lines {
+            let nodes = l.snap.nodes.iter();
+            let nodes: BTreeMap<&str, &str> =
+                nodes.map(|n| (n.id.as_str(), n.fqn.as_str())).collect();
+            for (id, fqn) in &nodes {
+                self.node_of.insert((*id).into(), (*fqn).into());
+            }
+            for c in &l.snap.callbacks {
+                self.names.insert(c.id.clone(), callback_name(c, &nodes));
+                if let Some(fqn) = c.node.as_deref().and_then(|n| nodes.get(n)) {
+                    self.node_of.insert(c.id.clone(), (*fqn).into());
+                }
+            }
+        }
+    }
+
+    /// The node an id names: a node or callback id is the id or one of its `#` parts, and a node
+    /// id also ends a part, as in `f:latest:n:<pid>:<starttime>:<address>#...`.
+    fn node(&self, id: &str) -> Option<&str> {
+        id.split('#').find_map(|part| {
+            let ends = part.match_indices("n:").map(|(i, _)| &part[i..]);
+            let node = std::iter::once(part)
+                .chain(ends)
+                .find_map(|k| self.node_of.get(k));
+            node.map(String::as_str)
+        })
+    }
+
+    fn is_chain(&self, id: &str) -> bool {
+        self.lat
+            .get(CHAIN)
+            .is_some_and(|rows| rows.contains_key(id))
+    }
+
+    /// `id` after its name, when it has one.
+    fn label(&self, id: &str) -> String {
+        match self.names.get(id) {
+            Some(name) => format!("{name}  {id}"),
+            None => id.into(),
+        }
+    }
+
+    /// Fills `CHAIN_FIRST` with the steps where a source has several outputs; elsewhere it would
+    /// repeat `CHAIN`.
+    fn first_outputs(&mut self) {
+        let mut steps: BTreeMap<String, Vec<(u64, At)>> = BTreeMap::new();
+        for ((step, t_source), ns) in std::mem::take(&mut self.first) {
+            let at = Some((t_source + ns, None));
+            steps.entry(step).or_default().push((ns, at));
+        }
+        if let Some(all) = self.lat.get(CHAIN) {
+            steps.retain(|step, v| v.len() < all[step].len());
+        }
+        if !steps.is_empty() {
+            self.lat.insert(CHAIN_FIRST, steps);
+        }
     }
 
     fn window(&mut self, w: &Window) {
@@ -189,6 +354,15 @@ impl Tables {
 
 fn us(ns: u64) -> String {
     format!("{:.1}", ns as f64 / 1000.0)
+}
+
+/// A symbol may hold a comma.
+fn csv_text(s: &str) -> String {
+    if s.contains([',', '"']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.into()
+    }
 }
 
 fn csv_opt(v: Option<u64>) -> String {
@@ -249,6 +423,34 @@ pub fn parse_chain(spec: &str) -> Result<ChainSpec, String> {
     Ok(c)
 }
 
+/// `dir`, or the one recording under it: `orma record -o DIR` creates each recording in a new
+/// directory under DIR.
+pub fn recording_dir(dir: &Path) -> Result<PathBuf, String> {
+    if dir.join("meta.json").is_file() {
+        return Ok(dir.into());
+    }
+    let mut under: Vec<PathBuf> = fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.join("meta.json").is_file())
+        .collect();
+    under.sort();
+    match &under[..] {
+        [] => Err(format!("{}: no recording in this directory", dir.display())),
+        [one] => Ok(one.clone()),
+        _ => {
+            let list: String = under
+                .iter()
+                .map(|p| format!("\n  {}", p.display()))
+                .collect();
+            Err(format!(
+                "{}: give one of its recordings:{list}",
+                dir.display()
+            ))
+        }
+    }
+}
+
 pub struct Report {
     pub text: String,
     pub records: u64,
@@ -257,7 +459,7 @@ pub struct Report {
 
 /// Analyzes the recording in `dir` and writes `dir/analysis/{deliveries,callbacks,summary}.csv`,
 /// and `chains.csv` for `chains`, or for the recording's own chains when that is empty.
-pub fn run(dir: &Path, chains: Vec<ChainSpec>) -> Result<Report, String> {
+pub fn run(dir: &Path, chains: Vec<ChainSpec>, view: &View) -> Result<Report, String> {
     let meta: RecordMeta = serde_json::from_slice(
         &fs::read(dir.join("meta.json")).map_err(|e| format!("meta.json: {e}"))?,
     )
@@ -303,8 +505,13 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>) -> Result<Report, String> {
     chain::check(&chains)?;
     let latest = chain::latest_nodes(o.latest_nodes.as_deref().unwrap_or_default())?;
     let mut model = Model::offline();
-    for p in &meta.ros {
-        model.set_starttime(p.pid, p.starttime);
+    // The ids of the events carry it, as those of the windows do.
+    for p in lines.iter().flat_map(|l| &l.snap.processes) {
+        let starttime = p.id.rsplit(':').next().and_then(|s| s.parse().ok());
+        model.set_starttime(
+            p.pid,
+            starttime.ok_or_else(|| format!("process id {:?}", p.id))?,
+        );
     }
     let futex = if o.futex == Some(true) {
         Sel::All
@@ -320,12 +527,13 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>) -> Result<Report, String> {
         "topic,subscription,pub_pid,sub_pid,sub_tid,t_pub_ns,t_take_ns,hop_ns,wake_ns,dispatch_ns,callback,callback_ns,path,deliver_ns,py_convert_ns\n",
     );
     let mut callbacks = String::from(
-        "callback,node,tid,t_start_ns,duration_ns,oncpu_ns,dispatch_ns,cuda_ns,cuda_sync_ns,futex_ns\n",
+        "callback,node,tid,t_start_ns,duration_ns,oncpu_ns,dispatch_ns,cuda_ns,cuda_sync_ns,futex_ns,name\n",
     );
     let mut publishes = String::from("topic,pid,tid,t_write_end_ns,pub_to_dds_ns,dds_write_ns\n");
     let mut rmw_calls = String::from("topic,subscription,pid,tid,t_end_ns,call,duration_ns\n");
     let mut chain_rows = String::from("chain,mode,step,topic,t_source_ns,latency_ns\n");
     let mut tables = Tables::default();
+    tables.name_callbacks(&lines);
     let mut windows = 0;
     let mut records = 0;
     let mut end: Option<u64> = None;
@@ -401,13 +609,18 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>) -> Result<Report, String> {
                     }
                     let _ = writeln!(
                         callbacks,
-                        "{id},{},{tid},{t_ns},{duration_ns},{},{},{},{},{}",
+                        "{id},{},{tid},{t_ns},{duration_ns},{},{},{},{},{},{}",
                         node.unwrap_or_default(),
                         csv_opt(oncpu_ns),
                         csv_opt(dispatch_ns),
                         csv_opt(cuda_ns),
                         csv_opt(cuda_sync_ns),
                         csv_opt(futex_ns),
+                        tables
+                            .names
+                            .get(&id)
+                            .map(|n| csv_text(n))
+                            .unwrap_or_default(),
                     );
                 }
                 Sample::Publish {
@@ -472,7 +685,10 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>) -> Result<Report, String> {
                     // shows, but no latency.
                     if step > 0 {
                         let at = Some((t_source_ns + latency_ns, None));
-                        tables.add(CHAIN, &format!("{name}:{step}:{topic}"), latency_ns, at);
+                        let id = format!("{name}:{step}:{topic}");
+                        tables.add(CHAIN, &id, latency_ns, at);
+                        let first = tables.first.entry((id, t_source_ns)).or_insert(latency_ns);
+                        *first = latency_ns.min(*first);
                     }
                     let mode = match mode {
                         ChainMode::Lineage => "lineage",
@@ -518,12 +734,34 @@ pub fn run(dir: &Path, chains: Vec<ChainSpec>) -> Result<Report, String> {
     // The drain windows had no records in them.
     tables.duration_ns -= (DRAIN_WINDOWS - 1) * window_ns;
 
-    let mut text = render(&tables, &mut out_summary(&out)?)?;
+    tables.first_outputs();
+    if let Some(re) = &view.node
+        && !tables.node_of.values().any(|n| re.is_match(n))
+    {
+        return Err(format!(
+            "--node {:?}: the recording has no such node",
+            re.as_str()
+        ));
+    }
+    let rows = tables.rows();
+    write_summary(&out, &tables, &rows)?;
+    let mut text = String::new();
+    if view.json {
+        let mut v = render_json(&tables, &rows, view);
+        v["recording"] = json!(dir);
+        v["records"] = json!(records);
+        v["windows"] = json!(windows);
+        let _ = writeln!(text, "{v}");
+    } else {
+        text = render(&tables, &rows, view);
+    }
     let hosts = Hosts::new(&lines);
     if !hosts.0.is_empty() {
-        let (tails, context) = tails(&tables, &hosts);
+        let (tails, context) = tails(&tables, &hosts, view);
         write(&out.join("tails.csv"), &tails)?;
-        text.push_str(&context);
+        if !view.json {
+            text.push_str(&context);
+        }
     }
     write(&out.join("deliveries.csv"), &deliveries)?;
     write(&out.join("callbacks.csv"), &callbacks)?;
@@ -547,64 +785,161 @@ fn write(path: &Path, text: &str) -> Result<(), String> {
     fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn out_summary(out: &Path) -> Result<fs::File, String> {
-    let path = out.join("summary.csv");
-    let mut f = fs::File::create(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    writeln!(f, "table,entity,n,p50_ns,p90_ns,p99_ns,p999_ns,max_ns").map_err(|e| e.to_string())?;
-    Ok(f)
+/// The exact quantiles of one entity in one latency table.
+struct Row<'a> {
+    table: &'static str,
+    id: &'a str,
+    n: usize,
+    /// p50, p90, p99, p99.9 and max, ns.
+    q: [u64; 5],
 }
 
-fn render(t: &Tables, csv: &mut fs::File) -> Result<String, String> {
-    let mut s = String::new();
-    for table in TABLES {
-        let Some(rows) = t.lat.get(table) else {
-            continue;
-        };
-        let mut rows: Vec<(&String, Vec<u64>)> = rows
-            .iter()
-            .map(|(id, v)| {
-                let mut v: Vec<u64> = v.iter().map(|s| s.0).collect();
-                v.sort_unstable();
-                (id, v)
-            })
-            .collect();
-        rows.sort_by_key(|(_, v)| std::cmp::Reverse(quantile(v, 0.99)));
+impl Tables {
+    /// Every latency table, each by falling p99.
+    fn rows(&self) -> Vec<Row<'_>> {
+        let mut all = Vec::new();
+        for table in TABLES {
+            let Some(entities) = self.lat.get(table) else {
+                continue;
+            };
+            let mut rows: Vec<Row> = entities
+                .iter()
+                .map(|(id, v)| {
+                    let mut v: Vec<u64> = v.iter().map(|s| s.0).collect();
+                    v.sort_unstable();
+                    let q = [0.5, 0.9, 0.99, 0.999, 1.0].map(|q| quantile(&v, q));
+                    Row {
+                        table,
+                        id,
+                        n: v.len(),
+                        q,
+                    }
+                })
+                .collect();
+            rows.sort_by_key(|r| std::cmp::Reverse(r.q[2]));
+            all.append(&mut rows);
+        }
+        all
+    }
+}
+
+fn write_summary(out: &Path, t: &Tables, rows: &[Row]) -> Result<(), String> {
+    let mut s = String::from("table,entity,n,p50_ns,p90_ns,p99_ns,p999_ns,max_ns,name\n");
+    for r in rows {
+        let [p50, p90, p99, p999, max] = r.q;
+        let name = t.names.get(r.id).map(|n| csv_text(n)).unwrap_or_default();
         let _ = writeln!(
             s,
-            "\n{table} [us]\n{:>10} {:>10} {:>10} {:>10} {:>10}  entity",
-            "n", "p50", "p90", "p99", "max"
+            "{},{},{},{p50},{p90},{p99},{p999},{max},{name}",
+            r.table, r.id, r.n
         );
-        for (id, v) in rows {
-            let q = [0.5, 0.9, 0.99, 0.999].map(|q| quantile(&v, q));
-            let max = *v.last().expect("non-empty");
+    }
+    write(&out.join("summary.csv"), &s)
+}
+
+/// The same rows as `render`, in ns and with the names apart from the ids.
+fn render_json(t: &Tables, rows: &[Row], view: &View) -> Value {
+    let mut v = json!({});
+    let latency: Vec<Value> = rows
+        .iter()
+        .filter(|r| view.latency(t, r.table, r.id))
+        .map(|r| {
+            let [p50, p90, p99, p999, max] = r.q;
+            json!({
+                "table": r.table.split(" (").next(), "entity": r.id, "name": t.names.get(r.id),
+                "node": t.node(r.id), "n": r.n, "p50_ns": p50, "p90_ns": p90, "p99_ns": p99,
+                "p999_ns": p999, "max_ns": max,
+            })
+        })
+        .collect();
+    v["latency"] = latency.into();
+    if view.section("subscriptions") {
+        let subs = t.sub_takes.iter().filter(|(id, _)| view.row(t, id));
+        v["subscriptions"] = subs
+            .map(|(id, e)| {
+                json!({
+                    "entity": id, "node": t.node(id), "taken": e.taken, "lost": e.lost,
+                    "windows_measured": e.measured, "windows": e.present,
+                })
+            })
+            .collect();
+        let ambiguous = t.topic_ambiguous.iter().filter(|(_, n)| **n > 0);
+        v["takes_not_paired"] = ambiguous
+            .map(|(id, n)| json!({"entity": id, "n": n}))
+            .collect();
+        v["flux_drops"] = t
+            .topic_drops
+            .iter()
+            .map(|(id, (p, r))| json!({"entity": id, "publish": p, "record": r}))
+            .collect();
+    }
+    if view.section("flows") {
+        let linked = t.flows.iter().map(|(id, (c, a))| (id, c, Some(a)));
+        let blind = t.blind.iter().map(|(id, c)| (id, c, None));
+        v["flows"] = linked
+            .chain(blind)
+            .filter(|(id, ..)| view.row(t, id))
+            .map(
+                |(id, c, a)| json!({"entity": id, "node": t.node(id), "linked": c, "ambiguous": a}),
+            )
+            .collect();
+    }
+    if view.section("chains") {
+        v["chains"] = t
+            .chains
+            .iter()
+            .map(|(name, (c, b))| json!({"name": name, "complete": c, "broken": b}))
+            .collect();
+    }
+    if view.section("nodes") {
+        let nodes = t.node_cpu.iter().filter(|(id, _)| view.row(t, id));
+        v["nodes"] = nodes
+            .map(|(id, n)| {
+                let pct = (n.measured_ns > 0).then(|| n.cpu_ns * 100.0 / n.measured_ns as f64);
+                json!({
+                    "entity": id, "node": n.fqn, "cpu_ns": n.cpu_ns.round() as u64,
+                    "measured_ns": n.measured_ns, "cpu_pct": pct,
+                    "source": if n.sched { "sched" } else { "wall_bound" },
+                })
+            })
+            .collect();
+    }
+    v
+}
+
+fn render(t: &Tables, rows: &[Row], view: &View) -> String {
+    let mut s = String::new();
+    let mut table = "";
+    for r in rows.iter().filter(|r| view.latency(t, r.table, r.id)) {
+        if r.table != table {
+            table = r.table;
             let _ = writeln!(
                 s,
-                "{:>10} {:>10} {:>10} {:>10} {:>10}  {id}",
-                v.len(),
-                us(q[0]),
-                us(q[1]),
-                us(q[2]),
-                us(max)
+                "\n{table} [us]\n{:>10} {:>10} {:>10} {:>10} {:>10}  entity",
+                "n", "p50", "p90", "p99", "max"
             );
-            writeln!(
-                csv,
-                "{table},{id},{},{},{},{},{},{max}",
-                v.len(),
-                q[0],
-                q[1],
-                q[2],
-                q[3]
-            )
-            .map_err(|e| e.to_string())?;
         }
+        let [p50, p90, p99, _, max] = r.q.map(us);
+        let _ = writeln!(
+            s,
+            "{:>10} {p50:>10} {p90:>10} {p99:>10} {max:>10}  {}",
+            r.n,
+            t.label(r.id)
+        );
     }
-    if !t.sub_takes.is_empty() {
+    let subs: Vec<_> = t
+        .sub_takes
+        .iter()
+        .filter(|(id, _)| view.row(t, id))
+        .collect();
+    let subscriptions = view.section("subscriptions");
+    if subscriptions && !subs.is_empty() {
         let _ = writeln!(
             s,
             "\nsubscriptions\n{:>10} {:>10} {:>8} {:>9}  entity",
             "taken", "lost", "loss %", "windows"
         );
-        for (id, e) in &t.sub_takes {
+        for (id, e) in subs {
             let (taken, lost) = (&e.taken, &e.lost);
             let (l, p) = match lost {
                 Some(l) if taken + l > 0 => (
@@ -619,7 +954,7 @@ fn render(t: &Tables, csv: &mut fs::File) -> Result<String, String> {
         }
     }
     let ambiguous: Vec<_> = t.topic_ambiguous.iter().filter(|(_, n)| **n > 0).collect();
-    if !ambiguous.is_empty() {
+    if subscriptions && !ambiguous.is_empty() {
         let _ = writeln!(
             s,
             "\ntakes not paired: two publishers sent the same (topic, source_timestamp)"
@@ -628,7 +963,7 @@ fn render(t: &Tables, csv: &mut fs::File) -> Result<String, String> {
             let _ = writeln!(s, "{n:>10}  {id}");
         }
     }
-    if !t.topic_drops.is_empty() {
+    if subscriptions && !t.topic_drops.is_empty() {
         let _ = writeln!(
             s,
             "\nflux drops\n{:>10} {:>10}  entity",
@@ -638,30 +973,36 @@ fn render(t: &Tables, csv: &mut fs::File) -> Result<String, String> {
             let _ = writeln!(s, "{p:>10} {r:>10}  {id}");
         }
     }
-    if !t.flows.is_empty() || !t.blind.is_empty() {
+    let flows: Vec<_> = t.flows.iter().filter(|(id, _)| view.row(t, id)).collect();
+    let blind: Vec<_> = t.blind.iter().filter(|(id, _)| view.row(t, id)).collect();
+    if view.section("flows") && !(flows.is_empty() && blind.is_empty()) {
         let _ = writeln!(s, "\nflows\n{:>10} {:>10}  entity", "linked", "ambiguous");
-        for (id, (c, a)) in &t.flows {
+        for (id, (c, a)) in flows {
             let _ = writeln!(s, "{c:>10} {a:>10}  {id}");
         }
-        for (id, c) in &t.blind {
+        for (id, c) in blind {
             let _ = writeln!(s, "{c:>10} {:>10}  {id}", "-");
         }
     }
-    if !t.chains.is_empty() {
+    if view.section("chains") && !t.chains.is_empty() {
         let _ = writeln!(s, "\nchains\n{:>10} {:>10}  chain", "complete", "broken");
         for (name, (count, broken)) in &t.chains {
             let _ = writeln!(s, "{count:>10} {broken:>10}  {name}");
         }
     }
-    if !t.node_cpu.is_empty() {
+    let mut nodes: Vec<_> = t
+        .node_cpu
+        .iter()
+        .filter(|(id, _)| view.row(t, id))
+        .collect();
+    if view.section("nodes") && !nodes.is_empty() {
         let _ = writeln!(
             s,
             "\nnode CPU over the time each had a value\n{:>10} {:>8} {:>8} {:>10}  node",
             "cpu s", "over s", "cpu %", "source"
         );
-        let mut rows: Vec<_> = t.node_cpu.iter().collect();
-        rows.sort_by(|a, b| b.1.cpu_ns.total_cmp(&a.1.cpu_ns));
-        for (id, n) in rows {
+        nodes.sort_by(|a, b| b.1.cpu_ns.total_cmp(&a.1.cpu_ns));
+        for (id, n) in nodes {
             let pct = if n.measured_ns > 0 {
                 format!("{:.2}", n.cpu_ns * 100.0 / n.measured_ns as f64)
             } else {
@@ -677,7 +1018,7 @@ fn render(t: &Tables, csv: &mut fs::File) -> Result<String, String> {
             );
         }
     }
-    Ok(s)
+    s
 }
 
 /// A recording window that carries the host's state.
@@ -739,7 +1080,7 @@ impl<'a> Hosts<'a> {
 }
 
 /// `tails.csv`, and for the summary the max of each table's worst entity with its context.
-fn tails(t: &Tables, hosts: &Hosts) -> (String, String) {
+fn tails(t: &Tables, hosts: &Hosts, view: &View) -> (String, String) {
     let mut csv = String::from(
         "table,entity,rank,ns,t_ns,cpu_mhz,thermal_max_c,throttle,gpu_clock_mhz,gpu_temp_c,gpu_throttle\n",
     );
@@ -764,7 +1105,7 @@ fn tails(t: &Tables, hosts: &Hosts) -> (String, String) {
             sorted.sort_unstable();
             let p99 = quantile(&sorted, 0.99);
             s.sort_by_key(|x| std::cmp::Reverse(x.0));
-            if worst.is_none_or(|w| p99 > w.0) {
+            if view.latency(t, table, id) && worst.is_none_or(|w| p99 > w.0) {
                 worst = Some((p99, id, s[0].0, s[0].1));
             }
             for (rank, (ns, (at, tid))) in s
@@ -785,7 +1126,8 @@ fn tails(t: &Tables, hosts: &Hosts) -> (String, String) {
             any = true;
             let _ = writeln!(
                 text,
-                "{table}: {id} max {} us | cpu {} MHz, {} C, throttle {} | gpu {} MHz, {} C, {}",
+                "{table}: {} max {} us | cpu {} MHz, {} C, throttle {} | gpu {} MHz, {} C, {}",
+                t.label(id),
                 us(ns),
                 dash(&c[0]),
                 dash(&c[1]),
