@@ -2647,6 +2647,43 @@ fn chain(name: &str, topics: &[&str], mode: ChainMode) -> ChainSpec {
     }
 }
 
+/// B takes `/a` and publishes `/b` while the camera's call still runs: on one CPU, B preempts the
+/// camera as soon as the message is out. The call's record comes after B's, also in the window
+/// after them, and so do the camera's own records inside the call.
+#[test]
+fn a_chain_follows_a_message_taken_before_its_publish_call_returned() {
+    let mut h = H::offline();
+    h.m.set_flows(vec![chain("c", &["/a", "/b"], ChainMode::Lineage)], vec![]);
+    h.node(100, 0xa0, "camera", "/");
+    h.publisher(100, 0xb0, 0xa0, 0xb1, "/a");
+    h.node(200, 0xa0, "b", "/");
+    h.subscription(200, 0x10, 0xa0, "/a");
+    h.publisher(200, 0xb0, 0xa0, 0xb1, "/b");
+    // The last call begins 5 ms before the window ends and returns 1 ms after.
+    for t in [T0, T0 + 100 * MS, T0 + W - 5 * MS] {
+        let real = (t + REAL) as i64;
+        let p = orma_ev_publish {
+            publisher: 0xb0,
+            message: 1,
+            stamp: 0,
+        };
+        h.ev(100, 100, t, ORMA_EV_RCL_PUBLISH, p, &[]);
+        h.take(200, 200, t + MS, 0x11, real + US as i64, 0);
+        h.start(200, 200, t + MS + US, 0x13, false);
+        h.publish(200, 200, t + 2 * MS, 0xb0, 0xb1, real + 2 * MS as i64, 0);
+        h.end(200, 200, t + 3 * MS, 0x13);
+        h.dds_write(100, 100, t + 5 * MS + US, 5 * MS);
+        h.publish_ret(100, 100, t + 6 * MS, 0xb1, (real, real + 6 * MS as i64), 0);
+    }
+    let w = h.window(T0 + W);
+    let c = &w.chains[0];
+    let step = c.steps[0].clone().unwrap();
+    assert_eq!((step.n, step.max_ns, c.broken), (3, 2 * MS, 0));
+    let a = topic(&w, "topic:ros:/a");
+    let write = a.dds_write.clone().unwrap();
+    assert_eq!((write.n, write.max_ns), (3, 5 * MS));
+}
+
 /// Camera (100) -> `/a` -> B (200, sync) -> `/b` -> C (300, stamp) -> `/c` -> D (400, latest)
 /// -> `/d`: each message's steps are 2, 10 and 20 ms after its source publish.
 fn pipeline(h: &mut H, n: u64) {

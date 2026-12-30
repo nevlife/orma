@@ -31,7 +31,7 @@ use regex::Regex;
 
 use crate::sources::ormad::Sel;
 
-use decode::{Ev, decode};
+use decode::{E, Ev, decode};
 use lat::LatAcc;
 use stamp::Clock;
 
@@ -837,16 +837,21 @@ impl Model {
             .unwrap_or_default()
     }
 
-    /// Handles the records up to `until`, in time order. `real_ns` is `CLOCK_REALTIME` at
-    /// `mono_ns`.
+    /// Handles the records up to `until`, in time order but for `places`. `real_ns` is
+    /// `CLOCK_REALTIME` at `mono_ns`.
     pub fn settle(&mut self, until: u64, mono_ns: u64, real_ns: u64) {
         self.clock.rt_offset = Some(real_ns as i64 - mono_ns as i64);
-        let (mut now, later): (Vec<Ev>, Vec<Ev>) = self.buf.drain(..).partition(|ev| ev.t <= until);
-        self.buf = later;
-        now.sort_by_key(|ev| ev.t);
+        self.buf.sort_by_key(|ev| ev.t);
+        let places = places(&self.buf);
+        let (mut now, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.buf)
+            .into_iter()
+            .zip(places)
+            .partition(|(_, at)| *at <= until);
+        self.buf = later.into_iter().map(|(ev, _)| ev).collect();
+        now.sort_by_key(|(_, at)| *at);
         let complete = self.lttng_complete.unwrap_or(u64::MAX);
-        for ev in now {
-            self.chains.due(ev.t.min(complete));
+        for (ev, at) in now {
+            self.chains.due(at.min(complete));
             self.handle(ev);
         }
         self.chains.due(until.min(complete));
@@ -991,6 +996,34 @@ impl Model {
             v.push(s);
         }
     }
+}
+
+/// When each of the records, sorted by time, is handled: its own time, or for one of a thread
+/// inside its publish call the call's start. The call's record comes at its return, and a
+/// subscriber that preempted the publisher has taken the message and published by then.
+fn places(evs: &[Ev]) -> Vec<u64> {
+    let mut calls: HashMap<(u32, u32), u64> = HashMap::new();
+    let mut at: Vec<u64> = evs.iter().map(|ev| ev.t).collect();
+    for (ev, at) in evs.iter().zip(&mut at).rev() {
+        let thread = (ev.pid, ev.tid);
+        match ev.e {
+            E::SchedSwitch { .. } | E::SchedWakeup { .. } => {}
+            E::RmwPublishRet { duration, .. } => {
+                *at = ev.t.saturating_sub(duration);
+                calls.insert(thread, *at);
+            }
+            _ => {
+                if let Some(&start) = calls.get(&thread) {
+                    if ev.t >= start {
+                        *at = start;
+                    } else {
+                        calls.remove(&thread);
+                    }
+                }
+            }
+        }
+    }
+    at
 }
 
 impl Ingest for Model {
