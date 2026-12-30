@@ -15,6 +15,7 @@ use orma_proto::msg::*;
 use serde::Deserialize;
 
 use crate::host;
+use crate::model::procfs;
 use crate::names::Names;
 use crate::sys::{self, Disk};
 use files::{EventFiles, Split};
@@ -353,7 +354,7 @@ pub fn start(options: RecordOptions, cx: Context<'_>) -> Result<Active, String> 
     files.push(EVENT_LINES.into());
     let meta = RecordMeta {
         schema: META_SCHEMA,
-        orma_version: env!("CARGO_PKG_VERSION").into(),
+        orma_version: env!("ORMA_VERSION").into(),
         id: cx.id.clone(),
         host: cx.host,
         ros: Vec::new(),
@@ -639,6 +640,20 @@ impl Active {
         if let Some(mut gap) = self.open_gap.take() {
             gap.to_ns = now_ns;
             self.meta.gaps.push(gap);
+        }
+    }
+
+    /// Notes the ROS processes that `w` is the first window of, for `meta.ros`.
+    pub fn note_ros(&mut self, w: &Window) {
+        for p in &w.processes {
+            let Some(ros) = &p.ros else { continue };
+            let starttime = p.id.rsplit(':').next().and_then(|s| s.parse().ok());
+            let starttime = starttime.expect("p:<pid>:<starttime>");
+            let known = |r: &ProcessRos| (r.pid, r.starttime) == (p.pid, starttime);
+            if !p.exited && self.targets_pid(p.pid) && !self.meta.ros.iter().any(known) {
+                let ros = procfs::process_ros(p.pid, starttime, ros.clone());
+                self.meta.ros.push(ros);
+            }
         }
     }
 

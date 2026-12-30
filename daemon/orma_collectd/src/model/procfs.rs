@@ -9,7 +9,9 @@ use std::path::PathBuf;
 use object::read::elf::ElfFile64;
 use object::{Object, elf};
 use orma_common::{RCL_EXECUTOR_ANCHORS, RCL_IPC_CONTRACT, RCLPY_CONTRACT};
-use orma_proto::msg::{DeliveryProbe, ExecutorProbes, FastDdsShm, PublishAbi, Ros};
+use orma_proto::msg::{
+    DeliveryProbe, ExecutorProbes, FastDdsShm, Library, ProcessRos, PublishAbi, Ros,
+};
 
 pub fn proc_path(pid: u32, rest: &str) -> PathBuf {
     PathBuf::from(format!("/proc/{pid}/{rest}"))
@@ -358,6 +360,65 @@ fn environ_var(pid: u32, name: &str) -> Option<String> {
     })
 }
 
+/// The libraries of `paths` that orma's points are in, and the rmw among them. Fast DDS's two
+/// rmws share a helper library, and `librmw_dds_common` has type support libraries of rmw names.
+fn attached<'a>(paths: impl Iterator<Item = &'a str>) -> (Vec<&'a str>, Option<String>) {
+    const LIBRARIES: [&str; 9] = [
+        "libtracetools.so",
+        "librcl.so",
+        "librclcpp.so",
+        "librmw_implementation.so",
+        "libflux_ffi.so",
+        "libfastrtps.so",
+        "libfastdds.so",
+        "libddsc.so",
+        "libzenohc.so",
+    ];
+    let mut rmw = None;
+    let mut found: Vec<&str> = paths
+        .filter(|path| {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            let implementation = name
+                .strip_suffix(".so")
+                .filter(|n| n.starts_with("librmw_") && n.ends_with("_cpp"))
+                .filter(|n| !n.contains("__") && !n.ends_with("_shared_cpp"));
+            if let Some(n) = implementation {
+                rmw = n.strip_prefix("lib").map(str::to_string);
+            }
+            implementation.is_some() || LIBRARIES.iter().any(|l| versioned(l)(name))
+        })
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    (found, rmw)
+}
+
+/// What a recording's meta says of a ROS process: the libraries that its values come through.
+pub fn process_ros(pid: u32, starttime: u64, ros: Ros) -> ProcessRos {
+    let maps = maps(pid);
+    let (paths, rmw) = attached(maps.iter().map(|m| m.path.as_str()));
+    let build_id = |path: &str| {
+        let file = fs::File::open(proc_path(pid, &format!("root{path}"))).ok()?;
+        let cache = object::ReadCache::new(file);
+        let id = object::File::parse(&cache).ok()?.build_id().ok()??;
+        Some(id.iter().map(|b| format!("{b:02x}")).collect())
+    };
+    let libraries = paths
+        .into_iter()
+        .map(|path| Library {
+            path: path.into(),
+            build_id: build_id(path),
+        })
+        .collect();
+    ProcessRos {
+        pid,
+        starttime,
+        ros,
+        rmw,
+        libraries,
+    }
+}
+
 fn needs(elf: &ElfFile64<'_>, prefix: &[u8]) -> bool {
     let Ok(table) = elf.elf_dynamic_table() else {
         return false;
@@ -535,6 +596,23 @@ mod tests {
         let text = "7 (a b) Z 1 7 7 0 -1 4 0 0 0 0 0 0 0 0 20 0 1 0 99";
         let s = parse_stat(text).unwrap();
         assert!(s.ended() && s.comm == "a b" && s.starttime() == 99);
+    }
+
+    #[test]
+    fn a_process_names_its_rmw_and_the_libraries_of_the_points() {
+        let paths = [
+            "/ros/lib/librcl.so",
+            "/ros/lib/librcl.so",
+            "/ros/lib/librmw_dds_common__rosidl_typesupport_cpp.so",
+            "/ros/lib/librmw_fastrtps_shared_cpp.so",
+            "/ros/lib/librmw_fastrtps_cpp.so",
+            "/ros/lib/libfastdds.so.3.6",
+            "/usr/lib/libc.so.6",
+        ];
+        let (found, rmw) = attached(paths.into_iter());
+        assert_eq!(rmw.as_deref(), Some("rmw_fastrtps_cpp"));
+        assert_eq!(found, [paths[5], paths[0], paths[4]]);
+        assert_eq!(attached(["/usr/lib/libc.so.6"].into_iter()), (vec![], None));
     }
 
     #[test]

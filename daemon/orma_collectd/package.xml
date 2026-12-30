@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>orma_collectd</name>
-  <version>0.0.0</version>
+  <version>0.1.0</version>
   <description>
     orma-collectd (Rust): the per-user daemon that serves orma's clients, reads the LD_PRELOAD
     shared memory and ormad, aggregates, and owns recordings; and orma-analyze.

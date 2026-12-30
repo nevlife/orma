@@ -4,7 +4,7 @@ package_name = "orma_cli"
 
 setup(
     name=package_name,
-    version="0.0.0",
+    version="0.1.0",
     packages=[package_name, "orma_client"],
     package_data={package_name: ["report.html", "fields.json"]},
     data_files=[

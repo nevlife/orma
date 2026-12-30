@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>orma_lttng</name>
-  <version>0.0.0</version>
+  <version>0.1.0</version>
   <description>
     The LTTng backend of orma, liborma_lttng.so, loaded with LD_PRELOAD: orma_preload's interception
     code with LTTng-UST providers orma, flux and, where libtracetools has no LTTng, ros2.

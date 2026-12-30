@@ -1144,6 +1144,7 @@ impl Core {
         if !self.active.is_empty() {
             let bytes = serde_json::to_vec(&line).expect("windows serialize");
             for r in &mut self.active {
+                r.note_ros(&line.snap);
                 r.append_window(&bytes);
             }
         }
@@ -1703,7 +1704,7 @@ impl Core {
                 let server = ServerHello {
                     proto: PROTO,
                     server: "orma-collectd".into(),
-                    version: env!("CARGO_PKG_VERSION").into(),
+                    version: env!("ORMA_VERSION").into(),
                 };
                 self.send(client, &ServerMessage::Hello(server));
                 let state = ServerMessage::State(self.state());

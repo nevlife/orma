@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>orma_preload</name>
-  <version>0.0.0</version>
+  <version>0.1.0</version>
   <description>
     liborma_preload.so, loaded with LD_PRELOAD: catches ros_trace_*, rcl_wait, rcl_timer_fini,
     rclcpp construction functions, flux_trace_*, orma_span markers and, on request, CUDA driver

@@ -414,7 +414,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "orma-collectd"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "cpp_demangle",
  "libc",
@@ -430,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "orma-common"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "aya",
  "cbindgen",
@@ -438,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "orma-ebpf"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "aya-ebpf",
  "orma-common",
@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "orma-proto"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "libc",
  "orma-common",
@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "orma-relay"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "mdns-sd",
  "orma-proto",
@@ -466,7 +466,7 @@ dependencies = [
 
 [[package]]
 name = "ormad"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "aya",
  "aya-build",
